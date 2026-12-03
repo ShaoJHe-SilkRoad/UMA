@@ -244,12 +244,12 @@ struct UMA014InfraFoundationTests {
         let safari = try #require(plist["SafariCompatibility"] as? [String: Any])
         #expect(development["MarketingVersion"] as? String == "1.0.0")
         #expect(development["BundleIdentifier"] as? String == "com.silkrd.uma.dev.uma014")
-        #expect(frozen["MarketingVersion"] as? String == "0.15.1")
+        #expect(frozen["MarketingVersion"] as? String == "0.15.2")
         #expect(
             frozen["SourceCommit"] as? String
-                == "3ce5d063e5ee7c75547f08f16bb990d9f3f991b2"
+                == "f3398c6270ef41f66c044e0628b19ce6570fe76d"
         )
-        #expect(safari["HostMarketingVersion"] as? String == "0.15.1")
+        #expect(safari["HostMarketingVersion"] as? String == "0.15.2")
         #expect(safari["CompanionMarketingVersion"] as? String == "1.4.0")
         #expect(safari["ProtocolVersion"] as? String == "2")
         #expect(
