@@ -13,13 +13,17 @@ struct M5RMXSAFARIG1ProductionExtensionTests {
         let manifest = try json("BrowserExtension/Safari/manifest.json")
         #expect(manifest["manifest_version"] as? Int == 2)
         #expect(manifest["permissions"] as? [String] == [
-            "nativeMessaging", "https://claude.ai/new*", "https://gemini.google.com/usage*",
+            "nativeMessaging", "https://claude.ai/new*", "https://claude.ai/login*",
+            "https://gemini.google.com/usage*",
         ])
         #expect(manifest["host_permissions"] == nil)
         let contentScripts = try #require(manifest["content_scripts"] as? [[String: Any]])
-        #expect(contentScripts.count == 2)
+        #expect(contentScripts.count == 3)
         #expect(contentScripts[0]["matches"] as? [String] == ["https://claude.ai/new*"])
-        #expect(contentScripts[1]["matches"] as? [String] == ["https://gemini.google.com/usage*"])
+        // claude.ai's sign-in page gets only the script that says where it is.
+        #expect(contentScripts[1]["matches"] as? [String] == ["https://claude.ai/login*"])
+        #expect(contentScripts[1]["js"] as? [String] == ["Shared/sign-in-page.js"])
+        #expect(contentScripts[2]["matches"] as? [String] == ["https://gemini.google.com/usage*"])
         for script in contentScripts {
             #expect(script["run_at"] as? String == "document_start")
             #expect(script["all_frames"] as? Bool == false)

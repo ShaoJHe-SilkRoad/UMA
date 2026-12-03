@@ -120,12 +120,14 @@ struct M5RMXG1ClaudeSourceContractTests {
         )
         let permissions = try #require(manifest["permissions"] as? [String])
         #expect(Set(permissions) == Set([
-            "nativeMessaging", "https://claude.ai/new*", "https://gemini.google.com/usage*",
+            "nativeMessaging", "https://claude.ai/new*", "https://claude.ai/login*",
+            "https://gemini.google.com/usage*",
         ]))
         let contentScripts = try #require(manifest["content_scripts"] as? [[String: Any]])
-        #expect(contentScripts.count == 2)
-        #expect(contentScripts[1]["matches"] as? [String] == ["https://gemini.google.com/usage*"])
-        #expect(contentScripts[1]["js"] as? [String] == [
+        #expect(contentScripts.count == 3)
+        #expect(contentScripts[1]["js"] as? [String] == ["Shared/sign-in-page.js"])
+        #expect(contentScripts[2]["matches"] as? [String] == ["https://gemini.google.com/usage*"])
+        #expect(contentScripts[2]["js"] as? [String] == [
             // The Claude extractor's reset-text reader is shared.
             "Shared/claude-usage-extractor.js",
             "Shared/gemini-usage-extractor.js",

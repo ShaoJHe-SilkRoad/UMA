@@ -528,6 +528,10 @@ private struct AgentSpecificSettingsContent: View {
                let geminiSettings {
                 Divider().opacity(0.35)
                 GeminiSettingsSection(model: geminiSettings, language: language)
+                // Gemini's usage page is read through the same Safari Bridge.
+                if let claudeSettings {
+                    SafariBridgeSettingsSection(model: claudeSettings, language: language)
+                }
             }
 
             if providerID == AgentPreferenceRecord.workBuddyProviderID,
@@ -583,6 +587,7 @@ private struct AgentSpecificSettingsContent: View {
                 ) {
                     claudeSettingsGroup
                 }
+                SafariBridgeSettingsSection(model: claudeSettings, language: language)
             } else {
                 if let presentation {
                     ResolvedProviderUsageSummary(
@@ -840,6 +845,91 @@ private struct SettingsQuotaBar: View {
         .frame(height: 6)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+    }
+}
+
+/// The Safari Bridge that Claude and Gemini read their web usage through: its
+/// state, and, only while it is not the version this AUV needs, a forced
+/// reinstall and a forced removal for when an update did not take.
+struct SafariBridgeSettingsSection: View {
+    @ObservedObject var model: ClaudeBrowserSettingsModel
+    let language: AppLanguage
+
+    private var zh: Bool { language == .simplifiedChinese }
+
+    var body: some View {
+        if model.managesSafariBridge {
+            VStack(alignment: .leading, spacing: 6) {
+                ClaudeSettingsGroupTitle(text: zh ? "Safari 助手" : "Safari Bridge")
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(Self.statusText(
+                        model.safariBridgeStatus,
+                        bundled: model.safariBridgeVersions.bundled,
+                        installed: model.safariBridgeVersions.installed,
+                        language: language
+                    ))
+                    .font(AUVType.secondary)
+                    .foregroundStyle(model.safariBridgeStatus == .ready ? Color.secondary : Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("safari-bridge.status")
+
+                    if Self.showsForceActions(model.safariBridgeStatus) {
+                        HStack(spacing: 8) {
+                            Button(zh ? "强制重装" : "Force Reinstall", action: model.forceReinstallSafariBridge)
+                                .buttonStyle(.borderedProminent)
+                                .accessibilityIdentifier("safari-bridge.force-reinstall")
+                            if !model.safariBridgeVersions.installed.isEmpty {
+                                Button(zh ? "强制卸载" : "Force Uninstall", action: model.forceUninstallSafariBridge)
+                                    .buttonStyle(.bordered)
+                                    .accessibilityIdentifier("safari-bridge.force-uninstall")
+                            }
+                        }
+                        .disabled(model.actionInProgress)
+                        Text(zh
+                            ? "强制重装会先把所有旧的 Safari 助手移到废纸篓，再装上 AUV 自带的这一版。"
+                            : "Force Reinstall moves every old Safari Bridge to the Trash, then installs the one AUV carries.")
+                            .font(AUVType.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .modifier(ClaudeSettingsCardSurface())
+            }
+            .accessibilityIdentifier("safari-bridge.section")
+        }
+    }
+
+    /// Hidden while the Bridge is the version this AUV needs.
+    static func showsForceActions(_ status: ClaudeSafariBridgeStatus) -> Bool {
+        switch status {
+        case .ready, .appNotInApplications: false
+        case .missing, .outdated, .needsRepair: true
+        }
+    }
+
+    static func statusText(
+        _ status: ClaudeSafariBridgeStatus,
+        bundled: String?,
+        installed: [String],
+        language: AppLanguage
+    ) -> String {
+        let zh = language == .simplifiedChinese
+        let needed = bundled ?? "?"
+        let have = installed.isEmpty ? "?" : installed.joined(separator: zh ? "、" : ", ")
+        switch status {
+        case .ready:
+            return zh ? "已是最新版本（\(needed)）。" : "Up to date (\(needed))."
+        case .outdated:
+            return installed.count > 1
+                ? (zh ? "装了不止一份（\(have)），需要的是 \(needed)。" : "More than one copy is installed (\(have)); this AUV needs \(needed).")
+                : (zh ? "版本不对：已装 \(have)，需要 \(needed)。" : "Wrong version: \(have) is installed; this AUV needs \(needed).")
+        case .needsRepair:
+            return zh ? "版本对（\(needed)），但 macOS 还没放行它，需要修复。" : "The right version (\(needed)) is installed, but macOS hasn't cleared it to run."
+        case .missing:
+            return zh ? "未安装。需要 \(needed)。" : "Not installed. This AUV needs \(needed)."
+        case .appNotInApplications:
+            return zh ? "请先把 AUV 移到“应用程序”。" : "Move AUV to Applications first."
+        }
     }
 }
 
@@ -1264,6 +1354,18 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
                     role: .link,
                     action: model.retrySafariSiteAccess
                 )
+                // Always here: claude.ai in Safari can be signed out at any
+                // time, and this is the one place to put it right.
+                if model.state != .signInRequired {
+                    ClaudeSettingsActionButton(
+                        title: language == .simplifiedChinese
+                            ? "在 Safari 登录 Claude"
+                            : "Sign In to Claude in Safari",
+                        identifier: "claude.browser.sign-in-link",
+                        role: .link,
+                        action: model.signInToClaudeInSafari
+                    )
+                }
             }
 
             if let safeError = model.safeError {
@@ -1303,7 +1405,15 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
                 isEnabled: !model.actionInProgress,
                 action: model.requestSafariSiteAccess
             )
-        case .signInRequired, .waitingForSafari:
+        case .signInRequired:
+            ClaudeSettingsActionButton(
+                title: language == .simplifiedChinese ? "在 Safari 登录 Claude" : "Sign In to Claude in Safari",
+                identifier: "claude.browser.sign-in",
+                role: .primary,
+                isEnabled: !model.actionInProgress,
+                action: model.signInToClaudeInSafari
+            )
+        case .waitingForSafari:
             ClaudeSettingsActionButton(
                 title: language == .simplifiedChinese ? "检查浏览器伴侣" : "Check Browser Companion",
                 identifier: "claude.browser.check-companion",

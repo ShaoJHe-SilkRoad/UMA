@@ -476,6 +476,62 @@
     // as an unattended Accuracy Sync observation.
   }
 
+  // Signed out, claude.ai sends the read's page to its sign-in page and drops
+  // the read's marker, so the page can never prove itself and the read used
+  // to wait out its whole deadline, leaving a page in which the person could
+  // not finish signing in before it closed. The sign-in page script says only
+  // where it is. It is believed only for the tab this read opened, and only
+  // before that tab proved anything; then the read ends as "sign in needed",
+  // its page closes and its receipt is settled, so the next read is not held.
+  const signInPageMessageType = "umaProviderSignInPageV1";
+
+  async function handleSignInPage(message, sender) {
+    if (!exactKeys(message, ["type"])) return;
+    const read = automaticRead;
+    if (!read || read.finished || read.provider !== "claude"
+        || Number.isInteger(read.providerOwnedTabID) || read.providerPort) return;
+    const tabID = sender?.tab?.id;
+    if (!Number.isInteger(tabID) || tabID < 0) return;
+    const openedByRead = [
+      read.createdCandidateTabID, read.providerCandidateTabID, read.temporaryWindowTabID,
+    ].some((candidate) => Number.isInteger(candidate) && candidate === tabID);
+    if (!openedByRead) return;
+    if (redirectedTerminalStatusForURL(sender?.url || sender?.tab?.url || "")
+        !== "signInRequired") return;
+    await finishSignInRedirect(read, tabID);
+  }
+
+  async function finishSignInRedirect(read, tabID) {
+    if (automaticRead !== read || read.finished) return;
+    read.finished = true;
+    if (read.timeoutID !== null) clearTimeout(read.timeoutID);
+    stopExtractionNudge(read);
+    sendPageTrace(read, "signInRequired");
+    read.closingOwnedTab = true;
+    if (!await closeTemporaryProviderWindow(read)) {
+      try { await api.tabs.remove(tabID); } catch (_) {}
+    }
+    let settled = false;
+    if (read.ownershipNonceDigest && await transitionV2(read, v2Events.fail)) {
+      settled = await removeV2Receipt(read, v2States.failed);
+    }
+    if (settled) {
+      pendingV2Receipt = null;
+    } else if (read.ownershipNonceDigest) {
+      // Left as it was, the receipt expires and is settled on its own.
+      pendingV2Receipt = read;
+      ownedTabRecoveryBlocked = true;
+      scheduleV2Expiry(read);
+    }
+    removeV2Lifecycle(read);
+    await sendNative(terminalEnvelope(
+      read.requestID, "signInRequired", null, null, "PROVIDER_SESSION_UNAVAILABLE"
+    ));
+    companionLifecycleState = automaticReadStates.failed;
+    transitionCompanion(automaticReadStates.nativeBridgeReady);
+    if (automaticRead === read) automaticRead = null;
+  }
+
   const v2States = ownedProviderReducer?.STATES;
   const v2Events = ownedProviderReducer?.EVENTS;
   const v2PortName = "umaClaudeOwnedProviderV2";
@@ -1906,6 +1962,10 @@
   }
 
   api.runtime.onMessage.addListener((message, sender) => {
+    if (isPlainObject(message) && message.type === signInPageMessageType) {
+      retainRuntimeOperation(handleSignInPage(message, sender));
+      return;
+    }
     void handleContentResult(message, sender);
   });
 

@@ -18,6 +18,7 @@ struct ClaudeSafariBridgeInstallerTests {
         var copies: [URL] = []
         var registered: [URL] = []
         var launched: [URL] = []
+        var forgotten: [URL] = []
         var quits = 0
         var launchSucceeds = true
 
@@ -62,6 +63,7 @@ struct ClaudeSafariBridgeInstallerTests {
             }
             installer.quitRunning = { [unowned self] in quits += 1 }
             installer.discard = { try FileManager.default.removeItem(at: $0) }
+            installer.forget = { [unowned self] in forgotten.append($0) }
             return installer
         }
     }
@@ -104,6 +106,58 @@ struct ClaudeSafariBridgeInstallerTests {
         #expect(!ClaudeSafariBridgeQuarantine.isQuarantined(target))
         #expect(!ClaudeSafariBridgeQuarantine.isQuarantined(target.appendingPathComponent("Contents/Info.plist")))
         #expect(disk.installer().status() == .ready)
+    }
+
+    /// Safari may load the extension from any copy it knows of. An old copy
+    /// left beside the new one is how an update could seem not to take.
+    @Test("An older copy beside the pinned one is not ready, and updating removes it")
+    func olderCopyBesideThePinnedOne() async throws {
+        let disk = try Disk()
+        let current = disk.applications.appendingPathComponent("UMA Safari Bridge.app")
+        let older = disk.root.appendingPathComponent("Applications/UMA Safari Bridge.app")
+        try Disk.makeBridge(at: current, identity: Self.pinned)
+        try Disk.makeBridge(at: older, identity: .init(build: "202610282230", generation: "older"))
+        disk.copies = [current, older]
+        #expect(disk.installer().status() == .outdated)
+
+        _ = try await disk.installer().install()
+        #expect(!FileManager.default.fileExists(atPath: older.path))
+        #expect(disk.forgotten.contains(older))
+        #expect(disk.installer().status() == .ready)
+    }
+
+    @Test("Force uninstall quits the Bridge and removes every copy")
+    func uninstallRemovesEveryCopy() async throws {
+        let disk = try Disk()
+        let current = disk.applications.appendingPathComponent("UMA Safari Bridge.app")
+        let older = disk.root.appendingPathComponent("Applications/UMA Safari Bridge.app")
+        try Disk.makeBridge(at: current, identity: Self.pinned)
+        try Disk.makeBridge(at: older, identity: .init(build: "202610282230", generation: "older"))
+        disk.copies = [current, older]
+
+        try await disk.installer().uninstall()
+        #expect(disk.quits == 1)
+        #expect(Set(disk.forgotten) == [current, older])
+        #expect(!FileManager.default.fileExists(atPath: current.path))
+        #expect(!FileManager.default.fileExists(atPath: older.path))
+        #expect(disk.installer().status() == .missing)
+        // The Bridge inside AUV is never touched.
+        #expect(FileManager.default.fileExists(atPath: disk.bundled.path))
+    }
+
+    @Test("Force reinstall puts one fresh copy in ~/Applications and starts it")
+    func reinstallLeavesOneFreshCopy() async throws {
+        let disk = try Disk()
+        let older = disk.root.appendingPathComponent("Applications/UMA Safari Bridge.app")
+        try Disk.makeBridge(at: older, identity: .init(build: "202610282230", generation: "older"))
+        disk.copies = [older]
+
+        let target = try await disk.installer().reinstall()
+        #expect(target == disk.applications.appendingPathComponent("UMA Safari Bridge.app", isDirectory: true))
+        #expect(!FileManager.default.fileExists(atPath: older.path))
+        disk.copies = [target]
+        #expect(disk.installer().status() == .ready)
+        #expect(disk.launched == [target])
     }
 
     @Test("The copy inside AUV and one in the Trash are not an install")

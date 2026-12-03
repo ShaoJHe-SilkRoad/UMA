@@ -314,6 +314,16 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     private var safariBridgeAlerts: ClaudeSafariBridgeAlerts?
     @Published private(set) var safariBridgeStatus: ClaudeSafariBridgeStatus = .ready
     @Published private(set) var safariExtensionEnabled: Bool?
+    /// Safari is signed out of claude.ai: the last Safari read was sent to its
+    /// sign-in page. It stays set through reads that fail for other reasons
+    /// and clears when a Safari read brings exact figures again.
+    @Published private(set) var claudeSignInNeeded = false
+    /// After "Sign in to Claude in Safari", AUV checks now and then until the
+    /// person has signed in, so the figures arrive without another click.
+    private var signInWatchTask: Task<Void, Never>?
+    /// When a read last checked whether Safari is signed in again.
+    private var lastSignInCheckAt: Date?
+    private let now: @MainActor () -> Date
 
     /// Where Claude's Safari setup stands. Only meaningful in the running app,
     /// which carries a Bridge; elsewhere it reads as done.
@@ -324,7 +334,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
             bridge: safariBridge == nil ? .ready : safariBridgeStatus,
             extensionEnabled: safariExtensionEnabled,
             needsSiteAccess: state == .websiteAccessRequired,
-            needsSignIn: state == .signInRequired,
+            needsSignIn: state == .signInRequired || claudeSignInNeeded,
             hasExactReading: safariBridge == nil || exact
         )
     }
@@ -337,6 +347,19 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     /// A timed sync that brought no reading is tried once more after this long:
     /// past the connector's own 45-second limit, well before the next interval.
     static let automaticRetryDelay: TimeInterval = 20
+
+    /// The checks after "Sign in to Claude in Safari", each this long after the
+    /// last: often while signing in is fresh, then less, about 13 minutes in
+    /// all. A signed-out read only shows claude.ai's sign-in page for a moment
+    /// in a background tab before it closes.
+    static let signInWatchDelays: [TimeInterval] = [20, 20, 20, 30, 30, 60, 60, 120, 180, 240]
+
+    /// While Safari is signed out, timed syncs check this seldom instead of
+    /// opening claude.ai at every interval.
+    static let signedOutCheckInterval: TimeInterval = 30 * 60
+
+    /// Coming back to AUV checks again, but not more often than this.
+    static let signInCheckOnReturnSpacing: TimeInterval = 15
 
     init(
         connector: ClaudeCodeUsageConnector,
@@ -355,8 +378,10 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         },
         automaticRetrySleep: @escaping @Sendable (TimeInterval) async throws -> Void = { interval in
             try await Task.sleep(for: .seconds(interval))
-        }
+        },
+        now: @escaping @MainActor () -> Date = { Date() }
     ) {
+        self.now = now
         self.automaticRetrySleep = automaticRetrySleep
         self.connector = connector
         self.periodicSleep = periodicSleep
@@ -398,6 +423,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         observationTask?.cancel()
         periodicAccuracySyncTask?.cancel()
         automaticRetryTask?.cancel()
+        signInWatchTask?.cancel()
     }
 
     func checkCompanion() {
@@ -500,12 +526,16 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         safariBridge = bridge
         safariBridgeAlerts = alerts
         refreshSafariBridgeStatus()
+        updateSafariBridgeIfOutdated()
         // The person may install, move or delete it while AUV runs.
         bridgeActivationObserver = NotificationCenter.default
             .publisher(for: NSApplication.didBecomeActiveNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                MainActor.assumeIsolated { self?.refreshSafariBridgeStatus() }
+                MainActor.assumeIsolated {
+                    self?.refreshSafariBridgeStatus()
+                    self?.checkSignInOnReturn()
+                }
             }
     }
 
@@ -532,7 +562,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         case .enableExtension, .allowSite:
             Task { await safariBridge.openSafariExtensionSettings() }
         case .signIn:
-            Task { await safariBridge.openClaudeInSafari() }
+            signInToClaudeInSafari()
         case .syncOnce:
             accuracySyncForRefreshAll()
         case .moveToApplications, .done:
@@ -569,6 +599,71 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         }
     }
 
+    /// Whether this AUV carries a Bridge at all (not in a development build).
+    public var managesSafariBridge: Bool { safariBridge != nil }
+
+    /// The Bridge AUV carries, and the installed copies, by version.
+    public var safariBridgeVersions: (bundled: String?, installed: [String]) {
+        (safariBridge?.bundledVersion, safariBridge?.installedVersions ?? [])
+    }
+
+    /// Removes every installed copy and installs the Bridge AUV carries afresh,
+    /// for when an update did not take. Offered only while the Bridge is not
+    /// the one AUV is pinned to.
+    public func forceReinstallSafariBridge() {
+        guard let safariBridge, let safariBridgeAlerts, !actionInProgress else { return }
+        actionInProgress = true
+        activeAction = .connecting
+        Task {
+            do {
+                _ = try await safariBridge.reinstall()
+                refreshSafariBridgeStatus()
+                actionInProgress = false
+                activeAction = nil
+                // Safari may turn the extension off when its app is replaced;
+                // if so, the setup list's next step says to turn it back on.
+                let enabled = await safariBridge.extensionEnabled()
+                if enabled == false, safariBridgeAlerts.installed() {
+                    await safariBridge.openSafariExtensionSettings()
+                }
+            } catch {
+                refreshSafariBridgeStatus()
+                actionInProgress = false
+                activeAction = nil
+                safariBridgeAlerts.failed(error as? ClaudeSafariBridgeInstallError ?? .copyFailed)
+            }
+        }
+    }
+
+    /// Removes every installed copy, after the person confirms.
+    public func forceUninstallSafariBridge() {
+        guard let safariBridge, let safariBridgeAlerts, !actionInProgress,
+              safariBridgeAlerts.confirmUninstall() else { return }
+        actionInProgress = true
+        activeAction = .disconnecting
+        Task {
+            do {
+                try await safariBridge.uninstall()
+            } catch {
+                safariBridgeAlerts.failed(error as? ClaudeSafariBridgeInstallError ?? .removeFailed)
+            }
+            refreshSafariBridgeStatus()
+            actionInProgress = false
+            activeAction = nil
+        }
+    }
+
+    /// An installed Bridge that is not the one this AUV is pinned to is
+    /// replaced at launch without asking: the person already chose to install
+    /// it, and an old Bridge only leaves Claude and Gemini without readings.
+    /// A Bridge that was never installed is left for the person to install.
+    func updateSafariBridgeIfOutdated() {
+        guard safariBridge != nil,
+              safariBridgeStatus == .outdated || safariBridgeStatus == .needsRepair
+        else { return }
+        installSafariBridge()
+    }
+
     /// Whether a sync nobody pressed for, from the timer or Refresh All, may
     /// run in this state. `.failed` is included because it is where a reading
     /// lands once it is 30 minutes old: leaving it out meant one missed sync
@@ -577,6 +672,9 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     var offersAccuracySync: Bool {
         switch state {
         case .waitingForUsagePage, .fresh, .cached, .stale, .failed:
+            true
+        // Signed out, a sync is how AUV finds out the person has signed in.
+        case .signInRequired:
             true
         default:
             false
@@ -635,6 +733,14 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     func runPeriodicAccuracySyncIfDue() {
         refreshSafariBridgeStatus()
         guard automaticAccuracySyncInterval != nil, accuracySyncCanRun else { return }
+        if claudeSignInNeeded {
+            // Signed out, every timed sync would only show claude.ai's sign-in
+            // page; the Claude page asks the person to sign in instead.
+            guard safariIsRunning(), signedOutCheckIsDue else { return }
+            lastSignInCheckAt = now()
+            accuracySync(trigger: .automatic)
+            return
+        }
         if safariIsRunning() {
             safariPromptPolicy.safariWasRunning()
             accuracySync(trigger: .automatic)
@@ -642,6 +748,55 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         } else {
             offerToStartSafari(.launch, trigger: .automatic)
         }
+    }
+
+    private var signedOutCheckIsDue: Bool {
+        guard let lastSignInCheckAt else { return true }
+        return now().timeIntervalSince(lastSignInCheckAt) >= Self.signedOutCheckInterval
+    }
+
+    /// Opens claude.ai's sign-in page in Safari, in front, in a tab that is the
+    /// person's own: AUV never closes it. AUV then checks now and then until
+    /// the person has signed in, and the figures arrive by themselves.
+    public func signInToClaudeInSafari() {
+        if let safariBridge {
+            Task { await safariBridge.openClaudeInSafari() }
+        } else {
+            Task { await ClaudeSafariBridgeProcess.openClaudeInSafari() }
+        }
+        startSignInWatch()
+    }
+
+    func startSignInWatch() {
+        signInWatchTask?.cancel()
+        guard claudeSignInNeeded else {
+            signInWatchTask = nil
+            return
+        }
+        let sleep = automaticRetrySleep
+        signInWatchTask = Task { [weak self] in
+            for delay in Self.signInWatchDelays {
+                do {
+                    try await sleep(delay)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, let self, self.claudeSignInNeeded else { return }
+                guard self.accuracySyncCanRun, self.safariIsRunning() else { continue }
+                self.lastSignInCheckAt = self.now()
+                self.accuracySync(trigger: .automatic)
+            }
+            self?.signInWatchTask = nil
+        }
+    }
+
+    /// Someone who has just signed in in Safari often comes back to AUV.
+    func checkSignInOnReturn() {
+        guard claudeSignInNeeded, accuracySyncCanRun, safariIsRunning() else { return }
+        if let lastSignInCheckAt,
+           now().timeIntervalSince(lastSignInCheckAt) < Self.signInCheckOnReturnSpacing { return }
+        lastSignInCheckAt = now()
+        accuracySync(trigger: .automatic)
     }
 
     /// A read now and then ends because Safari suspended its page, which left the
@@ -661,6 +816,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
                   await connector.diagnostics().acceptedObservationCount == readingsBefore,
                   let self,
                   evenWithAutomaticRefreshOff || self.automaticAccuracySyncInterval != nil,
+                  !self.claudeSignInNeeded,
                   self.accuracySyncCanRun,
                   self.safariIsRunning()
             else { return }
@@ -892,6 +1048,9 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
                 consentGranted = false
                 consentStore.safariSetupFinished = false
                 safariSetupFinished = false
+                claudeSignInNeeded = false
+                signInWatchTask?.cancel()
+                signInWatchTask = nil
                 state = .disconnected
             } catch {
                 consentGranted = consentStore.consentGranted
@@ -964,6 +1123,18 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         browserAccuracyState = diagnostics.browserAccuracyState
         localSmartStage = diagnostics.localSmartStage
         browserAccuracyStage = diagnostics.browserAccuracyStage
+        switch diagnostics.browserAccuracyStage {
+        case .accuracySignInRequired:
+            if !claudeSignInNeeded { claudeSignInNeeded = true }
+        case .accuracyExactReceived:
+            if claudeSignInNeeded {
+                claudeSignInNeeded = false
+                signInWatchTask?.cancel()
+                signInWatchTask = nil
+            }
+        default:
+            break
+        }
         safeError = nil
         state = switch lifecycle {
         case .disconnected: .disconnected

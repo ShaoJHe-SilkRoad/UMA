@@ -273,6 +273,13 @@
         listener(providerPort);
       }
     },
+    // claude.ai's sign-in page in the given tab, as sign-in-page.js says it.
+    signInPage(tabID, url = "https://claude.ai/login?returnTo=%2Fnew%3F") {
+      const sender = { id: root.browser.runtime.id, frameId: 0, url, tab: { id: tabID, url } };
+      for (const listener of root.browser.runtime.onMessage.listeners.slice()) {
+        listener({ type: "umaProviderSignInPageV1" }, sender);
+      }
+    },
     providerSend(message) {
       for (const listener of providerPort.onMessage.listeners.slice()) listener(message);
     },

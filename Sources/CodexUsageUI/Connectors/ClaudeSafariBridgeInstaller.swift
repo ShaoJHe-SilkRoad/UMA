@@ -51,6 +51,7 @@ enum ClaudeSafariBridgeInstallError: Error, Equatable {
     case appNotInApplications
     case copyFailed
     case launchFailed
+    case removeFailed
 }
 
 struct ClaudeSafariBridgeInstaller {
@@ -81,6 +82,15 @@ struct ClaudeSafariBridgeInstaller {
     var clearQuarantine: (URL) -> Void = ClaudeSafariBridgeQuarantine.clear
     /// Moves an old copy out of the way; the Trash, so nothing is lost.
     var discard: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+    /// Tells Launch Services and Safari's extension registry to forget a copy
+    /// before it goes, so Safari cannot keep loading its extension from the
+    /// Trash or from a copy that is no longer the one in use.
+    var forget: (URL) -> Void = { _ in }
+    /// The version people see, such as "0.15.1", read from a copy's Info.plist.
+    var marketingVersion: (URL) -> String? = { url in
+        (NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist"))
+            as? [String: Any])?["CFBundleShortVersionString"] as? String
+    }
 
     /// Folders an installed Bridge may live in (/Applications and
     /// ~/Applications in the running app). Launch Services also lists any copy
@@ -106,10 +116,20 @@ struct ClaudeSafariBridgeInstaller {
     func status() -> ClaudeSafariBridgeStatus {
         let copies = installed
         let pinned = copies.filter { identity($0) == expected }
-        if pinned.contains(where: { !isQuarantined($0) }) { return .ready }
-        if !pinned.isEmpty { return .needsRepair }
+        // An older copy beside the right one can be the one Safari loads its
+        // extension from, so the Bridge is not ready until it is gone.
+        if pinned.contains(where: { !isQuarantined($0) }), pinned.count == copies.count {
+            return .ready
+        }
+        if !pinned.isEmpty, pinned.count == copies.count { return .needsRepair }
         if !copies.isEmpty { return .outdated }
         return runsFromApplications ? .missing : .appNotInApplications
+    }
+
+    /// The version of the Bridge AUV carries, and of the installed copies.
+    var bundledVersion: String? { marketingVersion(bundledBridge) }
+    var installedVersions: [String] {
+        installed.map { marketingVersion($0) ?? "?" }
     }
 
     /// An outdated copy is replaced where it is if that folder can be written;
@@ -134,7 +154,17 @@ struct ClaudeSafariBridgeInstaller {
             try fileManager.createDirectory(
                 at: target.deletingLastPathComponent(), withIntermediateDirectories: true
             )
-            if fileManager.fileExists(atPath: target.path) { try discard(target) }
+            // Every other copy goes too: Safari may load the extension from
+            // any copy it knows of, and an old one left beside the new one is
+            // how an update can seem not to take.
+            for copy in installed where copy.standardizedFileURL != target.standardizedFileURL {
+                forget(copy)
+                try discard(copy)
+            }
+            if fileManager.fileExists(atPath: target.path) {
+                forget(target)
+                try discard(target)
+            }
             try fileManager.copyItem(at: bundledBridge, to: target)
         } catch {
             throw ClaudeSafariBridgeInstallError.copyFailed
@@ -148,6 +178,34 @@ struct ClaudeSafariBridgeInstaller {
         register(target)
         guard await launch(target) else { throw ClaudeSafariBridgeInstallError.launchFailed }
         return target
+    }
+
+    /// Removes every installed copy, whatever its version: quits it, has macOS
+    /// and Safari forget it, and moves it to the Trash. Safari then has no
+    /// extension to load until the Bridge is installed again.
+    @MainActor
+    func uninstall() async throws {
+        await quitRunning()
+        do {
+            for copy in installed {
+                forget(copy)
+                try discard(copy)
+            }
+        } catch {
+            throw ClaudeSafariBridgeInstallError.removeFailed
+        }
+    }
+
+    /// Removes every copy, then installs the one AUV carries afresh in
+    /// ~/Applications, for when an update did not take.
+    @MainActor
+    func reinstall() async throws -> URL {
+        guard fileManager.fileExists(atPath: bundledBridge.path) else {
+            throw ClaudeSafariBridgeInstallError.notBundled
+        }
+        guard runsFromApplications else { throw ClaudeSafariBridgeInstallError.appNotInApplications }
+        try await uninstall()
+        return try await install()
     }
 }
 
@@ -175,7 +233,8 @@ extension ClaudeSafariBridgeInstaller {
             launch: { await ClaudeSafariBridgeProcess.launch($0) },
             openSafariExtensionSettings: { await ClaudeSafariBridgeProcess.openSafariExtensionSettings() },
             openClaudeInSafari: { await ClaudeSafariBridgeProcess.openClaudeInSafari() },
-            extensionEnabled: { await ClaudeSafariBridgeProcess.extensionEnabled() }
+            extensionEnabled: { await ClaudeSafariBridgeProcess.extensionEnabled() },
+            forget: { ClaudeSafariBridgeProcess.forget($0) }
         )
         installer.applicationFolders = [URL(fileURLWithPath: "/Applications", isDirectory: true),
                                         home.appendingPathComponent("Applications", isDirectory: true)]
@@ -196,6 +255,34 @@ enum ClaudeSafariBridgeProcess {
         }
     }
 
+    /// Unregisters a copy's Safari extension and the app itself, so neither
+    /// Safari nor Launch Services keeps pointing at it once it is in the Trash.
+    nonisolated static func forget(_ app: URL) {
+        let appex = app.appendingPathComponent("Contents/PlugIns", isDirectory: true)
+        let extensions = (try? FileManager.default.contentsOfDirectory(
+            at: appex, includingPropertiesForKeys: nil
+        ))?.filter { $0.pathExtension == "appex" } ?? []
+        for plugin in extensions {
+            run("/usr/bin/pluginkit", ["-r", plugin.path])
+        }
+        run(
+            "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
+            ["-u", app.path]
+        )
+    }
+
+    nonisolated private static func run(_ tool: String, _ arguments: [String]) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {}
+    }
+
     /// The Bridge has no window; starting it once is what makes Safari list
     /// its extension.
     static func launch(_ url: URL) async -> Bool {
@@ -205,8 +292,12 @@ enum ClaudeSafariBridgeProcess {
         return (try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration)) != nil
     }
 
+    /// claude.ai's sign-in page, which goes on to the Usage page once the
+    /// person has signed in; signed in already, it goes straight there.
+    static let claudeSignInPage = URL(string: "https://claude.ai/login?returnTo=%2Fsettings%2Fusage")
+
     static func openClaudeInSafari() async {
-        guard let page = URL(string: "https://claude.ai/settings/usage"),
+        guard let page = claudeSignInPage,
               let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari")
         else { return }
         _ = try? await NSWorkspace.shared.open([page], withApplicationAt: safari, configuration: .init())
@@ -283,6 +374,10 @@ enum ClaudeSafariBridgeCopy {
             return chinese
                 ? ("Safari 助手没有启动", "已复制到“应用程序”，但没能启动。请在“访达”中打开“UMA Safari Bridge”一次。")
                 : ("The Safari Bridge didn't start", "It was copied to Applications but didn't start. Open “UMA Safari Bridge” once in the Finder.")
+        case .removeFailed:
+            return chinese
+                ? ("无法卸载 Safari 助手", "AUV 没能把“UMA Safari Bridge”移到废纸篓。请退出 Safari 后再试。")
+                : ("The Safari Bridge couldn't be removed", "AUV couldn't move “UMA Safari Bridge” to the Trash. Quit Safari and try again.")
         case .notBundled, .copyFailed:
             return chinese
                 ? ("无法安装 Safari 助手", "AUV 没能把 Safari 助手复制到你的“应用程序”文件夹。请重新下载 AUV 后再试。")
@@ -297,6 +392,8 @@ struct ClaudeSafariBridgeAlerts {
     /// Returns whether to open Safari's Extensions settings.
     var installed: @MainActor () -> Bool
     var failed: @MainActor (ClaudeSafariBridgeInstallError) -> Void
+    /// Returns whether to go ahead and remove the Bridge.
+    var confirmUninstall: @MainActor () -> Bool = { true }
 }
 
 extension ClaudeSafariBridgeAlerts {
@@ -321,6 +418,19 @@ extension ClaudeSafariBridgeAlerts {
                 alert.informativeText = body
                 NSApp.activate(ignoringOtherApps: true)
                 alert.runModal()
+            },
+            confirmUninstall: {
+                let chinese = language() == .simplifiedChinese
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = chinese ? "卸载 Safari 助手？" : "Remove the Safari Bridge?"
+                alert.informativeText = chinese
+                    ? "“UMA Safari Bridge”会移到废纸篓，Safari 里的 AUV 扩展随之消失。卸载后 Claude 和 Gemini 都读不到网页用量，直到你重新安装。"
+                    : "“UMA Safari Bridge” goes to the Trash and AUV's extension leaves Safari with it. Claude and Gemini can't read their web usage until you install it again."
+                alert.addButton(withTitle: chinese ? "卸载" : "Remove")
+                alert.addButton(withTitle: chinese ? "取消" : "Cancel")
+                NSApp.activate(ignoringOtherApps: true)
+                return alert.runModal() == .alertFirstButtonReturn
             }
         )
     }
@@ -394,10 +504,10 @@ enum ClaudeSafariSetupCopy {
                 button: zh ? "打开 Safari 设置" : "Open Safari Settings", symbol: "lock.open", urgent: false)
         case .signIn:
             return Step(
-                title: zh ? "3. 在 Safari 中登录 claude.ai" : "3. Sign in to claude.ai in Safari",
-                message: zh ? "第 3 步，共 4 步：在 Safari 中登录 claude.ai，AUV 只读取用量页上的数字。"
-                    : "Step 3 of 4: Sign in to claude.ai in Safari. AUV reads only the numbers on its Usage page.",
-                button: zh ? "打开 claude.ai" : "Open claude.ai", symbol: "person.crop.circle", urgent: false)
+                title: zh ? "3. 在 Safari 登录 Claude" : "3. Sign in to Claude in Safari",
+                message: zh ? "Safari 里的 claude.ai 没有登录，AUV 读不到 Claude 的精确用量。点下面的按钮，在 Safari 打开的页面里登录；登录后不用再回来操作，AUV 会自动读取。"
+                    : "claude.ai isn't signed in in Safari, so AUV can't read Claude's exact usage. Choose the button below and sign in on the page Safari opens. There's nothing more to do here: AUV reads the figures by itself once you're signed in.",
+                button: zh ? "在 Safari 登录 Claude" : "Sign In to Claude in Safari", symbol: "person.crop.circle", urgent: true)
         case .syncOnce:
             return Step(
                 title: zh ? "4. 同步一次" : "4. Sync once",

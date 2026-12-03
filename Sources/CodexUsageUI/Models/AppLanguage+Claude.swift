@@ -240,9 +240,9 @@ extension AppLanguage {
         case (.simplifiedChinese, .accuracyPermissionRequired):
             "精确同步需要访问 claude.ai。请在 Safari 扩展中允许访问后重试。"
         case (.english, .accuracySignInRequired):
-            "Sign in to Claude in Safari, then try Accuracy Sync again."
+            "Sign in to Claude in Safari: choose the button on Claude's page, and AUV reads the figures by itself once you're signed in."
         case (.simplifiedChinese, .accuracySignInRequired):
-            "请先在 Safari 中登录 Claude，再次尝试精确同步。"
+            "Safari 里的 claude.ai 没有登录。点“在 Safari 登录 Claude”，登录后 AUV 会自动读取。"
         case (.english, .accuracyRouteRejected):
             "Claude's Usage page could not be verified. Accuracy Sync stopped safely."
         case (.simplifiedChinese, .accuracyRouteRejected):

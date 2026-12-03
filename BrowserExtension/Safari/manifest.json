@@ -6,6 +6,7 @@
   "permissions": [
     "nativeMessaging",
     "https://claude.ai/new*",
+    "https://claude.ai/login*",
     "https://gemini.google.com/usage*"
   ],
   "icons": {
@@ -45,6 +46,16 @@
         "Shared/claude-usage-extractor.js",
         "Shared/provider-ownership-v2.js",
         "Shared/content-script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://claude.ai/login*"
+      ],
+      "js": [
+        "Shared/sign-in-page.js"
       ],
       "run_at": "document_start",
       "all_frames": false

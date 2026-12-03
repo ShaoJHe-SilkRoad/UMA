@@ -569,6 +569,7 @@ struct ClaudeBrowserBridgeCoreTests {
         #expect(safari["permissions"] as? [String] == [
             "nativeMessaging",
             ClaudeBrowserBridgeContract.exactUsageHostPermission,
+            "https://claude.ai/login*",
             GeminiBrowserContract.exactUsageHostPermission,
         ])
         #expect(safari["host_permissions"] == nil)
@@ -586,7 +587,11 @@ struct ClaudeBrowserBridgeCoreTests {
         let safariContentScripts = try #require(safari["content_scripts"] as? [[String: Any]])
         // One exact entry per provider page; each page loads only its own
         // extractor.
-        #expect(safariContentScripts.count == 2)
+        #expect(safariContentScripts.count == 3)
+        // claude.ai's sign-in page gets only the script that says where it is.
+        #expect(safariContentScripts[1]["matches"] as? [String] == ["https://claude.ai/login*"])
+        #expect(safariContentScripts[1]["js"] as? [String] == ["Shared/sign-in-page.js"])
+        #expect(safariContentScripts[1]["all_frames"] as? Bool == false)
         #expect(safariContentScripts[0]["matches"] as? [String] == [
             ClaudeBrowserBridgeContract.exactUsageHostPermission,
         ])
@@ -597,12 +602,12 @@ struct ClaudeBrowserBridgeCoreTests {
             "Shared/provider-ownership-v2.js",
             "Shared/content-script.js",
         ])
-        #expect(safariContentScripts[1]["matches"] as? [String] == [
+        #expect(safariContentScripts[2]["matches"] as? [String] == [
             GeminiBrowserContract.exactUsageHostPermission,
         ])
-        #expect(safariContentScripts[1]["run_at"] as? String == "document_start")
-        #expect(safariContentScripts[1]["all_frames"] as? Bool == false)
-        #expect(safariContentScripts[1]["js"] as? [String] == [
+        #expect(safariContentScripts[2]["run_at"] as? String == "document_start")
+        #expect(safariContentScripts[2]["all_frames"] as? Bool == false)
+        #expect(safariContentScripts[2]["js"] as? [String] == [
             // The Claude extractor's reset-text reader is shared.
             "Shared/claude-usage-extractor.js",
             "Shared/gemini-usage-extractor.js",

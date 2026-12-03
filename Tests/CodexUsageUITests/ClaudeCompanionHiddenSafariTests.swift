@@ -37,6 +37,36 @@ struct ClaudeCompanionHiddenSafariTests {
         #expect(!page.log.contains("automation refreshStarted"))
     }
 
+    /// Signed out, claude.ai sends the read's page to its sign-in page and the
+    /// read's marker is lost. Before, the read waited out its 30 seconds, then
+    /// closed the page under the person signing in and held the next read
+    /// with its receipt.
+    @Test("A read sent to claude.ai's sign-in page ends at once as sign-in needed", arguments: [nil, "temporaryWindow"])
+    func signInPageEndsTheRead(placement: String?) throws {
+        let page = try CompanionPage()
+        page.dispatchRead(Self.firstRead, placement: placement)
+        page.signInPage(tabID: 71)
+        let terminal = try #require(page.terminals.last)
+        #expect(terminal["status"] as? String == "signInRequired")
+        #expect(terminal["providerFailureReason"] as? String == "PROVIDER_SESSION_UNAVAILABLE")
+        #expect(page.log.contains(placement == nil ? "tabs.remove 71" : "windows.remove 901"))
+        #expect(page.log.contains("receipt-removed FAILED"))
+
+        // Nothing is left to hold the next read.
+        page.dispatchRead(Self.secondRead, placement: nil)
+        #expect(page.log.filter { $0.hasPrefix("tabs.create") || $0.hasPrefix("windows.create") }.count == 2)
+    }
+
+    @Test("A sign-in page in a tab the read did not open changes nothing")
+    func signInPageInAnotherTabIsIgnored() throws {
+        let page = try CompanionPage()
+        page.dispatchRead(Self.firstRead, placement: nil)
+        page.signInPage(tabID: 5)
+        page.signInPage(tabID: 71, url: "https://claude.ai/new")
+        #expect(page.terminals.isEmpty)
+        #expect(!page.log.contains { $0.hasPrefix("tabs.remove") })
+    }
+
     /// A page that never loads gives no proof of ownership, so its tab is not
     /// closed. The temporary window the read itself made, still holding only
     /// that tab, is closed instead of being left on screen.
@@ -607,6 +637,10 @@ private final class CompanionPage {
 
     func connectProvider(tabID: Int, url: String = "https://claude.ai/new") {
         context.evaluateScript("UMACompanionHarness.connectProvider(\(tabID), \"\(url)\")")
+    }
+
+    func signInPage(tabID: Int, url: String = "https://claude.ai/login?returnTo=%2Fnew%3F") {
+        context.evaluateScript("UMACompanionHarness.signInPage(\(tabID), \"\(url)\")")
     }
 
     func dispatchRead(_ requestID: String, provider: String) {
