@@ -8,7 +8,7 @@
 
 ### Mac 1.0.0
 
-**macOS 14+ · Apple silicon or Intel · Universal app · build 2026112607.** This package is Developer ID signed and Apple notarized. See [tested configurations](MAC_COMPATIBILITY.md) for the distinction between the build's requirements and real-device coverage.
+**macOS 14+ · Apple silicon or Intel · Universal app · build 2026120401.** This package is Developer ID signed and Apple notarized. See [tested configurations](MAC_COMPATIBILITY.md) for the distinction between the build's requirements and real-device coverage.
 
 #### Install
 
@@ -50,10 +50,10 @@ For the DMG in Downloads, run:
 shasum -a 256 ~/Downloads/AUV_Mac_1.0.0_Universal.dmg
 ```
 
-Expected SHA-256 (for the ZIP: `f715fb13198d0a64867e25750889413e98c50f7867b594d793ae184335d257c7`):
+Expected SHA-256 (for the ZIP: `fff82cc31cb65ad57979747fca68963d4b8c932d89dad591c66237ca3c0408f2`):
 
 ```text
-2f904f2b2828b0d5b0046ce7b6999e9b8216c036fe09fd529d535c54f37cd4d9
+da0c1fde8e2a2d4816c3fd60abc0b44dad1ef924dc95dc864bc646c99e208211
 ```
 
 [Mac release notes](releases/AUV_Mac_1.0.0.md) · [Release downloads](https://github.com/ShaoJHe-SilkRoad/UMA/releases/tag/v1.0.0)
@@ -96,7 +96,7 @@ Expected SHA-256: **a16ac520c8a929148eda4086e1ecab27606f630e0b9e413d1310861a60bc
 
 ### Mac 1.0.0
 
-**macOS 14 及以上 · Apple silicon 或 Intel · 通用包 · 构建号 2026112607。** 本包已完成 Developer ID 签名和 Apple 公证。安装要求与实机测试范围有所区别，详见[已测试环境](MAC_COMPATIBILITY.md#中文)。
+**macOS 14 及以上 · Apple silicon 或 Intel · 通用包 · 构建号 2026120401。** 本包已完成 Developer ID 签名和 Apple 公证。安装要求与实机测试范围有所区别，详见[已测试环境](MAC_COMPATIBILITY.md#中文)。
 
 #### 安装
 
@@ -138,10 +138,10 @@ DMG 位于“下载”文件夹时，在终端运行：
 shasum -a 256 ~/Downloads/AUV_Mac_1.0.0_Universal.dmg
 ```
 
-SHA-256 应为（ZIP 为 `f715fb13198d0a64867e25750889413e98c50f7867b594d793ae184335d257c7`）：
+SHA-256 应为（ZIP 为 `fff82cc31cb65ad57979747fca68963d4b8c932d89dad591c66237ca3c0408f2`）：
 
 ```text
-2f904f2b2828b0d5b0046ce7b6999e9b8216c036fe09fd529d535c54f37cd4d9
+da0c1fde8e2a2d4816c3fd60abc0b44dad1ef924dc95dc864bc646c99e208211
 ```
 
 [Mac 更新说明](releases/AUV_Mac_1.0.0.md#中文) · [发布下载页](https://github.com/ShaoJHe-SilkRoad/UMA/releases/tag/v1.0.0)
