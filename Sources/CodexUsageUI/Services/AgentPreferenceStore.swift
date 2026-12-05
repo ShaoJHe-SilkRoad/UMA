@@ -138,12 +138,20 @@ final class AgentPreferenceStore {
             return .futureSchema(header.schemaVersion)
         }
         guard header.schemaVersion == AgentPreferencesEnvelope.currentSchemaVersion,
-              let envelope = try? decoder.decode(
+              var envelope = try? decoder.decode(
                 AgentPreferencesEnvelope.self,
                 from: data
               )
         else {
             return .corrupt
+        }
+        // hasNonDefaultSettings is worked out from the settings. A saved
+        // record whose flag no longer matches them (seen on a real Mac, for
+        // Claude) is recomputed here, not rejected: rejecting it dropped every
+        // agent's settings to the defaults, which turned Gemini off at every
+        // launch, and blocked saving them again.
+        for index in envelope.records.indices {
+            envelope.records[index].normalize()
         }
         guard isValid(envelope) else { return .corrupt }
         return .loaded(envelope)
