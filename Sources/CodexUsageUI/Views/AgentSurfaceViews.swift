@@ -738,7 +738,11 @@ public struct QuickPanelSurface: View {
     private var header: some View {
         HStack(spacing: 4) {
             Button(action: openMain) {
-                Label("AUV", systemImage: "gauge.with.dots.needle.67percent")
+                Label {
+                    Text(verbatim: "AUV")
+                } icon: {
+                    AUVAppMark().frame(width: 16, height: 16)
+                }
                     .font(AUVLook.current == .brutalist
                           ? .system(size: 14, weight: .heavy)
                           : AUVLookType.text(13, strong: AUVLook.current == .standard))
