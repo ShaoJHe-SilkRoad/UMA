@@ -81,7 +81,7 @@ def version_metadata(root):
     version = value['Development']['MarketingVersion']
     require(re.fullmatch(r'\d+\.\d+\.\d+', version), 'VERSION_INVALID')
     require(re.fullmatch(r'[1-9]\d*', rc['BuildNumber']), 'BUILD_INVALID')
-    require(rc['BundleIdentifier'] == 'com.silkrd.uma' and rc['ApplicationName'] == 'UMA',
+    require(rc['BundleIdentifier'] == 'com.silkrd.uma' and rc['ApplicationName'] == 'AUV',
             'RC_IDENTITY_INVALID')
     expected_stem = 'uma-' + '.'.join(version.split('.')[:2]) + '-rc'
     require(rc['PackageStem'] == expected_stem, 'RC_STEM_INVALID')
@@ -649,7 +649,7 @@ def main():
         require(result.returncode == 0, f'RELEASE_BUILD_FAILED {product}')
     bin_path = Path(run([swift, 'build', *options, '--show-bin-path'], cwd=source,
                         env=env).stdout.decode().strip())
-    app = output / 'UMA.app'
+    app = output / 'AUV.app'
     for subpath in ('Contents/MacOS', 'Contents/Helpers', 'Contents/Resources'):
         (app / subpath).mkdir(parents=True, exist_ok=True)
     executables = {'main': app / 'Contents/MacOS/CodexUsageMonitor',

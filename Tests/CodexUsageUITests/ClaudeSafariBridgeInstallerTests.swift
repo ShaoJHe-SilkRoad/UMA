@@ -25,7 +25,7 @@ struct ClaudeSafariBridgeInstallerTests {
         init() throws {
             root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("auv-bridge-\(UUID().uuidString)", isDirectory: true)
-            app = root.appendingPathComponent("Applications/UMA.app", isDirectory: true)
+            app = root.appendingPathComponent("Applications/AUV.app", isDirectory: true)
             bundled = app.appendingPathComponent(ClaudeSafariBridgeInstaller.bundledRelativePath, isDirectory: true)
             applications = root.appendingPathComponent("home/Applications", isDirectory: true)
             try Self.makeBridge(at: bundled, identity: ClaudeSafariBridgeInstallerTests.pinned)
@@ -78,7 +78,7 @@ struct ClaudeSafariBridgeInstallerTests {
     @Test("Only the pinned build and generation count as ready")
     func pinned() throws {
         let disk = try Disk()
-        let installed = disk.applications.appendingPathComponent("UMA Safari Bridge.app")
+        let installed = disk.applications.appendingPathComponent("AUV Safari Bridge.app")
         try Disk.makeBridge(at: installed, identity: Self.pinned)
         disk.copies = [installed]
         #expect(disk.installer().status() == .ready)
@@ -94,7 +94,7 @@ struct ClaudeSafariBridgeInstallerTests {
         let disk = try Disk()
         // The Bridge inside AUV carries the flag, as it does after a download.
         ClaudeSafariBridgeQuarantine.setForTest(disk.bundled)
-        let installed = disk.applications.appendingPathComponent("UMA Safari Bridge.app", isDirectory: true)
+        let installed = disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true)
         try FileManager.default.createDirectory(at: disk.applications, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: disk.bundled, to: installed)
         disk.copies = [installed]
@@ -113,8 +113,8 @@ struct ClaudeSafariBridgeInstallerTests {
     @Test("An older copy beside the pinned one is not ready, and updating removes it")
     func olderCopyBesideThePinnedOne() async throws {
         let disk = try Disk()
-        let current = disk.applications.appendingPathComponent("UMA Safari Bridge.app")
-        let older = disk.root.appendingPathComponent("Applications/UMA Safari Bridge.app")
+        let current = disk.applications.appendingPathComponent("AUV Safari Bridge.app")
+        let older = disk.root.appendingPathComponent("Applications/AUV Safari Bridge.app")
         try Disk.makeBridge(at: current, identity: Self.pinned)
         try Disk.makeBridge(at: older, identity: .init(build: "202610282230", generation: "older"))
         disk.copies = [current, older]
@@ -129,8 +129,8 @@ struct ClaudeSafariBridgeInstallerTests {
     @Test("Force uninstall quits the Bridge and removes every copy")
     func uninstallRemovesEveryCopy() async throws {
         let disk = try Disk()
-        let current = disk.applications.appendingPathComponent("UMA Safari Bridge.app")
-        let older = disk.root.appendingPathComponent("Applications/UMA Safari Bridge.app")
+        let current = disk.applications.appendingPathComponent("AUV Safari Bridge.app")
+        let older = disk.root.appendingPathComponent("Applications/AUV Safari Bridge.app")
         try Disk.makeBridge(at: current, identity: Self.pinned)
         try Disk.makeBridge(at: older, identity: .init(build: "202610282230", generation: "older"))
         disk.copies = [current, older]
@@ -148,12 +148,12 @@ struct ClaudeSafariBridgeInstallerTests {
     @Test("Force reinstall puts one fresh copy in ~/Applications and starts it")
     func reinstallLeavesOneFreshCopy() async throws {
         let disk = try Disk()
-        let older = disk.root.appendingPathComponent("Applications/UMA Safari Bridge.app")
+        let older = disk.root.appendingPathComponent("Applications/AUV Safari Bridge.app")
         try Disk.makeBridge(at: older, identity: .init(build: "202610282230", generation: "older"))
         disk.copies = [older]
 
         let target = try await disk.installer().reinstall()
-        #expect(target == disk.applications.appendingPathComponent("UMA Safari Bridge.app", isDirectory: true))
+        #expect(target == disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true))
         #expect(!FileManager.default.fileExists(atPath: older.path))
         disk.copies = [target]
         #expect(disk.installer().status() == .ready)
@@ -163,7 +163,7 @@ struct ClaudeSafariBridgeInstallerTests {
     @Test("The copy inside AUV and one in the Trash are not an install")
     func ignoresOwnCopyAndTrash() throws {
         let disk = try Disk()
-        let trashed = disk.root.appendingPathComponent("home/.Trash/UMA Safari Bridge.app")
+        let trashed = disk.root.appendingPathComponent("home/.Trash/AUV Safari Bridge.app")
         try Disk.makeBridge(at: trashed, identity: Self.pinned)
         disk.copies = [disk.bundled, trashed]
         #expect(disk.installer().status() == .missing)
@@ -173,18 +173,18 @@ struct ClaudeSafariBridgeInstallerTests {
     func ignoresCopiesOutsideApplications() async throws {
         let disk = try Disk()
         // Launch Services remembers Bridges inside release packages on a drive.
-        let package = disk.root.appendingPathComponent("Volumes/HE/DEV/UMA/Packages/old/UMA Safari Bridge.app")
+        let package = disk.root.appendingPathComponent("Volumes/HE/DEV/UMA/Packages/old/AUV Safari Bridge.app")
         try Disk.makeBridge(at: package, identity: .init(build: "1", generation: "old"))
-        let pinnedPackage = disk.root.appendingPathComponent("Volumes/HE/DEV/UMA/Packages/new/UMA Safari Bridge.app")
+        let pinnedPackage = disk.root.appendingPathComponent("Volumes/HE/DEV/UMA/Packages/new/AUV Safari Bridge.app")
         try Disk.makeBridge(at: pinnedPackage, identity: Self.pinned)
-        let current = disk.applications.appendingPathComponent("UMA Safari Bridge.app")
+        let current = disk.applications.appendingPathComponent("AUV Safari Bridge.app")
         try Disk.makeBridge(at: current, identity: .init(build: "2", generation: "current"))
         disk.copies = [package, pinnedPackage, current]
         var installer = disk.installer()
         installer.applicationFolders = [disk.root.appendingPathComponent("Applications"), disk.applications]
         #expect(installer.status() == .outdated)
         let target = try await installer.install()
-        #expect(target == current)
+        #expect(target.path == current.path)
         #expect(ClaudeSafariBridgeIdentity.of(app: current) == Self.pinned)
         #expect(ClaudeSafariBridgeIdentity.of(app: package) == .init(build: "1", generation: "old"))
         disk.copies = [package, pinnedPackage]
@@ -196,7 +196,7 @@ struct ClaudeSafariBridgeInstallerTests {
         let disk = try Disk()
         let installer = disk.installer()
         let target = try await installer.install()
-        #expect(target == disk.applications.appendingPathComponent("UMA Safari Bridge.app", isDirectory: true))
+        #expect(target == disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true))
         #expect(ClaudeSafariBridgeIdentity.of(app: target) == Self.pinned)
         #expect(disk.registered == [target])
         #expect(disk.launched == [target])
@@ -208,13 +208,29 @@ struct ClaudeSafariBridgeInstallerTests {
     @Test("An outdated copy is replaced where it is")
     func replacesInPlace() async throws {
         let disk = try Disk()
-        let elsewhere = disk.root.appendingPathComponent("Applications/UMA Safari Bridge.app")
+        let elsewhere = disk.root.appendingPathComponent("Applications/AUV Safari Bridge.app")
         try Disk.makeBridge(at: elsewhere, identity: .init(build: "1", generation: "old"))
         disk.copies = [elsewhere]
         let target = try await disk.installer().install()
-        #expect(target == elsewhere)
+        #expect(target.path == elsewhere.path)
         #expect(ClaudeSafariBridgeIdentity.of(app: elsewhere) == Self.pinned)
         #expect(!FileManager.default.fileExists(atPath: disk.applications.path))
+    }
+
+    @Test("A copy still named UMA Safari Bridge is replaced by AUV Safari Bridge in its folder")
+    func replacesLegacyName() async throws {
+        let disk = try Disk()
+        let legacy = disk.applications.appendingPathComponent("UMA Safari Bridge.app", isDirectory: true)
+        try Disk.makeBridge(at: legacy, identity: .init(build: "1", generation: "old"))
+        disk.copies = [legacy]
+        #expect(disk.installer().status() == .outdated)
+        let target = try await disk.installer().install()
+        #expect(target == disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true))
+        #expect(ClaudeSafariBridgeIdentity.of(app: target) == Self.pinned)
+        #expect(!FileManager.default.fileExists(atPath: legacy.path))
+        #expect(disk.forgotten == [legacy])
+        disk.copies = [target]
+        #expect(disk.installer().status() == .ready)
     }
 
     @Test("Nothing is copied while AUV runs from a temporary location")
@@ -261,7 +277,7 @@ struct ClaudeSafariBridgeInstallerTests {
                 #expect(!copy.title.isEmpty && !copy.message.isEmpty)
             }
             #expect(ClaudeSafariSetupCopy.step(.enableExtension, language: language).message
-                .contains("UMA Browser Companion for Claude"))
+                .contains("AUV Browser Companion for Claude"))
         }
     }
 
@@ -270,7 +286,7 @@ struct ClaudeSafariBridgeInstallerTests {
         for language in [AppLanguage.english, .simplifiedChinese] {
             let text = ClaudeSafariBridgeCopy.installed(language: language)
             #expect(text.body.contains("claude.ai"))
-            #expect(text.body.contains("UMA Browser Companion for Claude"))
+            #expect(text.body.contains("AUV Browser Companion for Claude"))
             for error in [ClaudeSafariBridgeInstallError.appNotInApplications, .launchFailed, .copyFailed, .notBundled] {
                 let (title, body) = ClaudeSafariBridgeCopy.failed(error, language: language)
                 #expect(!title.isEmpty && !body.isEmpty)
@@ -304,7 +320,7 @@ struct ClaudeSafariBridgeInstallerTests {
         #expect(!model.accuracySyncForRefreshAll())
 
         // The page's one button installs it, and then the page is back to normal.
-        disk.copies = [disk.applications.appendingPathComponent("UMA Safari Bridge.app", isDirectory: true)]
+        disk.copies = [disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true)]
         model.connectWithConsent()
         try await waitForClaudeValue(model.$safariBridgeStatus, matching: { $0 == .ready })
         try await waitForClaudeValue(model.$actionInProgress, matching: { !$0 })

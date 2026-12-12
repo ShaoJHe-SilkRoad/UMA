@@ -25,7 +25,7 @@
 	<key>ReleaseCandidate</key>
 	<dict>
 		<key>ApplicationName</key>
-		<string>UMA</string>
+		<string>AUV</string>
 		<key>BuildNumber</key>
 		<string>2026120501</string>
 		<key>BundleIdentifier</key>

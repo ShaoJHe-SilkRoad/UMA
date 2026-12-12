@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
-  "name": "UMA Browser Companion for Claude",
+  "name": "AUV Browser Companion for Claude",
   "version": "1.4.0",
-  "description": "Sends normalized Claude plan-limit percentages from the exact official Usage route to UMA.",
+  "description": "Sends normalized Claude plan-limit percentages from the exact official Usage route to AUV.",
   "permissions": [
     "nativeMessaging",
     "https://claude.ai/new*",

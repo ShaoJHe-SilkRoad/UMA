@@ -1,5 +1,6 @@
-// Draws the AUV installer window background: UMA.app sits on the left, the
-// Applications link on the right, an arrow between them and a two-line hint.
+// Draws the AUV installer window background: the app's full name across the
+// top, AUV.app on the left, the Applications link on the right, an arrow
+// between them and a two-line hint.
 // Usage: swift script/make_dmg_background.swift <output folder>
 // Writes background.png (660x400) and background@2x.png; the release script
 // combines them into one HiDPI TIFF.
@@ -45,6 +46,8 @@ func render(scale: CGFloat) -> Data {
         (text as NSString).draw(in: CGRect(x: 0, y: size.height - top - h, width: size.width, height: h),
                                 withAttributes: attrs)
     }
+    line("Agent Usage Viewer", .systemFont(ofSize: 24, weight: .semibold),
+         NSColor(calibratedWhite: 0.12, alpha: 1), top: 46)
     line("将左边的应用拖到 Applications 完成安装", .systemFont(ofSize: 17, weight: .semibold),
          NSColor(calibratedWhite: 0.15, alpha: 1), top: 300)
     line("Drag the app on the left onto Applications to install", .systemFont(ofSize: 13, weight: .regular),

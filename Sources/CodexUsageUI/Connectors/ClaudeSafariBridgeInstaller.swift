@@ -55,8 +55,8 @@ enum ClaudeSafariBridgeInstallError: Error, Equatable {
 }
 
 struct ClaudeSafariBridgeInstaller {
-    static let bundledRelativePath = "Contents/Library/SafariBridge/UMA Safari Bridge.app"
-    static let applicationName = "UMA Safari Bridge.app"
+    static let bundledRelativePath = "Contents/Library/SafariBridge/AUV Safari Bridge.app"
+    static let applicationName = "AUV Safari Bridge.app"
     static let extensionIdentifier = "com.silkrd.uma.ClaudeBrowserCompanion"
 
     /// The Bridge inside AUV, copied out on install.
@@ -132,12 +132,16 @@ struct ClaudeSafariBridgeInstaller {
         installed.map { marketingVersion($0) ?? "?" }
     }
 
-    /// An outdated copy is replaced where it is if that folder can be written;
+    /// An outdated copy is replaced in its folder if that folder can be written;
     /// otherwise, and for a first install, the Bridge goes to ~/Applications.
+    /// Either way it takes the current name, so a copy still called
+    /// "UMA Safari Bridge" is replaced by "AUV Safari Bridge" beside it.
     func destination() -> URL {
         if let current = installed.first {
             let folder = current.deletingLastPathComponent()
-            if fileManager.isWritableFile(atPath: folder.path) { return current }
+            if fileManager.isWritableFile(atPath: folder.path) {
+                return folder.appendingPathComponent(Self.applicationName, isDirectory: true)
+            }
         }
         return installDirectory.appendingPathComponent(Self.applicationName, isDirectory: true)
     }
@@ -350,14 +354,14 @@ enum ClaudeSafariBridgeCopy {
         if language == .simplifiedChinese {
             return Text(
                 title: "在 Safari 中启用 AUV 的伴侣",
-                body: "Safari 助手已安装。最后一步需要你在 Safari 中完成：在“设置 → 扩展”中勾选“UMA Browser Companion for Claude”，并允许它访问 claude.ai。然后在 Safari 中登录 claude.ai，AUV 就能读取 Claude 的精确用量。",
+                body: "Safari 助手已安装。最后一步需要你在 Safari 中完成：在“设置 → 扩展”中勾选“AUV Browser Companion for Claude”，并允许它访问 claude.ai。然后在 Safari 中登录 claude.ai，AUV 就能读取 Claude 的精确用量。",
                 open: "打开 Safari 设置",
                 later: "稍后"
             )
         }
         return Text(
             title: "Turn on AUV's companion in Safari",
-            body: "The Safari Bridge is installed. One step is left, and only you can take it: in Safari's Settings → Extensions, turn on “UMA Browser Companion for Claude” and allow it on claude.ai. Then sign in to claude.ai in Safari, and AUV can read Claude's exact usage.",
+            body: "The Safari Bridge is installed. One step is left, and only you can take it: in Safari's Settings → Extensions, turn on “AUV Browser Companion for Claude” and allow it on claude.ai. Then sign in to claude.ai in Safari, and AUV can read Claude's exact usage.",
             open: "Open Safari Settings",
             later: "Later"
         )
@@ -372,12 +376,12 @@ enum ClaudeSafariBridgeCopy {
                 : ("Move AUV to Applications first", "Opened straight from Downloads, macOS runs AUV from a temporary place. Drag AUV into Applications, open it again, then install the Safari Bridge.")
         case .launchFailed:
             return chinese
-                ? ("Safari 助手没有启动", "已复制到“应用程序”，但没能启动。请在“访达”中打开“UMA Safari Bridge”一次。")
-                : ("The Safari Bridge didn't start", "It was copied to Applications but didn't start. Open “UMA Safari Bridge” once in the Finder.")
+                ? ("Safari 助手没有启动", "已复制到“应用程序”，但没能启动。请在“访达”中打开“AUV Safari Bridge”一次。")
+                : ("The Safari Bridge didn't start", "It was copied to Applications but didn't start. Open “AUV Safari Bridge” once in the Finder.")
         case .removeFailed:
             return chinese
-                ? ("无法卸载 Safari 助手", "AUV 没能把“UMA Safari Bridge”移到废纸篓。请退出 Safari 后再试。")
-                : ("The Safari Bridge couldn't be removed", "AUV couldn't move “UMA Safari Bridge” to the Trash. Quit Safari and try again.")
+                ? ("无法卸载 Safari 助手", "AUV 没能把“AUV Safari Bridge”移到废纸篓。请退出 Safari 后再试。")
+                : ("The Safari Bridge couldn't be removed", "AUV couldn't move “AUV Safari Bridge” to the Trash. Quit Safari and try again.")
         case .notBundled, .copyFailed:
             return chinese
                 ? ("无法安装 Safari 助手", "AUV 没能把 Safari 助手复制到你的“应用程序”文件夹。请重新下载 AUV 后再试。")
@@ -425,8 +429,8 @@ extension ClaudeSafariBridgeAlerts {
                 alert.alertStyle = .warning
                 alert.messageText = chinese ? "卸载 Safari 助手？" : "Remove the Safari Bridge?"
                 alert.informativeText = chinese
-                    ? "“UMA Safari Bridge”会移到废纸篓，Safari 里的 AUV 扩展随之消失。卸载后 Claude 和 Gemini 都读不到网页用量，直到你重新安装。"
-                    : "“UMA Safari Bridge” goes to the Trash and AUV's extension leaves Safari with it. Claude and Gemini can't read their web usage until you install it again."
+                    ? "“AUV Safari Bridge”会移到废纸篓，Safari 里的 AUV 扩展随之消失。卸载后 Claude 和 Gemini 都读不到网页用量，直到你重新安装。"
+                    : "“AUV Safari Bridge” goes to the Trash and AUV's extension leaves Safari with it. Claude and Gemini can't read their web usage until you install it again."
                 alert.addButton(withTitle: chinese ? "卸载" : "Remove")
                 alert.addButton(withTitle: chinese ? "取消" : "Cancel")
                 NSApp.activate(ignoringOtherApps: true)
@@ -493,8 +497,8 @@ enum ClaudeSafariSetupCopy {
         case .enableExtension:
             return Step(
                 title: zh ? "2. 在 Safari 中启用扩展" : "2. Turn on the extension in Safari",
-                message: zh ? "第 2 步，共 4 步：在 Safari 的“设置 → 扩展”中，勾选“UMA Browser Companion for Claude”。"
-                    : "Step 2 of 4: In Safari's Settings → Extensions, tick “UMA Browser Companion for Claude”.",
+                message: zh ? "第 2 步，共 4 步：在 Safari 的“设置 → 扩展”中，勾选“AUV Browser Companion for Claude”。"
+                    : "Step 2 of 4: In Safari's Settings → Extensions, tick “AUV Browser Companion for Claude”.",
                 button: zh ? "打开 Safari 设置" : "Open Safari Settings", symbol: "puzzlepiece.extension", urgent: false)
         case .allowSite:
             return Step(

@@ -106,4 +106,30 @@ struct AUVInstallNoticeTests {
         #expect(AUVWelcomeSound.data(.english, style: .standard) == AUVWelcomeSoundData.en)
         #expect(AUVWelcomeSound.data(.simplifiedChinese, style: .standard) == AUVWelcomeSoundData.zh)
     }
+
+    @Test("AUV.app in Applications retires an old UMA.app of the same identity, and only that")
+    func legacyCopies() {
+        let system = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        let user = URL(fileURLWithPath: "/Users/x/Applications", isDirectory: true)
+        let folders = [system, user]
+        let id = "com.silkrd.uma"
+        let oldSystem = system.appendingPathComponent("UMA.app", isDirectory: true)
+        let oldUser = user.appendingPathComponent("UMA.app", isDirectory: true)
+        let ids = [oldSystem.path: id, oldUser.path: "someone.else"]
+        let lookup: (URL) -> String? = { ids[$0.path] }
+
+        #expect(AUVLegacyAppCleanup.legacyCopies(
+            bundleURL: system.appendingPathComponent("AUV.app"), bundleIdentifier: id,
+            applicationFolders: folders, identifierOf: lookup) == [oldSystem])
+        // Still running as UMA.app, from a disk image, or from elsewhere: nothing moves.
+        #expect(AUVLegacyAppCleanup.legacyCopies(
+            bundleURL: oldSystem, bundleIdentifier: id,
+            applicationFolders: folders, identifierOf: lookup).isEmpty)
+        #expect(AUVLegacyAppCleanup.legacyCopies(
+            bundleURL: URL(fileURLWithPath: "/Volumes/Agent Usage Viewer 1.0.3/AUV.app"), bundleIdentifier: id,
+            applicationFolders: folders, identifierOf: lookup).isEmpty)
+        #expect(AUVLegacyAppCleanup.legacyCopies(
+            bundleURL: URL(fileURLWithPath: "/Users/x/Downloads/AUV.app"), bundleIdentifier: id,
+            applicationFolders: folders, identifierOf: lookup).isEmpty)
+    }
 }

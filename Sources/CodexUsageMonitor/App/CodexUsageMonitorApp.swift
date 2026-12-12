@@ -38,7 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shellCoordinator: AppShellCoordinator(),
             shellDiagnosticRequested: CommandLine.arguments.contains("--diagnose-app-shell"),
             storageAutomation: SectoriumAutomationSession.live(),
-            installNotice: { AUVInstallNoticePresenter.presentIfNeeded(language: $0) }
+            installNotice: {
+                AUVLegacyAppCleanup.run()
+                AUVInstallNoticePresenter.presentIfNeeded(language: $0)
+            }
         )
     }
 

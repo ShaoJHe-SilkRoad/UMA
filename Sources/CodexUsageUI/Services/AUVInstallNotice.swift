@@ -74,8 +74,8 @@ public enum AUVInstallNotice: Equatable, Sendable {
             return base + (zh ? "\n\n安装盘可以推出了。" : "\n\nYou can eject the installer disk now.")
         case .notInstalled:
             return zh
-                ? "AUV 现在是直接从安装盘或临时位置运行的。请退出 AUV，在安装盘窗口中把 UMA.app 拖到右边的 Applications，再从“应用程序”打开。"
-                : "AUV is running straight from the installer disk or a temporary location. Quit AUV, drag UMA.app onto Applications on the right of the installer window, then open it from Applications."
+                ? "AUV 现在是直接从安装盘或临时位置运行的。请退出 AUV，在安装盘窗口中把 AUV 拖到右边的 Applications，再从“应用程序”打开。"
+                : "AUV is running straight from the installer disk or a temporary location. Quit AUV, drag AUV onto Applications on the right of the installer window, then open it from Applications."
         }
     }
 }
@@ -235,17 +235,67 @@ public enum AUVInstallNoticePresenter {
         }
     }
 
-    /// AUV's own installer disk: a mounted volume named "AUV …" that holds
-    /// UMA.app next to a link to /Applications.
+    /// AUV's own installer disk: a mounted volume named "Agent Usage Viewer …"
+    /// (before 1.0.3, "AUV …") that holds the app next to a link to
+    /// /Applications. The app was UMA.app before 1.0.3 and is AUV.app since.
     static func mountedInstallerDisk() -> URL? {
         let volumes = FileManager.default.mountedVolumeURLs(
             includingResourceValuesForKeys: [.volumeNameKey], options: [.skipHiddenVolumes]
         ) ?? []
         return volumes.first { volume in
-            guard volume.lastPathComponent.hasPrefix("AUV ") else { return false }
+            let name = volume.lastPathComponent
+            guard name.hasPrefix("Agent Usage Viewer") || name.hasPrefix("AUV ") else { return false }
             let link = volume.appendingPathComponent("Applications").path
-            return FileManager.default.fileExists(atPath: volume.appendingPathComponent("UMA.app").path)
+            let holdsApp = ["AUV.app", "UMA.app"].contains {
+                FileManager.default.fileExists(atPath: volume.appendingPathComponent($0).path)
+            }
+            return holdsApp
                 && (try? FileManager.default.destinationOfSymbolicLink(atPath: link)) == "/Applications"
+        }
+    }
+}
+
+/// AUV was installed as UMA.app before 1.0.3. Two copies with one bundle
+/// identifier confuse Launch Services (the Dock, Spotlight and Open With can
+/// pick the old one), so when AUV.app runs from an Applications folder, an old
+/// UMA.app of the same identity in either Applications folder goes to the
+/// Trash, where it can still be restored.
+public enum AUVLegacyAppCleanup {
+    public static let legacyName = "UMA.app"
+
+    /// The old copies to retire for an app running at `bundleURL`; empty unless
+    /// it runs from one of `applicationFolders` under a name other than UMA.app.
+    public static func legacyCopies(
+        bundleURL: URL,
+        bundleIdentifier: String?,
+        applicationFolders: [URL],
+        identifierOf: (URL) -> String?
+    ) -> [URL] {
+        guard let bundleIdentifier, bundleURL.lastPathComponent != legacyName else { return [] }
+        let folder = bundleURL.deletingLastPathComponent().standardizedFileURL
+        guard applicationFolders.contains(where: { $0.standardizedFileURL == folder }) else { return [] }
+        return applicationFolders
+            .map { $0.appendingPathComponent(legacyName, isDirectory: true) }
+            .filter { identifierOf($0) == bundleIdentifier }
+    }
+
+    @MainActor
+    public static func run(bundle: Bundle = .main, fileManager: FileManager = .default) {
+        let home = fileManager.homeDirectoryForCurrentUser
+        let folders = [URL(fileURLWithPath: "/Applications", isDirectory: true),
+                       home.appendingPathComponent("Applications", isDirectory: true)]
+        let copies = legacyCopies(
+            bundleURL: bundle.bundleURL.resolvingSymlinksInPath(),
+            bundleIdentifier: bundle.bundleIdentifier,
+            applicationFolders: folders,
+            identifierOf: { Bundle(url: $0)?.bundleIdentifier }
+        )
+        for copy in copies {
+            let running = NSRunningApplication.runningApplications(
+                withBundleIdentifier: bundle.bundleIdentifier ?? ""
+            ).contains { $0.bundleURL?.standardizedFileURL == copy.standardizedFileURL }
+            guard !running else { continue }
+            try? fileManager.trashItem(at: copy, resultingItemURL: nil)
         }
     }
 }
