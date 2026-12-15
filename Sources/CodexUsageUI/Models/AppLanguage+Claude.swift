@@ -208,9 +208,9 @@ extension AppLanguage {
         case (.simplifiedChinese, .accuracyInventoryLoading):
             "Safari 仍在加载浏览器伴侣。"
         case (.english, .accuracyCompanionStarting):
-            "The Browser Companion is starting."
+            "Safari isn't answering the Browser Companion."
         case (.simplifiedChinese, .accuracyCompanionStarting):
-            "浏览器伴侣正在启动。"
+            "Safari 没有回应浏览器伴侣。"
         case (.english, .accuracyProtocolMismatch):
             "The Browser Companion version does not match the Test App."
         case (.simplifiedChinese, .accuracyProtocolMismatch):
@@ -395,7 +395,7 @@ extension AppLanguage {
         case (.english, .starting):
             "Companion starting."
         case (.simplifiedChinese, .starting):
-            "浏览器伴侣正在启动。"
+            "Safari 没有回应浏览器伴侣。"
         case (.english, .updatePendingSafariRestart):
             "Companion update pending Safari restart."
         case (.simplifiedChinese, .updatePendingSafariRestart):

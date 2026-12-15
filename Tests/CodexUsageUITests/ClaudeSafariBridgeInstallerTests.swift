@@ -373,3 +373,53 @@ struct ClaudeSafariServicesReplyTests {
         #expect(enabled == nil || enabled == true || enabled == false)
     }
 }
+
+@Suite("Quitting a running Safari Bridge before it is replaced")
+@MainActor
+struct ClaudeSafariBridgeQuitTests {
+    /// Copies that quit when asked are never force-quit.
+    @Test("A Bridge that quits when asked is not force-quit")
+    func politeQuit() async {
+        var terminated = [false, false]
+        var forced: [Int] = []
+        await ClaudeSafariBridgeProcess.stop(
+            count: 2,
+            terminate: { terminated[$0] = true },
+            forceTerminate: { forced.append($0) },
+            isTerminated: { terminated[$0] },
+            grace: .milliseconds(200), settle: .milliseconds(200), poll: .milliseconds(10)
+        )
+        #expect(terminated == [true, true])
+        #expect(forced.isEmpty)
+    }
+
+    /// A copy still running after the grace period is force-quit, so its app
+    /// can go to the Trash without the process living on there.
+    @Test("A Bridge that ignores the request is force-quit after the grace period")
+    func forceQuit() async {
+        // The first copy quits; the second ignores the polite request.
+        var terminated = [false, false]
+        var forced: [Int] = []
+        await ClaudeSafariBridgeProcess.stop(
+            count: 2,
+            terminate: { if $0 == 0 { terminated[0] = true } },
+            forceTerminate: { forced.append($0); terminated[$0] = true },
+            isTerminated: { terminated[$0] },
+            grace: .milliseconds(100), settle: .milliseconds(100), poll: .milliseconds(10)
+        )
+        #expect(forced == [1])
+        #expect(terminated == [true, true])
+    }
+
+    @Test("With nothing running, nothing is asked to quit")
+    func nothingRunning() async {
+        var calls = 0
+        await ClaudeSafariBridgeProcess.stop(
+            count: 0,
+            terminate: { _ in calls += 1 },
+            forceTerminate: { _ in calls += 1 },
+            isTerminated: { _ in true }
+        )
+        #expect(calls == 0)
+    }
+}

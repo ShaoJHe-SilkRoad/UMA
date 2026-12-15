@@ -58,6 +58,27 @@ struct ClaudeUsageExtractorFixtureTests {
         ))
     }
 
+    @Test("December page: the weekly toggle with an empty span still labels its row")
+    func decemberPageReadsBothRows() async throws {
+        let outcome = try await extract(fixture: "redesign-2026-12")
+        #expect(outcome == Outcome(
+            status: "success",
+            fiveHour: 8,
+            weekly: 14,
+            fiveHourReset: Self.sessionReset,
+            weeklyReset: Self.weeklyReset,
+            plan: "max"
+        ))
+    }
+
+    @Test("A weekly toggle whose extra child shows text is not a label")
+    func toggleWithVisibleChildIsNotALabel() async throws {
+        let outcome = try await extract(fixture: "negative-toggle-visible-child")
+        #expect(outcome.status == "success")
+        #expect(outcome.fiveHour == 8)
+        #expect(outcome.weekly == nil)
+    }
+
     @Test("Two plan badges, or none, read as no plan, and the quota still reads")
     func ambiguousOrMissingPlanIsNil() async throws {
         let two = try await extract(fixture: "negative-two-plan-badges")

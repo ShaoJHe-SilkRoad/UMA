@@ -458,6 +458,11 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
             takeSafariSetupStep(step)
             return
         }
+        // The extension gave no answer: what is left is in Safari's settings.
+        if agentControlState == .companionStarting, let safariBridge {
+            Task { await safariBridge.openSafariExtensionSettings() }
+            return
+        }
         guard !actionInProgress, canConnectLocalSmartMode else { return }
         actionInProgress = true
         activeAction = .connecting
@@ -577,8 +582,13 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         actionInProgress = true
         activeAction = .connecting
         // An update or a repair keeps the extension as Safari had it, so only
-        // a first install ends with the step that is left in Safari.
+        // a first install ends with the step that is left in Safari. Replacing
+        // a copy under its old name ("UMA Safari Bridge") counts as a first
+        // install: Safari may treat the renamed app as a new extension.
         let firstInstall = safariBridgeStatus == .missing
+            || safariBridge.installed.contains {
+                $0.lastPathComponent != ClaudeSafariBridgeInstaller.applicationName
+            }
         Task {
             do {
                 _ = try await safariBridge.install()

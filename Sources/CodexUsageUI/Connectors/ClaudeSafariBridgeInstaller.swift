@@ -248,15 +248,43 @@ extension ClaudeSafariBridgeInstaller {
 
 @MainActor
 enum ClaudeSafariBridgeProcess {
+    /// Asks every running copy to quit, whatever its name or folder, and
+    /// force-quits any still running after the grace period. A copy left
+    /// running holds its app open: the Finder then refuses to trash it, and a
+    /// copy AUV has trashed keeps serving Safari's extension from the Trash.
     static func quit(bundleIdentifier: String) async {
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
-        guard !running.isEmpty else { return }
-        running.forEach { $0.terminate() }
-        let end = ContinuousClock.now.advanced(by: .seconds(5))
-        while ContinuousClock.now < end,
-              running.contains(where: { !$0.isTerminated }) {
-            try? await Task.sleep(for: .milliseconds(200))
+        await stop(
+            count: running.count,
+            terminate: { running[$0].terminate() },
+            forceTerminate: { running[$0].forceTerminate() },
+            isTerminated: { running[$0].isTerminated }
+        )
+    }
+
+    static func stop(
+        count: Int,
+        terminate: (Int) -> Void,
+        forceTerminate: (Int) -> Void,
+        isTerminated: (Int) -> Bool,
+        grace: Duration = .seconds(5),
+        settle: Duration = .seconds(2),
+        poll: Duration = .milliseconds(200)
+    ) async {
+        guard count > 0 else { return }
+        let all = Array(0..<count)
+        func waitAll(for limit: Duration) async {
+            let end = ContinuousClock.now.advanced(by: limit)
+            while ContinuousClock.now < end, all.contains(where: { !isTerminated($0) }) {
+                try? await Task.sleep(for: poll)
+            }
         }
+        all.forEach(terminate)
+        await waitAll(for: grace)
+        let stuck = all.filter { !isTerminated($0) }
+        guard !stuck.isEmpty else { return }
+        stuck.forEach(forceTerminate)
+        await waitAll(for: settle)
     }
 
     /// Unregisters a copy's Safari extension and the app itself, so neither

@@ -103,13 +103,15 @@
   }
 
   // Claude renders "This week" as the text of a toggle button that also holds
-  // an icon-font glyph in an aria-hidden span. Such a control counts as a
-  // label only when every child element is hidden from assistive technology,
-  // and only its own text nodes are read, so neither the glyph nor a
-  // container of visible text ever becomes part of a label.
+  // an icon-font glyph in an aria-hidden span and, since December 2026, an
+  // empty span before it. Such a control counts as a label only when every
+  // child element is hidden from assistive technology or holds no text, and
+  // only its own text nodes are read, so neither the glyph nor a container of
+  // visible text ever becomes part of a label.
   function iconLabelText(element) {
     for (const child of Array.from(element.children || [])) {
-      if (child.getAttribute("aria-hidden") !== "true") return null;
+      if (child.getAttribute("aria-hidden") === "true") continue;
+      if (String(child.textContent || "").trim() !== "") return null;
     }
     let own = "";
     for (const node of Array.from(element.childNodes || [])) {
