@@ -941,6 +941,7 @@ public struct AgentWorkspaceSurface: View {
     private let connectCodex: () -> Void
     private let disconnectCodex: () -> Void
     private let claudeControlState: () -> ClaudeAgentControlState
+    private let claudeAccountNotice: () -> ClaudeAccountNotice?
     private let connectClaude: () -> Void
     /// Unused by the page since Refresh All took over Accuracy Sync; kept in
     /// the initializer so the window and its tests wire the same actions.
@@ -957,6 +958,7 @@ public struct AgentWorkspaceSurface: View {
         claudeControlState: @escaping () -> ClaudeAgentControlState,
         connectClaude: @escaping () -> Void,
         claudeAccuracySync: @escaping () -> Void,
+        claudeAccountNotice: @escaping () -> ClaudeAccountNotice? = { nil },
         referenceDate: Date? = nil
     ) {
         self.store = store
@@ -965,6 +967,7 @@ public struct AgentWorkspaceSurface: View {
         self.connectCodex = connectCodex
         self.disconnectCodex = disconnectCodex
         self.claudeControlState = claudeControlState
+        self.claudeAccountNotice = claudeAccountNotice
         self.connectClaude = connectClaude
         self.claudeAccuracySync = claudeAccuracySync
         self.referenceDate = referenceDate
@@ -976,6 +979,7 @@ public struct AgentWorkspaceSurface: View {
                 VStack(alignment: .leading, spacing: AUVShape.cardSpacing) {
                     header
                     if providerID != .codex { claudeActionCallout }
+                    if providerID == .claude { claudeAccountCallout }
                     // One way to show the remaining share on this page: the
                     // usage card. Without a reading, the module says why.
                     if let gauge = pageGauge {
@@ -1712,6 +1716,25 @@ public struct AgentWorkspaceSurface: View {
             .font(AUVType.secondary)
         }
         .background(AgentWorkspaceGeometryAnchor(identifier: "uma015.codex.source-bounds"))
+    }
+
+    /// Said beside, not instead of, the action callout: an account change is
+    /// news about the figures, not a step the person has to take.
+    @ViewBuilder private var claudeAccountCallout: some View {
+        switch claudeAccountNotice() {
+        case .accountSwitched:
+            callout(systemImage: "person.2", tint: .accentColor, message: localized(
+                "Claude's weekly reset changed, so this looks like a different account. Readings from the earlier account were cleared.",
+                "Claude 的每周重置时间变了，看起来换了账号。上一个账号的读数已清除。")) { EmptyView() }
+                .accessibilityIdentifier("uma.agent.claude.account-switched")
+        case .claudeCodeOtherAccount:
+            callout(systemImage: "person.2", tint: .orange, message: localized(
+                "Claude Code seems to be signed in to a different account than claude.ai in Safari. This card follows Safari's account; Claude Code's usage isn't counted.",
+                "Claude Code 登录的似乎和 Safari 里的 claude.ai 不是同一个账号。这张卡片跟随 Safari 的账号，Claude Code 的用量没有算进来。")) { EmptyView() }
+                .accessibilityIdentifier("uma.agent.claude.claude-code-other-account")
+        case nil:
+            EmptyView()
+        }
     }
 
     /// What Claude needs from you, or what it is doing, above its cards.

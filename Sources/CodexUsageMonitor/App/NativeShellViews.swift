@@ -426,6 +426,7 @@ struct MainWindowRootView: View {
                 claudeControlState: claudeControlState,
                 connectClaude: connectClaude,
                 claudeAccuracySync: accuracySyncClaude,
+                claudeAccountNotice: { claudeSettings?.accountNotice },
                 referenceDate: referenceDate
             )
             .frame(minWidth: 500)

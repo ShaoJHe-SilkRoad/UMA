@@ -155,6 +155,64 @@ enum ClaudeLiveLinkStageReason: String, Equatable, Sendable {
     }
 }
 
+/// Tells one Claude account from another by its weekly reset, never by who
+/// the account belongs to. An account's seven-day window ends at one moment
+/// that claude.ai and Claude Code's status line report alike, so two readings
+/// whose weekly windows are both still open but end at different moments come
+/// from different accounts. No name, address or identifier is read or kept.
+enum ClaudeAccountContinuity {
+    /// Two readings from one source. Safari's reset is minute-precise text.
+    static let sameSourceTolerance: TimeInterval = 5 * 60
+    /// Safari's minute-precise text against the status line's exact seconds.
+    static let crossSourceTolerance: TimeInterval = 10 * 60
+    /// How long the card says earlier readings were cleared.
+    static let switchNoticeDuration: TimeInterval = 30 * 60
+
+    /// The newest weekly reading from `sources` whose window is still open
+    /// at `moment`. A closed window says nothing about the account that comes
+    /// after it.
+    static func openWeeklyAnchor(
+        in anchors: [ClaudeSmartWindowAnchor],
+        sources: Set<ClaudeSmartSourceKind>,
+        at moment: Date
+    ) -> ClaudeSmartWindowAnchor? {
+        anchors
+            .filter {
+                $0.windowKind == .sevenDay
+                    && sources.contains($0.source)
+                    && ($0.resetsAt.map { $0 > moment } ?? false)
+            }
+            .max { $0.observedAt < $1.observedAt }
+    }
+
+    static func openWeeklyReset(
+        in anchors: [ClaudeSmartWindowAnchor],
+        sources: Set<ClaudeSmartSourceKind>,
+        at moment: Date
+    ) -> Date? {
+        openWeeklyAnchor(in: anchors, sources: sources, at: moment)?.resetsAt
+    }
+
+    static func isDifferentAccount(
+        open: Date?,
+        observed: Date?,
+        tolerance: TimeInterval
+    ) -> Bool {
+        guard let open, let observed else { return false }
+        return abs(open.timeIntervalSince(observed)) > tolerance
+    }
+}
+
+/// What the Claude card says about accounts. Content-free: it never carries
+/// the accounts themselves.
+public enum ClaudeAccountNotice: String, Equatable, Sendable {
+    /// The weekly reset moved while its window was open: readings from the
+    /// earlier account were cleared.
+    case accountSwitched
+    /// Claude Code is signed in to a different account than Safari's
+    /// claude.ai, so its readings are left out of the card.
+    case claudeCodeOtherAccount
+}
 
 /// Claude Desktop's authorized plan cache is a quota estimate, not a
 /// per-response event stream. This contract prevents an estimate-only Desktop
@@ -244,6 +302,7 @@ struct ClaudeBrowserConnectorDiagnostics: Equatable, Sendable {
     let browserAccuracyState: ClaudeBrowserAccuracyState
     let localSmartStage: ClaudeLiveLinkStageReason?
     let browserAccuracyStage: ClaudeLiveLinkStageReason?
+    var accountNotice: ClaudeAccountNotice? = nil
 }
 
 actor ClaudeCodeUsageConnector: AgentUsageConnector {
@@ -422,6 +481,19 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
     private var localSmartStage: ClaudeLiveLinkStageReason?
     private var browserAccuracyStage: ClaudeLiveLinkStageReason?
     private var localSmartReadError = false
+    /// Claude Code's status line reports a different account than Safari.
+    private var claudeCodeAccountDiffers = false
+    private var accountSwitchDetectedAt: Date?
+
+    private var accountNotice: ClaudeAccountNotice? {
+        if claudeCodeAccountDiffers { return .claudeCodeOtherAccount }
+        if let accountSwitchDetectedAt,
+           now().timeIntervalSince(accountSwitchDetectedAt)
+               < ClaudeAccountContinuity.switchNoticeDuration {
+            return .accountSwitched
+        }
+        return nil
+    }
 
     init(
         integration: ClaudeBrowserProductionIntegration,
@@ -706,6 +778,8 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
         localSmartStage = nil
         browserAccuracyStage = nil
         localSmartReadError = false
+        claudeCodeAccountDiffers = false
+        accountSwitchDetectedAt = nil
         if clearStoredConsent { await clearConsent() }
         transitionToDisconnected()
     }
@@ -782,7 +856,8 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
             localSmartState: localSmartState,
             browserAccuracyState: browserAccuracyState,
             localSmartStage: localSmartStage,
-            browserAccuracyStage: browserAccuracyStage
+            browserAccuracyStage: browserAccuracyStage,
+            accountNotice: accountNotice
         )
     }
 
@@ -1295,8 +1370,46 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
             if publish { await publishSmartSnapshot() }
             return
         }
+        // The card follows Safari's account. While a Safari weekly window is
+        // open, a status line whose weekly reset differs comes from another
+        // account signed in to Claude Code, and none of its windows count.
+        let reportedWeeklyReset = packet.sevenDay.map {
+            Date(timeIntervalSince1970: TimeInterval($0.resetsAtEpochSeconds))
+        }
+        let safariWeek = ClaudeAccountContinuity.openWeeklyAnchor(
+            in: anchors, sources: [.exactSafariAccuracy], at: packet.observedAt
+        )
+        var switchedAccount = false
+        if let safariWeek {
+            // The two weeks are compared only if both were open at one
+            // moment. The stored status line is read again at every refresh,
+            // so after a weekly reset it is often last week's: its week ended
+            // before Safari's reading was taken, and that says nothing about
+            // the account. The last verdict then stands.
+            if let reportedWeeklyReset, reportedWeeklyReset > safariWeek.observedAt {
+                claudeCodeAccountDiffers = ClaudeAccountContinuity.isDifferentAccount(
+                    open: safariWeek.resetsAt,
+                    observed: reportedWeeklyReset,
+                    tolerance: ClaudeAccountContinuity.crossSourceTolerance
+                )
+            }
+            if claudeCodeAccountDiffers {
+                if publish { await publishSmartSnapshot() }
+                return
+            }
+        } else {
+            claudeCodeAccountDiffers = false
+            switchedAccount = ClaudeAccountContinuity.isDifferentAccount(
+                open: ClaudeAccountContinuity.openWeeklyReset(
+                    in: anchors, sources: [.exactLocalStatusLine], at: packet.observedAt
+                ),
+                observed: reportedWeeklyReset,
+                tolerance: ClaudeAccountContinuity.sameSourceTolerance
+            )
+        }
         let priorAnchors = anchors
         let priorContinuityGeneration = continuityGeneration
+        if switchedAccount { forgetEarlierAccount() }
         if let window = packet.fiveHour {
             addExactAnchor(
                 kind: .fiveHour,
@@ -1329,6 +1442,10 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
             if publish { await publishSmartSnapshot() }
             return
         }
+        if switchedAccount {
+            accountSwitchDetectedAt = current
+            forgetDetectedPlan()
+        }
         acceptedObservationCount += 1
         setLocalSmartStage(.localExactReceived)
         if publish { await publishSmartSnapshot() }
@@ -1340,6 +1457,21 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
     ) async throws {
         let priorAnchors = anchors
         let priorContinuityGeneration = continuityGeneration
+        // A weekly reset that moved while its window was still open means
+        // Safari is now signed in to another account: nothing of the earlier
+        // one may stand in for a window this reading lacks.
+        let reportedWeeklyReset = try envelope.observation.weeklyAllModels
+            .flatMap { try Self.resetDate($0.resetAt) }
+        // Both resets are validated before anything is forgotten.
+        _ = try envelope.observation.fiveHour.flatMap { try Self.resetDate($0.resetAt) }
+        let switchedAccount = ClaudeAccountContinuity.isDifferentAccount(
+            open: ClaudeAccountContinuity.openWeeklyReset(
+                in: anchors, sources: [.exactSafariAccuracy], at: observedAt
+            ),
+            observed: reportedWeeklyReset,
+            tolerance: ClaudeAccountContinuity.sameSourceTolerance
+        )
+        if switchedAccount { forgetEarlierAccount() }
         var admitted = 0
         if let window = envelope.observation.fiveHour {
             let reset = try Self.resetDate(window.resetAt)
@@ -1365,7 +1497,31 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
             )
             admitted += 1
         }
-        guard admitted > 0 else { throw ClaudeBrowserBridgeError.noAccountWindow }
+        guard admitted > 0 else {
+            anchors = priorAnchors
+            continuityGeneration = priorContinuityGeneration
+            throw ClaudeBrowserBridgeError.noAccountWindow
+        }
+        // Claude Code readings from another account never stand beside
+        // Safari's. With no open Claude Code week to compare, the last
+        // verdict stands until its next status line.
+        var claudeCodeDiffers = switchedAccount ? false : claudeCodeAccountDiffers
+        if let reportedWeeklyReset {
+            let statusWeeklyReset = ClaudeAccountContinuity.openWeeklyReset(
+                in: anchors, sources: [.exactLocalStatusLine], at: observedAt
+            )
+            if statusWeeklyReset != nil {
+                claudeCodeDiffers = ClaudeAccountContinuity.isDifferentAccount(
+                    open: statusWeeklyReset,
+                    observed: reportedWeeklyReset,
+                    tolerance: ClaudeAccountContinuity.crossSourceTolerance
+                )
+                if claudeCodeDiffers {
+                    anchors.removeAll { $0.source == .exactLocalStatusLine }
+                }
+            }
+        }
+        if switchedAccount, envelope.observation.planLabel == nil { forgetDetectedPlan() }
         // A reading without a plan, from an older companion or a page that
         // didn't show one, keeps the plan already known.
         if let plan = envelope.observation.planLabel,
@@ -1384,6 +1540,8 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
             continuityGeneration = priorContinuityGeneration
             throw error
         }
+        claudeCodeAccountDiffers = claudeCodeDiffers
+        if switchedAccount { accountSwitchDetectedAt = now() }
         await publishSmartSnapshot()
     }
 
@@ -1409,6 +1567,21 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
                 .map(\.continuityGeneration)
                 .max() ?? 0
         }
+    }
+
+    /// Drops every reading of the account that came before, so none of its
+    /// windows can fill a gap in the new account's card.
+    private func forgetEarlierAccount() {
+        anchors.removeAll()
+        for kind in [AgentRateLimitWindow.Kind.fiveHour, .sevenDay] {
+            continuityGeneration[kind, default: 0] &+= 1
+            previousEstimates[kind] = nil
+        }
+    }
+
+    private func forgetDetectedPlan() {
+        detectedPlan = nil
+        UserDefaults.standard.removeObject(forKey: Self.detectedPlanDefaultsKey)
     }
 
     private func addExactAnchor(
@@ -1480,7 +1653,9 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
         var values: [ClaudeSmartWindowValue] = []
         var localEstimateDates: [Date] = []
         for kind in [AgentRateLimitWindow.Kind.fiveHour, .sevenDay] {
-            let estimate = ClaudeSmartUsageEstimator.estimate(
+            // Local activity is Claude Code's. When Claude Code is another
+            // account, it says nothing about the account on the card.
+            let estimate = claudeCodeAccountDiffers ? nil : ClaudeSmartUsageEstimator.estimate(
                 windowKind: kind,
                 anchors: anchors,
                 activity: latestActivity,

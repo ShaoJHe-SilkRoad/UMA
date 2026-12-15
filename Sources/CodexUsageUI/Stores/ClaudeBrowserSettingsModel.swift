@@ -239,6 +239,8 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     @Published private(set) var lastExactAt: Date?
     @Published private(set) var safariSetupFinished: Bool
     @Published private(set) var liveLinkStage: ClaudeLiveLinkStageReason?
+    /// What the Claude card says about accounts, if anything.
+    @Published public private(set) var accountNotice: ClaudeAccountNotice?
     @Published private(set) var currentQuotaIncludesSafariAccuracy: Bool
     @Published private(set) var localSmartState: ClaudeLocalSmartState
     @Published private(set) var browserAccuracyState: ClaudeBrowserAccuracyState
@@ -399,6 +401,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         lastExactAt = nil
         safariSetupFinished = consentStore.safariSetupFinished
         liveLinkStage = nil
+        accountNotice = nil
         currentQuotaIncludesSafariAccuracy = false
         localSmartState = .unavailable
         browserAccuracyState = .notConfigured
@@ -1128,6 +1131,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
             safariSetupFinished = true
         }
         liveLinkStage = diagnostics.lastLiveLinkStage
+        if accountNotice != diagnostics.accountNotice { accountNotice = diagnostics.accountNotice }
         currentQuotaIncludesSafariAccuracy = diagnostics.currentQuotaIncludesSafariAccuracy
         localSmartState = diagnostics.localSmartState
         browserAccuracyState = diagnostics.browserAccuracyState
