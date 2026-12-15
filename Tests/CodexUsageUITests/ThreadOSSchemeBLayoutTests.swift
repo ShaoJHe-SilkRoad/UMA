@@ -1337,7 +1337,7 @@ import HESectoriumRuntime
         #expect(fixture.store.inventoryState == .loading)
         #expect(fixture.store.workbench.readiness != .ready)
         #expect(!fixture.store.discoveredLegacyDisk)
-        #expect(observer.waitUntilEntered())
+        #expect(try await observer.waitUntilEntered())
         let host = NSHostingView(rootView: SectoriumWorkbenchView(store: fixture.store))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 620),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -1379,7 +1379,7 @@ import HESectoriumRuntime
         try await waitForAvailableInventory(fixture.store)
         observer.holdNextOnly()
         fixture.store.refresh()
-        #expect(observer.waitUntilEntered())
+        #expect(try await observer.waitUntilEntered())
         #expect(fixture.store.inventoryState != .available,
                 "A foreground refresh must drop the earlier inventory until it is observed again.")
         // A second refresh no longer races the first: it is queued behind it.
@@ -1940,11 +1940,15 @@ private final class HESectoriumHeldDeviceObserver: SectoriumDeviceObserving {
     /// queued behind a failing one can still succeed.
     func failNextOnly() { condition.lock(); failRemaining = 1; condition.unlock() }
     func release() { condition.lock(); holding = false; condition.broadcast(); condition.unlock() }
-    func waitUntilEntered() -> Bool {
-        condition.lock(); defer { condition.unlock() }
-        let deadline = Date().addingTimeInterval(10) // a cold first run can take over 2 s; returns as soon as entered
-        while !entered && Date() < deadline { _ = condition.wait(until: deadline) }
-        return entered
+    /// Waits without blocking: the refresh it waits for may still need the
+    /// main actor, which is where these tests run.
+    @MainActor func waitUntilEntered() async throws -> Bool {
+        let deadline = Date().addingTimeInterval(10) // a cold first run can take over 2 s
+        while Date() < deadline {
+            if condition.withLock({ entered }) { return true }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        return false
     }
     func observeDevices() throws -> [SectoriumPhysicalDevice] {
         condition.lock()

@@ -32,11 +32,20 @@ struct FileHandleExceptionAbortTests {
     @Test("A read on an invalidated descriptor ends the stream")
     func readOnInvalidatedDescriptorReturnsNil() throws {
         let pipe = Pipe()
-        let reader = pipe.fileHandleForReading
-        close(reader.fileDescriptor)
+        // A duplicate with a high number, and a handle that does not close
+        // it. The system hands out the lowest free number first, so closing
+        // the pipe's own descriptor here would let a test running alongside
+        // get the same number, and Foundation's second close on deinit would
+        // then close that test's file.
+        let descriptor = fcntl(
+            pipe.fileHandleForReading.fileDescriptor,
+            F_DUPFD_CLOEXEC,
+            min(getdtablesize() - 8, 2_000)
+        )
+        try #require(descriptor >= 0)
+        let reader = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
+        close(descriptor)
         #expect(JSONLineJSONRPCFraming.readMessage(from: reader) == nil)
-        // Foundation would close it again on deinit; keep that out of the test.
-        _ = try? pipe.fileHandleForWriting.close()
     }
 
     @Test("Normal framing is unchanged")
