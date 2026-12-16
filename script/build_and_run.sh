@@ -11,8 +11,12 @@ DIST_DIR="$ROOT_DIR/dist"
 
 # Xcode carries the SwiftUI macro plugins; Command Line Tools does not, so an
 # unset DEVELOPER_DIR fails every @State with "plugin for module
-# 'SwiftUIMacros' not found". Matches the toolchain package_uma014_rc.py uses.
-DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-beta.app/Contents/Developer}"
+# 'SwiftUIMacros' not found". The beta is what package_uma014_rc.py uses;
+# without it, the Xcode chosen with xcode-select does.
+if [[ -z "${DEVELOPER_DIR:-}" ]]; then
+  DEVELOPER_DIR="/Applications/Xcode-beta.app/Contents/Developer"
+  [[ -d "$DEVELOPER_DIR" ]] || DEVELOPER_DIR="$(/usr/bin/xcode-select -p)"
+fi
 [[ -d "$DEVELOPER_DIR" ]] || {
   printf '%s\n' "UMA_DEVELOPER_DIR_UNAVAILABLE $DEVELOPER_DIR" >&2
   exit 2
@@ -38,6 +42,9 @@ APP_RESOURCES="$APP_CONTENTS/Resources"
 APP_BINARY="$APP_MACOS/$APP_NAME"
 INFO_PLIST="$APP_CONTENTS/Info.plist"
 APP_ICON_SOURCE="$ROOT_DIR/Assets/AppIcon.icns"
+VERSION_READER="$ROOT_DIR/script/read_uma_product_version.sh"
+MARKETING_VERSION="$("$VERSION_READER" Development.MarketingVersion)"
+BUILD_NUMBER="$("$VERSION_READER" ReleaseCandidate.BuildNumber)"
 
 trap 'rm -rf "$STAGING_DIR"' EXIT
 
@@ -66,9 +73,13 @@ cat >"$INFO_PLIST" <<PLIST
   <key>CFBundleIdentifier</key>
   <string>$BUNDLE_ID</string>
   <key>CFBundleName</key>
-  <string>Codex 用量</string>
+  <string>AUV</string>
   <key>CFBundleDisplayName</key>
-  <string>Codex Usage Monitor</string>
+  <string>AUV</string>
+  <key>CFBundleShortVersionString</key>
+  <string>$MARKETING_VERSION</string>
+  <key>CFBundleVersion</key>
+  <string>$BUILD_NUMBER</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundlePackageType</key>

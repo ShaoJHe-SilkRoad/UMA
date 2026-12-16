@@ -13,6 +13,18 @@
 
 <p align="center"><img src="docs/images/auv-1.0/auv-en.png" width="720" alt="AUV 1.0 main window: Claude's usage card with 5-hour and 7-day levels"></p>
 
+## Source: 1.0.3S
+
+The source here is **AUV for Mac 1.0.3S**, one step ahead of the 1.0.2 download above. 1.0.3S comes as source only; there is no 1.0.3S installer. [What changed since 1.0.2](docs/releases/AUV_Mac_1.0.3S.md).
+
+To build and open it you need Xcode 27 or later:
+
+```bash
+./script/build_and_run.sh
+```
+
+The script quits a running AUV and leaves the built app in `dist/CodexUsageMonitor.app`. It is signed for your own Mac only and does not contain the signed AUV Safari Bridge, so Claude's exact limits and Gemini are not available in it. For those, use the download.
+
 ## New in 1.0
 
 - **One usage card everywhere.** The main window, the menu bar drop-down and the desktop assistant show the same card: the 5-hour level on top, the 7-day level beneath, each with its reset time.
@@ -99,6 +111,18 @@ Windows build **20261116.1** is released separately from the Mac app (tag `v0.18
 [安装与升级](docs/INSTALLATION.md#中文安装指南) · [Mac 更新说明](docs/releases/AUV_Mac_1.0.2.md#中文) · [Mac 兼容性](docs/MAC_COMPATIBILITY.md#中文)
 
 <p align="center"><img src="docs/images/auv-1.0/auv-zh.png" width="720" alt="AUV 1.0 主窗口：Claude 的用量卡片，含 5 小时与 7 天额度"></p>
+
+### 源码：1.0.3S
+
+这里的源码是 **AUV Mac 1.0.3S**，比上方可下载的 1.0.2 更新一步。1.0.3S 只提供源码，没有安装包。[自 1.0.2 以来的变化](docs/releases/AUV_Mac_1.0.3S.md#中文)。
+
+构建并打开需要 Xcode 27 或更高版本：
+
+```bash
+./script/build_and_run.sh
+```
+
+脚本会先退出正在运行的 AUV，构建好的应用在 `dist/CodexUsageMonitor.app`。它只为你自己的 Mac 签名，不含已签名的 AUV Safari 助手，因此读不到 Claude 的精确额度和 Gemini 用量；需要这些请使用下载版。
 
 ### 1.0 新功能
 

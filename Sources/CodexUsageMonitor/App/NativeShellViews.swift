@@ -246,7 +246,7 @@ struct MainWindowRootView: View {
 
     private var versionFooter: some View {
         HStack {
-            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+            if let version = AUVEdition.displayVersion() {
                 Text("AUV \(version)")
                     .font(AUVType.caption)
                     .foregroundStyle(.tertiary)

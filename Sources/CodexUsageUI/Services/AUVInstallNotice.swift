@@ -158,7 +158,7 @@ public enum AUVInstallNoticePresenter {
         let readOnly = (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?
             .volumeIsReadOnly ?? false
         let location = AUVInstallNotice.location(bundlePath: url.path, isOnReadOnlyVolume: readOnly)
-        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let version = AUVEdition.displayVersion(of: bundle) ?? "?"
         let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         let versionKey = "\(version) (\(build))"
         guard let notice = AUVInstallNotice.decide(
