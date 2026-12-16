@@ -1326,11 +1326,13 @@ import HESectoriumRuntime
         observer.device = fixture.device
         defer { observer.release(); fixture.remove() }
         fixture.store.selectDevice(fixture.device.id)
-        for _ in 0..<40 {
-            if fixture.store.inventoryState == .available { break }
+        // The list appears before the first observation has ended, and a
+        // refresh made in between is folded into it.
+        for _ in 0..<400 {
+            if fixture.store.inventoryState == .available, fixture.store.hasObservedStatus { break }
             try await Task.sleep(for: .milliseconds(25))
         }
-        #expect(fixture.store.inventoryState == .available)
+        #expect(fixture.store.inventoryState == .available && fixture.store.hasObservedStatus)
         fixture.store.apply(devices: [fixture.device], profiles: [], readiness: .ready, pending: nil)
         observer.hold()
         fixture.store.refresh()
