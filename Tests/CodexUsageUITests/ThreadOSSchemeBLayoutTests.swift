@@ -1377,6 +1377,13 @@ import HESectoriumRuntime
         fixture.store.activateWorkbench()
         defer { fixture.store.deactivateWorkbench() }
         try await waitForAvailableInventory(fixture.store)
+        // The drive list is shown before the first observation has ended. A
+        // refresh asked for in between would wait behind it and keep the list.
+        for _ in 0..<400 {
+            if fixture.store.hasObservedStatus { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try #require(fixture.store.hasObservedStatus)
         observer.holdNextOnly()
         fixture.store.refresh()
         #expect(try await observer.waitUntilEntered())
