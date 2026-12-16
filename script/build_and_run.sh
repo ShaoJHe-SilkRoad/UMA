@@ -56,12 +56,27 @@ export SDKROOT="${SDKROOT:-$SDK_PATH}"
 export CLANG_MODULE_CACHE_PATH="$CACHE_DIR/clang"
 export SWIFTPM_MODULECACHE_OVERRIDE="$CACHE_DIR/swiftpm"
 
-"$SWIFT_BIN" build --disable-sandbox --scratch-path "$BUILD_DIR" --product "$APP_NAME"
-BUILD_BINARY="$("$SWIFT_BIN" build --disable-sandbox --scratch-path "$BUILD_DIR" --show-bin-path)/$APP_NAME"
+for product in "$APP_NAME" ClaudeStatusLineRelay HESectoriumControl; do
+  "$SWIFT_BIN" build --disable-sandbox --scratch-path "$BUILD_DIR" --product "$product"
+done
+BIN_DIR="$("$SWIFT_BIN" build --disable-sandbox --scratch-path "$BUILD_DIR" --show-bin-path)"
 
-mkdir -p "$APP_MACOS" "$APP_RESOURCES"
-install -m 755 "$BUILD_BINARY" "$APP_BINARY"
+# The same parts in the same places as the release package
+# (package_uma014_rc.py): without them the app has no agent logos, no Claude
+# Local Smart and no Sectorium.
+APP_HELPERS="$APP_CONTENTS/Helpers"
+SECTORIUM_SOURCE="$ROOT_DIR/Configuration/HESectorium"
+mkdir -p "$APP_MACOS" "$APP_HELPERS" "$APP_RESOURCES/AgentLogos" "$APP_RESOURCES/HESectorium"
+install -m 755 "$BIN_DIR/$APP_NAME" "$APP_BINARY"
+install -m 755 "$BIN_DIR/ClaudeStatusLineRelay" "$BIN_DIR/HESectoriumControl" "$APP_HELPERS/"
 install -m 644 "$APP_ICON_SOURCE" "$APP_RESOURCES/AppIcon.icns"
+install -m 644 "$ROOT_DIR"/Assets/AgentLogos/{codex,claude-code,workbuddy,antigravity,gemini}.svg \
+  "$APP_RESOURCES/AgentLogos/"
+install -m 700 "$SECTORIUM_SOURCE/dev-apfs-mount" "$SECTORIUM_SOURCE/he-eject" "$APP_RESOURCES/HESectorium/"
+install -m 600 "$SECTORIUM_SOURCE/com.juliushe.dev-apfs-mounter.plist" \
+  "$SECTORIUM_SOURCE/storage-identity.json" "$APP_RESOURCES/HESectorium/"
+/usr/bin/ditto "$BIN_DIR/CodexUsageMonitor_CodexUsageUI.bundle" \
+  "$APP_RESOURCES/CodexUsageMonitor_CodexUsageUI.bundle"
 
 cat >"$INFO_PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -96,6 +111,7 @@ PLIST
 
 /usr/bin/xattr -cr "$APP_BUNDLE"
 /usr/bin/codesign --force --deep --sign - "$APP_BUNDLE"
+/bin/rm -rf "$FINAL_APP_BUNDLE"
 /usr/bin/ditto "$APP_BUNDLE" "$FINAL_APP_BUNDLE"
 /usr/bin/xattr -cr "$FINAL_APP_BUNDLE"
 /usr/bin/codesign --verify --deep "$FINAL_APP_BUNDLE"
