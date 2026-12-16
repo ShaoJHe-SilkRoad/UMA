@@ -603,8 +603,10 @@ private actor BlockingAccountReader {
         isReleased = true
     }
 
+    /// In a full run the read starts only after the main actor's queue, which
+    /// takes tens of seconds on a busy Mac.
     func waitUntilActive() async -> Bool {
-        for _ in 0..<5_000 {
+        for _ in 0..<40_000 {
             if activeCount == 1 { return true }
             try? await Task.sleep(for: .milliseconds(1))
         }
