@@ -30,12 +30,25 @@ struct SafariBridgeReadQueue: Sendable {
 
     private(set) var waiting: [Ticket] = []
 
+    /// Claude checks the companion before each read, and the Host refuses any
+    /// read while it answers a check. A Gemini read that comes in between
+    /// waits, instead of failing and being read again much later. Claude's
+    /// own reads are asked for only after its check, so they are not held.
     static func admission(
         for provider: BrowserUsageProvider,
-        activeProviders: [BrowserUsageProvider]
+        activeProviders: [BrowserUsageProvider],
+        claudeCheckInFlight: Bool = false
     ) -> Admission {
-        if activeProviders.isEmpty { return .start }
+        if activeProviders.isEmpty {
+            return claudeCheckInFlight && provider != .claude ? .wait : .start
+        }
         return activeProviders.contains(provider) ? .refuse : .wait
+    }
+
+    /// Whether Claude's check waits for another provider's read to end. One
+    /// made during Claude's own read is answered as before.
+    static func checkWaits(activeProviders: [BrowserUsageProvider]) -> Bool {
+        !activeProviders.isEmpty && !activeProviders.contains(.claude)
     }
 
     /// One waiting read per provider; a second one of the same provider is

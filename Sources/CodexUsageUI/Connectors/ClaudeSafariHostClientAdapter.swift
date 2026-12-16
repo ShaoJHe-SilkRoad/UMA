@@ -13,6 +13,9 @@ actor ClaudeSafariHostClientAdapter {
     /// longer than the Host's whole provider operation, so a read that ends
     /// normally always lets the waiting one start.
     static let crossProviderWaitDeadline: Duration = .seconds(45)
+    /// How long a Gemini read that waited for Claude's check leaves Claude's
+    /// own read to start first.
+    static let readAfterCheckGrace: Duration = .milliseconds(250)
 
     private let client: ClaudeSafariHostIPCClient
     private let generation: String
@@ -144,6 +147,11 @@ actor ClaudeSafariHostClientAdapter {
         guard listen() else {
             return localFailure(reason: .responseListenerUnavailable)
         }
+        // The Host refuses a check while a page is being read, and Claude's
+        // sync would then end before it began. A Gemini read is over soon.
+        if SafariBridgeReadQueue.checkWaits(activeProviders: Array(workProviders.values)) {
+            _ = await waitForIdleBridge(.claude)
+        }
         let request = ClaudeSafariHostIPCRequest(
             runtimeGenerationID: generation,
             operation: .verifyCompanion,
@@ -163,7 +171,7 @@ actor ClaudeSafariHostClientAdapter {
                 reason: .hostApplicationUnavailable
             )
         }
-        return await withCheckedContinuation { continuation in
+        let trace = await withCheckedContinuation { continuation in
             waiters[request.requestID] = continuation
             do {
                 try client.submit(request)
@@ -183,6 +191,18 @@ actor ClaudeSafariHostClientAdapter {
                 self.expire(request.requestID)
             }
         }
+        letWaitingReadInAfterCheck()
+        return trace
+    }
+
+    /// Claude's read usually follows its check at once and goes first. A
+    /// check that leads to no read must not leave a Gemini read waiting.
+    private func letWaitingReadInAfterCheck() {
+        guard !readQueue.waiting.isEmpty else { return }
+        Task {
+            try? await Task.sleep(for: Self.readAfterCheckGrace)
+            self.wakeNextWaitingRead()
+        }
     }
 
     func submit(
@@ -195,7 +215,9 @@ actor ClaudeSafariHostClientAdapter {
             return .workDispatchFailed
         }
         switch SafariBridgeReadQueue.admission(
-            for: provider, activeProviders: Array(workProviders.values)
+            for: provider,
+            activeProviders: Array(workProviders.values),
+            claudeCheckInFlight: !waiters.isEmpty
         ) {
         case .start: break
         case .refuse: return .workDispatchFailed
@@ -266,7 +288,8 @@ actor ClaudeSafariHostClientAdapter {
     }
 
     private func wakeNextWaitingRead() {
-        guard activeWorkRequestIDs.isEmpty, let ticket = readQueue.next() else { return }
+        guard activeWorkRequestIDs.isEmpty, waiters.isEmpty,
+              let ticket = readQueue.next() else { return }
         idleWaiters.removeValue(forKey: ticket.id)?.resume(returning: true)
     }
 

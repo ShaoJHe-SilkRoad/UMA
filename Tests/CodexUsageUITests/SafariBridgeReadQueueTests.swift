@@ -13,6 +13,17 @@ struct SafariBridgeReadQueueTests {
         #expect(SafariBridgeReadQueue.admission(for: .claude, activeProviders: [.gemini]) == .wait)
     }
 
+    @Test("A Gemini read waits for Claude's check, and the check for a Gemini read")
+    func checkAndReadDoNotMeet() {
+        #expect(SafariBridgeReadQueue.admission(
+            for: .gemini, activeProviders: [], claudeCheckInFlight: true) == .wait)
+        #expect(SafariBridgeReadQueue.admission(
+            for: .claude, activeProviders: [], claudeCheckInFlight: true) == .start)
+        #expect(SafariBridgeReadQueue.checkWaits(activeProviders: [.gemini]))
+        #expect(!SafariBridgeReadQueue.checkWaits(activeProviders: [.claude]))
+        #expect(!SafariBridgeReadQueue.checkWaits(activeProviders: []))
+    }
+
     @Test("Claude goes first once the Bridge is idle, then the others in order")
     func claudeFirst() {
         var queue = SafariBridgeReadQueue()
