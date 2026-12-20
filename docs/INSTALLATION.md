@@ -1,27 +1,27 @@
 # Install AUV / 安装 AUV
 
-[English](#english-installation-guide) · [中文](#中文安装指南) · [Mac 1.0.2](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.2/AUV_Mac_1.0.2_Universal.dmg) · [Windows 0.18.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v0.18.7-win/AUV_Win_0.18.7.zip)
+[English](#english-installation-guide) · [中文](#中文安装指南) · [Mac 1.0.3](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.dmg) · [Windows 0.18.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v0.18.7-win/AUV_Win_0.18.7.zip)
 
 ## English installation guide
 
 <a id="mac-installation-guide"></a>
 
-### Mac 1.0.2
+### Mac 1.0.3
 
-**macOS 14+ · Apple silicon or Intel · Universal app · build 2026120501.** This package is Developer ID signed and Apple notarized. See [tested configurations](MAC_COMPATIBILITY.md) for the distinction between the build's requirements and real-device coverage.
+**macOS 14+ · Apple silicon or Intel · Universal app · build 2026121502.** This package is Developer ID signed and Apple notarized. See [tested configurations](MAC_COMPATIBILITY.md) for the distinction between the build's requirements and real-device coverage.
 
 #### Install
 
-1. [Download AUV_Mac_1.0.2_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.2/AUV_Mac_1.0.2_Universal.dmg). Choose the application DMG, not GitHub's source archive.
-2. Double-click the DMG in Finder. A window opens with **`UMA.app`**, which opens as **AUV**, and an **Applications** shortcut.
-3. Drag **`UMA.app`** onto the **Applications** shortcut, so it goes to Applications on your Mac's internal disk. Keeping it there lets Sectorium disconnect an external drive without ejecting the app itself. Then eject the disk image in Finder.
-4. Open AUV from Applications and follow the normal macOS first-open prompt. Don't run it from the disk image. AUV plays a sound and says **AUV 1.0.2 is installed**, and offers to eject the disk image. The main window's lower-left corner shows **AUV 1.0.2**. Finder → Get Info shows the app version too.
+1. [Download AUV_Mac_1.0.3_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.dmg). Choose the application DMG, not GitHub's source archive.
+2. Double-click the DMG in Finder. A window opens with **`AUV.app`** and an **Applications** shortcut.
+3. Drag **`AUV.app`** onto the **Applications** shortcut, so it goes to Applications on your Mac's internal disk. Keeping it there lets Sectorium disconnect an external drive without ejecting the app itself. Then eject the disk image in Finder.
+4. Open AUV from Applications and follow the normal macOS first-open prompt. Don't run it from the disk image. AUV plays a sound and says **AUV 1.0.3S is installed**, and offers to eject the disk image. The main window's lower-left corner shows **AUV 1.0.3S**; Finder → Get Info shows 1.0.3.
 
-Prefer a ZIP? [AUV_Mac_1.0.2_Universal.zip](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.2/AUV_Mac_1.0.2_Universal.zip) holds the same app: double-click it, then move **`UMA.app`** to Applications.
+Prefer a ZIP? [AUV_Mac_1.0.3_Universal.zip](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.zip) holds the same app: double-click it, then move **`AUV.app`** to Applications.
 
 #### Upgrade
 
-Quit the old app through its menu before replacing it; closing its window may leave it running. Replace `UMA.app` in the same Applications folder and open the new copy. Keep your saved preferences and registered volumes. You do not need to clear settings or caches.
+Quit the old app through its menu before replacing it; closing its window may leave it running. Put `AUV.app` in the same Applications folder and open it; it moves an old `UMA.app` there to the Trash. Keep your saved preferences and registered volumes. You do not need to clear settings or caches.
 
 #### Connect Codex
 
@@ -47,16 +47,16 @@ Codex is a separate download. AUV reads the allowance supplied by Codex; it does
 For the DMG in Downloads, run:
 
 ```sh
-shasum -a 256 ~/Downloads/AUV_Mac_1.0.2_Universal.dmg
+shasum -a 256 ~/Downloads/AUV_Mac_1.0.3_Universal.dmg
 ```
 
-Expected SHA-256 (for the ZIP: `a3dad8df1d870b4817c0d6b3703b78709fb68bf0c2c14d78a343ba3e774320c2`):
+Expected SHA-256 (for the ZIP: `b371a0249965d3b1560b37c81a746682b32eb38a0e2c4d218a82a5b98d43f376`):
 
 ```text
-cfa458e376474eb501e0b99f8153bac07585577d620fef51531aad74b237bf68
+a7e175017e140dab18485be82aa89e61a0ea18a93fb9f57efa1bda9b6ab014b6
 ```
 
-[Mac release notes](releases/AUV_Mac_1.0.2.md) · [Release downloads](https://github.com/ShaoJHe-SilkRoad/UMA/releases/tag/v1.0.2)
+[Mac release notes](releases/AUV_Mac_1.0.3.md) · [Release downloads](https://github.com/ShaoJHe-SilkRoad/UMA/releases/tag/v1.0.3)
 
 <a id="windows-installation-guide"></a>
 
@@ -94,22 +94,22 @@ Expected SHA-256: **a16ac520c8a929148eda4086e1ecab27606f630e0b9e413d1310861a60bc
 
 <a id="mac-中文安装指南"></a>
 
-### Mac 1.0.2
+### Mac 1.0.3
 
-**macOS 14 及以上 · Apple silicon 或 Intel · 通用包 · 构建号 2026120501。** 本包已完成 Developer ID 签名和 Apple 公证。安装要求与实机测试范围有所区别，详见[已测试环境](MAC_COMPATIBILITY.md#中文)。
+**macOS 14 及以上 · Apple silicon 或 Intel · 通用包 · 构建号 2026121502。** 本包已完成 Developer ID 签名和 Apple 公证。安装要求与实机测试范围有所区别，详见[已测试环境](MAC_COMPATIBILITY.md#中文)。
 
 #### 安装
 
-1. [下载 AUV_Mac_1.0.2_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.2/AUV_Mac_1.0.2_Universal.dmg)。请选择应用 DMG，不要选 GitHub 的源码压缩包。
-2. 在 Finder 中双击 DMG，打开的窗口里有 **`UMA.app`**（打开后显示为 **AUV**）和 **Applications** 快捷方式。
-3. 将 **`UMA.app`** 拖到 **Applications** 快捷方式上，即放入 Mac 内置盘的**“应用程序”**文件夹。这样分区工弹出外接硬盘时，应用本身仍能正常运行。然后在 Finder 中推出磁盘映像。
-4. 从“应用程序”打开 AUV，按 macOS 正常首次启动提示操作；不要直接从磁盘映像运行。AUV 会发出提示音并显示 **“AUV 1.0.2 已安装”**，同时可以推出磁盘映像。主窗口左下角应显示 **AUV 1.0.2**，Finder →“显示简介”也可以查看版本。
+1. [下载 AUV_Mac_1.0.3_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.dmg)。请选择应用 DMG，不要选 GitHub 的源码压缩包。
+2. 在 Finder 中双击 DMG，打开的窗口里有 **`AUV.app`** 和 **Applications** 快捷方式。
+3. 将 **`AUV.app`** 拖到 **Applications** 快捷方式上，即放入 Mac 内置盘的**“应用程序”**文件夹。这样分区工弹出外接硬盘时，应用本身仍能正常运行。然后在 Finder 中推出磁盘映像。
+4. 从“应用程序”打开 AUV，按 macOS 正常首次启动提示操作；不要直接从磁盘映像运行。AUV 会发出提示音并显示 **“AUV 1.0.3S 已安装”**，同时可以推出磁盘映像。主窗口左下角应显示 **AUV 1.0.3S**；Finder →“显示简介”显示 1.0.3。
 
-更习惯 ZIP？[AUV_Mac_1.0.2_Universal.zip](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.2/AUV_Mac_1.0.2_Universal.zip) 内是同一个应用：双击解压，再把 **`UMA.app`** 移入“应用程序”。
+更习惯 ZIP？[AUV_Mac_1.0.3_Universal.zip](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.zip) 内是同一个应用：双击解压，再把 **`AUV.app`** 移入“应用程序”。
 
 #### 升级
 
-替换前先通过菜单正常退出旧版；只关窗口可能仍会在后台运行。在原“应用程序”文件夹中替换 `UMA.app`，再打开新版。保留已有偏好和已登记开发卷，无需清空设置或缓存。
+替换前先通过菜单正常退出旧版；只关窗口可能仍会在后台运行。把 `AUV.app` 放进同一个“应用程序”文件夹并打开，它会把那里旧的 `UMA.app` 移到废纸篓。保留已有偏好和已登记开发卷，无需清空设置或缓存。
 
 #### 连接 Codex
 
@@ -135,16 +135,16 @@ Codex 需单独安装。AUV 显示 Codex 返回的额度，不统计 ChatGPT 网
 DMG 位于“下载”文件夹时，在终端运行：
 
 ```sh
-shasum -a 256 ~/Downloads/AUV_Mac_1.0.2_Universal.dmg
+shasum -a 256 ~/Downloads/AUV_Mac_1.0.3_Universal.dmg
 ```
 
-SHA-256 应为（ZIP 为 `a3dad8df1d870b4817c0d6b3703b78709fb68bf0c2c14d78a343ba3e774320c2`）：
+SHA-256 应为（ZIP 为 `b371a0249965d3b1560b37c81a746682b32eb38a0e2c4d218a82a5b98d43f376`）：
 
 ```text
-cfa458e376474eb501e0b99f8153bac07585577d620fef51531aad74b237bf68
+a7e175017e140dab18485be82aa89e61a0ea18a93fb9f57efa1bda9b6ab014b6
 ```
 
-[Mac 更新说明](releases/AUV_Mac_1.0.2.md#中文) · [发布下载页](https://github.com/ShaoJHe-SilkRoad/UMA/releases/tag/v1.0.2)
+[Mac 更新说明](releases/AUV_Mac_1.0.3.md#中文) · [发布下载页](https://github.com/ShaoJHe-SilkRoad/UMA/releases/tag/v1.0.3)
 
 <a id="windows-中文安装指南"></a>
 

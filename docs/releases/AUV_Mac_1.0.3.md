@@ -1,8 +1,10 @@
-# AUV Mac 1.0.3S
+# AUV Mac 1.0.3
 
-**Source only · macOS 14+ · [中文](#中文)**
+**Universal · macOS 14+ · signed and notarized · [中文](#中文)**
 
-1.0.3S is published as source code. There is no installer for it; the current download is [1.0.2](AUV_Mac_1.0.2.md). [How to build it](../../README.md#source-103s).
+[Download AUV_Mac_1.0.3_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.dmg) · [Install or upgrade](../INSTALLATION.md)
+
+1.0.3 is the installer for the 1.0.3S source published on 15 December 2026: version 1.0.3, build 2026121502, with the AUV Safari Bridge 0.15.4 inside. The main window shows **AUV 1.0.3S**.
 
 ## What changed since 1.0.2
 
@@ -22,9 +24,11 @@ The full test suite passes on macOS 27.2 on Apple silicon. Physical Intel Macs a
 
 ## 中文
 
-**仅提供源码 · macOS 14 及以上**
+**通用包 · macOS 14 及以上 · 已签名并通过公证**
 
-1.0.3S 以源码形式公开，没有安装包；目前可下载的版本是 [1.0.2](AUV_Mac_1.0.2.md#中文)。[如何构建](../../README.md#源码103s)。
+[下载 AUV_Mac_1.0.3_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南)
+
+1.0.3 是 2026 年 12 月 15 日公开的 1.0.3S 源码的安装包：版本 1.0.3，构建号 2026121502，内含 AUV Safari 助手 0.15.4。主窗口显示 **AUV 1.0.3S**。
 
 ### 自 1.0.2 以来的变化
 
