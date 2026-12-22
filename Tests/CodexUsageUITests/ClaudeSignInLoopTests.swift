@@ -25,6 +25,7 @@ struct ClaudeSignInLoopTests {
     @MainActor
     private final class Rig {
         let fixture = BrowserConnectorFixture(consent: true)
+        let relaunched = BrowserConnectorFixture(consent: true)
         let watchTicker = Ticker()
         let suite = "auv-sign-in-\(UUID().uuidString)"
         var now = Date(timeIntervalSince1970: 1_900_000_000)
@@ -51,6 +52,21 @@ struct ClaudeSignInLoopTests {
         func connect() async throws {
             model.connectWithConsent()
             try await waitForClaudeValue(model.$actionInProgress, matching: { !$0 })
+        }
+
+        /// AUV quits and opens again: a new model over the same saved settings.
+        func relaunch() throws {
+            let watchTicker = watchTicker
+            model = ClaudeBrowserSettingsModel(
+                connector: relaunched.connector(),
+                consentStore: ClaudeBrowserConsentStore(
+                    defaults: try #require(UserDefaults(suiteName: suite))
+                ),
+                periodicSleep: { _ in try await Task.sleep(for: .seconds(3_600)) },
+                safariIsRunning: { true },
+                automaticRetrySleep: { _ in await watchTicker.sleep() },
+                now: { [weak self] in self?.now ?? Date() }
+            )
         }
 
         var requests: Int {
@@ -148,6 +164,32 @@ struct ClaudeSignInLoopTests {
         try await Task.sleep(for: .milliseconds(50))
         #expect(await !rig.watchTicker.hasSleeper)
         #expect(await rig.requests == 0)
+    }
+
+    @Test("Signed out stays known when AUV opens again, until exact figures arrive")
+    func signedOutSurvivesRelaunch() async throws {
+        let rig = try Rig()
+        try await rig.connect()
+        rig.model.accuracySync()
+        try await rig.waitForRequests(1)
+        try await rig.answerSignedOut()
+
+        try rig.relaunch()
+        try await rig.connect()
+        #expect(rig.model.claudeSignInNeeded)
+        #expect(rig.model.safariSetup.needsSignIn)
+        #expect(rig.model.offersAccuracySync)
+        try await rig.settle()
+        #expect(await rig.relaunched.bridge.automaticRequests.isEmpty)
+
+        // A sync made at the Mac still reads, and exact figures end it for
+        // good: the next start finds Claude signed in.
+        rig.model.accuracySync()
+        try await rig.relaunched.bridge.waitForAutomaticRequest()
+        await rig.relaunched.bridge.send(browserEnvelope(five: 22, seven: 44))
+        try await waitForClaudeValue(rig.model.$claudeSignInNeeded, matching: { !$0 })
+        try rig.relaunch()
+        #expect(!rig.model.claudeSignInNeeded)
     }
 
     @Test("The Safari Bridge's forced actions show only while it is not the version AUV needs")

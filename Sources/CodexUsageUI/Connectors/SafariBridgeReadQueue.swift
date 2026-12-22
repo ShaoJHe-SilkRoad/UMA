@@ -1,13 +1,17 @@
 import ClaudeBrowserBridgeProtocol
 import Foundation
 
-/// What a Gemini read through the Safari Bridge reports back, in order: the
-/// observation before the terminal event, as for Claude.
-enum GeminiBrowserInboundEvent: Sendable {
-    case observation(GeminiBrowserObservationEnvelope)
+/// What a Gemini or WorkBuddy read through the Safari Bridge reports back,
+/// in order: the observation before the terminal event, as for Claude.
+enum SafariBridgeInboundEvent<Envelope: Sendable>: Sendable {
+    case observation(Envelope)
     case automation(ClaudeBrowserAutomationEvent)
     case dispatchFailure(ClaudeBrowserAutomaticDispatchResult)
 }
+
+typealias GeminiBrowserInboundEvent = SafariBridgeInboundEvent<GeminiBrowserObservationEnvelope>
+typealias WorkBuddyBrowserInboundEvent = SafariBridgeInboundEvent<WorkBuddyBrowserObservationEnvelope>
+typealias LibTVBrowserInboundEvent = SafariBridgeInboundEvent<LibTVBrowserObservationEnvelope>
 
 /// The Safari Bridge Host and the companion each run one read at a time, and
 /// the companion keeps a single owned-tab receipt. Claude and Gemini reads

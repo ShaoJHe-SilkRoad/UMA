@@ -122,9 +122,32 @@ struct M5RMXG1ClaudeSourceContractTests {
         #expect(Set(permissions) == Set([
             "nativeMessaging", "https://claude.ai/new*", "https://claude.ai/login*",
             "https://gemini.google.com/usage*",
+            "https://www.workbuddy.cn/profile/plans-usage*", "https://www.workbuddy.cn/login*",
+            "https://www.liblib.art/calculation*",
+            "https://grok.com/dashboard/usage*", "https://jimeng.jianying.com/ai-tool/home*",
         ]))
         let contentScripts = try #require(manifest["content_scripts"] as? [[String: Any]])
-        #expect(contentScripts.count == 3)
+        #expect(contentScripts.count == 7)
+        #expect(contentScripts[4]["matches"] as? [String] == ["https://www.liblib.art/calculation*"])
+        #expect(contentScripts[4]["js"] as? [String] == [
+            "Shared/libtv-usage-extractor.js",
+            "Shared/provider-ownership-v2.js",
+            "Shared/content-script.js",
+        ])
+        for (index, page, name) in [(5, "https://grok.com/dashboard/usage*", "grok"), (6, "https://jimeng.jianying.com/ai-tool/home*", "jimeng")] {
+            #expect(contentScripts[index]["matches"] as? [String] == [page])
+            #expect(contentScripts[index]["js"] as? [String] == [
+                "Shared/\(name)-usage-extractor.js",
+                "Shared/provider-ownership-v2.js",
+                "Shared/content-script.js",
+            ])
+        }
+        #expect(contentScripts[3]["matches"] as? [String] == ["https://www.workbuddy.cn/profile/plans-usage*"])
+        #expect(contentScripts[3]["js"] as? [String] == [
+            "Shared/workbuddy-usage-extractor.js",
+            "Shared/provider-ownership-v2.js",
+            "Shared/content-script.js",
+        ])
         #expect(contentScripts[1]["js"] as? [String] == ["Shared/sign-in-page.js"])
         #expect(contentScripts[2]["matches"] as? [String] == ["https://gemini.google.com/usage*"])
         #expect(contentScripts[2]["js"] as? [String] == [

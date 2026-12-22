@@ -51,6 +51,21 @@ public extension ApplicationPreferenceKey where Value == String {
     }
 }
 
+public extension ApplicationPreferenceKey where Value == Int {
+    init(_ name: String, default defaultValue: Int) {
+        self.init(
+            name: name,
+            defaultValue: defaultValue,
+            decode: { value in
+                if let value = value as? Int { return value }
+                return (value as? NSNumber)?.intValue
+            },
+            encode: { $0 },
+            equals: ==
+        )
+    }
+}
+
 public extension ApplicationPreferenceKey where Value == [String] {
     /// Decoding filters rather than fails: a defaults value written by another
     /// build, or hand-edited, yields the strings it does contain instead of
@@ -309,6 +324,15 @@ public enum UMAApplicationPreferenceKeys {
         DesktopAssistantPreferences.Keys.density,
         default: DesktopAssistantDensity.automatic.rawValue
     )
+    public static let assistantAllowsUltraSmall = ApplicationPreferenceKey<Bool>(
+        DesktopAssistantPreferences.Keys.allowsUltraSmall, default: false
+    )
+    public static let assistantMaximumShown = ApplicationPreferenceKey<Int>(
+        DesktopAssistantPreferences.Keys.maximumShown, default: 0
+    )
+    public static let assistantShowsLowFirst = ApplicationPreferenceKey<Bool>(
+        DesktopAssistantPreferences.Keys.showsLowFirst, default: true
+    )
     public static let assistantPosition = ApplicationPreferenceKey<Data?>(
         optionalData: DesktopAssistantPreferences.Keys.position
     )
@@ -370,12 +394,15 @@ public enum UMAApplicationPreferenceKeys {
     )
     public static let backgroundRefreshInterval = ApplicationPreferenceKey<String>(
         "app.backgroundRefreshInterval",
-        default: UMABackgroundRefreshInterval.fifteenMinutes.rawValue
+        default: UMABackgroundRefreshInterval.fiveMinutes.rawValue
     )
     public static let refreshOnWake = ApplicationPreferenceKey<Bool>(
         "app.refreshOnWake",
         default: false
     )
+    /// Reminders to take a break: every so many minutes of work, or "off".
+    public static let breakEvery = ApplicationPreferenceKey<String>("app.break.every", default: "off")
+    public static let breakStyle = ApplicationPreferenceKey<String>("app.break.style", default: "notification")
     public static let assistantShowsStatusIndicator = ApplicationPreferenceKey<Bool>(
         "desktopAssistant.showsStatusIndicator",
         default: true

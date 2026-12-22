@@ -1,0 +1,27 @@
+<!doctype html>
+<!--
+  The Grok dashboard's "Usage & Billing" page, rebuilt by hand from the
+  signed-in page's structure (2026-12-22). Slots, roles and labels are the
+  page's own; every number and name is made up. The sidebar, the paid
+  "Additional usage" card and the token totals carry numbers that may not be
+  read. The included usage card has not rendered.
+-->
+<html lang="en">
+<body>
+  <nav><span>Overview</span><span>Usage &amp; Billing</span><span>Test Person</span><span>Free</span></nav>
+  <main>
+    <h1>Usage &amp; Billing</h1>
+    <p>Requests, tokens and spend across this workspace.</p>
+    <div>
+      <div data-slot="card" role="region" aria-label="Additional usage">
+        <h3>Additional usage</h3>
+        <div data-slot="summary-card-number">$77.00</div><div data-slot="summary-card-qualifier">used this month</div>
+        <div role="meter" aria-label="Monthly additional usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="77"></div>
+        <span>Credit balance</span><div>$88.00</div>
+      </div>
+    </div>
+    <h3>Total</h3><span>99.9M tokens</span>
+    <h2>Usage events</h2>
+  </main>
+</body>
+</html>

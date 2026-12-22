@@ -20,6 +20,9 @@ enum DesktopAgentLogoAsset: String, CaseIterable {
     case workbuddy
     case antigravity
     case gemini
+    case libtv
+    case grok
+    case jimeng
 
     static func resolve(providerID: String) -> Self? {
         switch providerID.lowercased().split(separator: ".").first {
@@ -28,6 +31,9 @@ enum DesktopAgentLogoAsset: String, CaseIterable {
         case "workbuddy": .workbuddy
         case "antigravity": .antigravity
         case "gemini": .gemini
+        case "libtv": .libtv
+        case "grok": .grok
+        case "jimeng": .jimeng
         default: nil
         }
     }

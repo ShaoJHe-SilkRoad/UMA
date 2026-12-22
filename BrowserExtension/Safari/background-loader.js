@@ -7,6 +7,10 @@ globalThis.UMA_BROWSER_CONFIG = Object.freeze({
   providerHostPermissions: Object.freeze({
     claude: "https://claude.ai/new*",
     gemini: "https://gemini.google.com/usage*",
+    workbuddy: "https://www.workbuddy.cn/profile/plans-usage*",
+    libtv: "https://www.liblib.art/calculation*",
+    grok: "https://grok.com/dashboard/usage*",
+    jimeng: "https://jimeng.jianying.com/ai-tool/home*",
   }),
   wakeMessageName: "umaClaudeWakeBridge",
   automaticRefreshMessageName: "umaClaudeAutomaticRefresh",

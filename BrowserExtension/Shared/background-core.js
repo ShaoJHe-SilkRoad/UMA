@@ -9,10 +9,10 @@
   if (!extractor || !config || !api?.runtime
       || (config.browserFamily === "safari" && (!providerOwnership || !ownedProviderReducer))) return;
 
-  // Every provider page a read may open. Claude is always present; Gemini only
-  // when its extractor and site permission are packaged. A read names its
-  // provider, and every page message must come from that provider's exact
-  // Usage route.
+  // Every provider page a read may open. Claude is always present; Gemini and
+  // the others only when their extractor and site permission are packaged. A
+  // read names its provider, and every page message must come from that
+  // provider's exact Usage route.
   const providers = Object.freeze({
     claude: Object.freeze({
       extractor,
@@ -27,6 +27,42 @@
         hostPermission: config.providerHostPermissions.gemini,
         sourceID: "gemini-browser-usage",
         observationKind: "geminiUsageObservation",
+        observationSchemaVersion: 1,
+      }) }
+      : {}),
+    ...(root.UMAWorkBuddyUsageExtractor && typeof config.providerHostPermissions?.workbuddy === "string"
+      ? { workbuddy: Object.freeze({
+        extractor: root.UMAWorkBuddyUsageExtractor,
+        hostPermission: config.providerHostPermissions.workbuddy,
+        sourceID: "workbuddy-browser-usage",
+        observationKind: "workbuddyUsageObservation",
+        observationSchemaVersion: 1,
+      }) }
+      : {}),
+    ...(root.UMALibTVUsageExtractor && typeof config.providerHostPermissions?.libtv === "string"
+      ? { libtv: Object.freeze({
+        extractor: root.UMALibTVUsageExtractor,
+        hostPermission: config.providerHostPermissions.libtv,
+        sourceID: "libtv-browser-usage",
+        observationKind: "libtvUsageObservation",
+        observationSchemaVersion: 1,
+      }) }
+      : {}),
+    ...(root.UMAGrokUsageExtractor && typeof config.providerHostPermissions?.grok === "string"
+      ? { grok: Object.freeze({
+        extractor: root.UMAGrokUsageExtractor,
+        hostPermission: config.providerHostPermissions.grok,
+        sourceID: "grok-browser-usage",
+        observationKind: "grokUsageObservation",
+        observationSchemaVersion: 1,
+      }) }
+      : {}),
+    ...(root.UMAJimengUsageExtractor && typeof config.providerHostPermissions?.jimeng === "string"
+      ? { jimeng: Object.freeze({
+        extractor: root.UMAJimengUsageExtractor,
+        hostPermission: config.providerHostPermissions.jimeng,
+        sourceID: "jimeng-browser-usage",
+        observationKind: "jimengUsageObservation",
         observationSchemaVersion: 1,
       }) }
       : {}),
@@ -90,7 +126,7 @@
     "resultPostedBy-routeEvent", "resultPostedBy-deadline", "resultResent",
   ]);
   const providerPlacements = Object.freeze(["existingWindow", "temporaryWindow"]);
-  const usageProviderNames = Object.freeze(["claude", "gemini"]);
+  const usageProviderNames = Object.freeze(["claude", "gemini", "workbuddy", "libtv", "grok", "jimeng"]);
   const temporaryWindowSize = Object.freeze({ width: 480, height: 640 });
   const ownedTabReceiptMaximumAgeMilliseconds = 2 * 60 * 1_000;
   // How long an expired receipt whose proven tab is still open waits for that
@@ -202,10 +238,10 @@
     try { return extractor.exactUsageURL(new URL(raw)); } catch (_) { return false; }
   }
 
-  function redirectedTerminalStatusForURL(raw) {
+  function redirectedTerminalStatusForURL(raw, provider = "claude") {
     try {
       const url = new URL(raw);
-      if (url.origin !== extractor.CONTRACT.origin) return "signInRequired";
+      if (url.origin !== providerExtractor(provider).CONTRACT.origin) return "signInRequired";
       const normalizedPath = url.pathname.toLowerCase().replace(/\/+$/, "") || "/";
       return /^\/(?:auth(?:\/|$)|login(?:\/|$)|sign-?in(?:\/|$))/.test(normalizedPath)
         ? "signInRequired"
@@ -395,9 +431,10 @@
     providerFailureReason = null
   ) {
     // Lifecycle packets are the companion's own and keep its one source ID.
-    // A Gemini observation rides in its own field, so a Claude packet keeps
-    // exactly the keys it always had.
-    const gemini = observation?.kind === "geminiUsageObservation";
+    // Another provider's observation rides in its own field, so a Claude
+    // packet keeps exactly the keys it always had.
+    const other = ["gemini", "workbuddy", "libtv", "grok", "jimeng"]
+      .find((name) => observation?.kind === `${name}UsageObservation`);
     return {
       kind: "claudeBrowserTerminalPacket",
       schemaVersion: 2,
@@ -408,8 +445,8 @@
       runtimeGenerationID: config.runtimeGenerationID,
       status,
       occurredAt: new Date().toISOString(),
-      observation: gemini ? null : observation,
-      ...(gemini ? { geminiObservation: observation } : {}),
+      observation: other ? null : observation,
+      ...(other ? { [`${other}Observation`]: observation } : {}),
       providerFailureReason,
     };
   }
@@ -488,7 +525,8 @@
   async function handleSignInPage(message, sender) {
     if (!exactKeys(message, ["type"])) return;
     const read = automaticRead;
-    if (!read || read.finished || read.provider !== "claude"
+    // Claude and WorkBuddy send a signed-out read to their own sign-in page.
+    if (!read || read.finished || !["claude", "workbuddy"].includes(read.provider)
         || Number.isInteger(read.providerOwnedTabID) || read.providerPort) return;
     const tabID = sender?.tab?.id;
     if (!Number.isInteger(tabID) || tabID < 0) return;
@@ -496,7 +534,7 @@
       read.createdCandidateTabID, read.providerCandidateTabID, read.temporaryWindowTabID,
     ].some((candidate) => Number.isInteger(candidate) && candidate === tabID);
     if (!openedByRead) return;
-    if (redirectedTerminalStatusForURL(sender?.url || sender?.tab?.url || "")
+    if (redirectedTerminalStatusForURL(sender?.url || sender?.tab?.url || "", read.provider)
         !== "signInRequired") return;
     await finishSignInRedirect(read, tabID);
   }

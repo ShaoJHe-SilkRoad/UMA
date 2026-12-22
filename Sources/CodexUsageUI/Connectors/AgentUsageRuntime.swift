@@ -1,5 +1,6 @@
 import AppKit
 import ClaudeStatusLineCore
+import ClaudeBrowserBridgeProtocol
 import Foundation
 
 enum UsageMonitorRuntimeError: Error, Equatable {
@@ -43,6 +44,10 @@ public struct UsageMonitorRuntime {
         ClaudeCodeUsageConnector.connectorID,
         GoogleAntigravityUsageConnector.connectorID,
         GeminiUsageConnector.connectorID,
+        WorkBuddyUsageConnector.connectorID,
+        LibTVUsageConnector.connectorID,
+        WebPageAgent.grok.connectorID,
+        WebPageAgent.jimeng.connectorID,
     ]
 
     public let preferences: ApplicationPreferences
@@ -91,7 +96,7 @@ public struct UsageMonitorRuntime {
             rawValue: preferences.value(
                 for: UMAApplicationPreferenceKeys.backgroundRefreshInterval
             )
-        ) ?? .fifteenMinutes
+        ) ?? .fiveMinutes
         return interval.seconds
     }
 
@@ -104,6 +109,19 @@ public struct UsageMonitorRuntime {
         guard consent.legacyPeriodicAccuracySyncEnabled else { return }
         preferences.set(true, for: UMAApplicationPreferenceKeys.automaticBackgroundRefresh)
         consent.clearLegacyPeriodicAccuracySync()
+    }
+
+    static let workBuddyWebConsentKey = "uma.workbuddy.webRead.consentMigrated"
+
+    /// WorkBuddy was monitored by default before its credits came from a web
+    /// page in Safari. A switch left on from then is not consent to that
+    /// read, so it is turned off once; the person turns it on in Settings.
+    static func migrateWorkBuddyWebConsent(defaults: UserDefaults, agentSettings: AgentSettingsCoordinator) {
+        guard !defaults.bool(forKey: workBuddyWebConsentKey) else { return }
+        if agentSettings.isMonitoringEnabled(for: AgentPreferenceRecord.workBuddyProviderID) {
+            agentSettings.setMonitoringEnabled(false, for: AgentPreferenceRecord.workBuddyProviderID)
+        }
+        defaults.set(true, forKey: workBuddyWebConsentKey)
     }
 
     /// Drain application-owned startup before stopping connectors. A late
@@ -173,6 +191,7 @@ public struct UsageMonitorRuntime {
         let agentSettings = AgentSettingsCoordinator(
             store: AgentPreferenceStore(preferences: preferences)
         )
+        Self.migrateWorkBuddyWebConsent(defaults: preferenceDefaults, agentSettings: agentSettings)
         // Gemini reads share the Claude integration's Safari Bridge client.
         // Its monitoring switch is the consent: it starts off, and nothing is
         // read until the person turns it on.
@@ -181,6 +200,29 @@ public struct UsageMonitorRuntime {
             hasConsent: { @MainActor in
                 agentSettings.isMonitoringEnabled(for: AgentPreferenceRecord.geminiProviderID)
             }
+        )
+        // WorkBuddy's credits page is read the same way, with the same consent.
+        let workBuddyConnector = WorkBuddyUsageConnector.production(
+            integration: startProviders ? .shared() : .unavailable(),
+            hasConsent: { @MainActor in
+                agentSettings.isMonitoringEnabled(for: AgentPreferenceRecord.workBuddyProviderID)
+            }
+        )
+        // LibTV's credits are on LiblibAI's credit-details page, read the same way.
+        let libTVConnector = LibTVUsageConnector.production(
+            integration: startProviders ? .shared() : .unavailable(),
+            hasConsent: { @MainActor in
+                agentSettings.isMonitoringEnabled(for: AgentPreferenceRecord.libTVProviderID)
+            }
+        )
+        // Grok's usage and Jimeng's credits are each one page, read the same way.
+        let grokConnector = WebPageUsageConnector<GrokBrowserObservation>.production(
+            integration: startProviders ? .shared() : .unavailable(),
+            hasConsent: { @MainActor in agentSettings.isMonitoringEnabled(for: AgentPreferenceRecord.grokProviderID) }
+        )
+        let jimengConnector = WebPageUsageConnector<JimengBrowserObservation>.production(
+            integration: startProviders ? .shared() : .unavailable(),
+            hasConsent: { @MainActor in agentSettings.isMonitoringEnabled(for: AgentPreferenceRecord.jimengProviderID) }
         )
         // Antigravity is read from its official CLI (`agy /usage`), which
         // runs no model and submits no work. Scan Agents admits it once a
@@ -201,7 +243,10 @@ public struct UsageMonitorRuntime {
             snapshotStore: snapshotStore,
             localActivityReader: CodexLocalActivityReader(ledgerURL: dataPaths.codexLedgerURL),
             threadOSAttributionSource: threadOSAttributionSource,
-            additionalConnectors: [claudeConnector, antigravityConnector, geminiConnector]
+            additionalConnectors: [
+                claudeConnector, antigravityConnector, geminiConnector, workBuddyConnector, libTVConnector,
+                grokConnector, jimengConnector,
+            ]
         )
         let claudeSettings = ClaudeBrowserSettingsModel(
             connector: claudeConnector,
@@ -239,6 +284,54 @@ public struct UsageMonitorRuntime {
                 )
             }
         )
+        // Settings reaches this one through `WorkBuddyWebSettingsModel.current`.
+        let workBuddySettings = WorkBuddyWebSettingsModel(
+            connector: workBuddyConnector,
+            agentSettings: agentSettings,
+            refreshAdmissions: { @MainActor in
+                let descriptors = await registry.orderedDescriptors()
+                let excluded = agentSettings.disabledConnectorIDs(
+                    from: descriptors.map(\.id)
+                )
+                _ = await registry.scanSurfaceAdmissions(
+                    trigger: .manualRefresh,
+                    excludedProviderIDs: excluded
+                )
+            }
+        )
+        _ = workBuddySettings // kept alive by WorkBuddyWebSettingsModel.current
+        let libTVSettings = LibTVWebSettingsModel(
+            connector: libTVConnector,
+            agentSettings: agentSettings,
+            refreshAdmissions: { @MainActor in
+                let descriptors = await registry.orderedDescriptors()
+                let excluded = agentSettings.disabledConnectorIDs(
+                    from: descriptors.map(\.id)
+                )
+                _ = await registry.scanSurfaceAdmissions(
+                    trigger: .manualRefresh,
+                    excludedProviderIDs: excluded
+                )
+            }
+        )
+        _ = libTVSettings // kept alive by LibTVWebSettingsModel.current
+        // Kept alive by `WebPageSettingsModel.current`.
+        for (agent, connector) in [
+            (WebPageAgent.grok, grokConnector as any WebPageConnecting), (.jimeng, jimengConnector),
+        ] {
+            _ = WebPageSettingsModel(
+                agent: agent,
+                connector: connector,
+                agentSettings: agentSettings,
+                refreshAdmissions: { @MainActor in
+                    let descriptors = await registry.orderedDescriptors()
+                    _ = await registry.scanSurfaceAdmissions(
+                        trigger: .manualRefresh,
+                        excludedProviderIDs: agentSettings.disabledConnectorIDs(from: descriptors.map(\.id))
+                    )
+                }
+            )
+        }
         let refreshAntigravityAdmissions:
             @MainActor @Sendable (ProviderEligibilityScanTrigger) async -> AntigravitySettingsObservation = {
                 trigger in

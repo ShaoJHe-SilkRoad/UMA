@@ -11,31 +11,31 @@
 		<key>DefaultBuildNumber</key>
 		<string>1</string>
 		<key>MarketingVersion</key>
-		<string>1.0.3</string>
+		<string>1.0.7</string>
 		<key>PackageStem</key>
 		<string>uma-1.0-m1-dev</string>
 	</dict>
 	<key>FrozenProduction</key>
 	<dict>
 		<key>MarketingVersion</key>
-		<string>0.15.4</string>
+		<string>0.15.8</string>
 		<key>SourceCommit</key>
-		<string>3b67471d4c61c93a6b65b28bd1201297fb222c5e</string>
+		<string>436d1cacc19943013a8e3efc09d0ffd60155ab70</string>
 	</dict>
 	<key>ReleaseCandidate</key>
 	<dict>
 		<key>ApplicationName</key>
 		<string>AUV</string>
 		<key>BuildNumber</key>
-		<string>2026121502</string>
+		<string>2026122206</string>
 		<key>BundleIdentifier</key>
 		<string>com.silkrd.uma</string>
 		<key>FrozenHostBuild</key>
-		<string>202612121402</string>
+		<string>202612221515</string>
 		<key>FrozenHostExtensionVersion</key>
-		<string>0.15.4</string>
+		<string>0.15.8</string>
 		<key>FrozenHostRuntimeGenerationID</key>
-		<string>e09ef506-dc1a-4178-924d-c196b5111516</string>
+		<string>abebb03b-6fd6-4630-8b82-e3c44e75f458</string>
 		<key>HostAppGroupIdentifier</key>
 		<string>group.com.silkrd.uma.bridge</string>
 		<key>HostBundleIdentifier</key>
@@ -54,7 +54,7 @@
 		<key>CompanionMarketingVersion</key>
 		<string>1.4.0</string>
 		<key>HostMarketingVersion</key>
-		<string>0.15.4</string>
+		<string>0.15.8</string>
 		<key>ProtocolVersion</key>
 		<string>2</string>
 	</dict>

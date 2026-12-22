@@ -251,6 +251,8 @@ public final class HESectoriumStore: ObservableObject {
     private var lastConsistencyObservation: TimeInterval = 0
     private var hasVisibleSurface: Bool { workbenchIsActive || settingsAppearanceCount > 0 }
     private var activeObservationToken: UUID?
+    /// A status refresh asked for now would be skipped. Read by the tests.
+    var isObserving: Bool { activeObservationToken != nil || activeConsistencyToken != nil || !hasCompletedObservation }
     private var activeObservationCancellation: SectoriumObservationCancellation?
     private var activePreparationToken: UUID?
     private let observationClock: @Sendable () -> TimeInterval

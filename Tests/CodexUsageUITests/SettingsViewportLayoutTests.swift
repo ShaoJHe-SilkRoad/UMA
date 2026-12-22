@@ -105,7 +105,11 @@ struct SettingsViewportLayoutTests {
     }
 
     private func assertSidebarFits(_ host: NSView) throws {
-        let sidebar = try #require(descendants(host).first { $0 is NSTableView })
+        // The sidebar is a plain scroll view of rows in every look: the
+        // leftmost scroll view in the window.
+        let sidebar = try #require(descendants(host)
+            .filter { $0 is NSScrollView }
+            .min { $0.convert($0.bounds, to: host).minX < $1.convert($1.bounds, to: host).minX })
         let rect = sidebar.convert(sidebar.bounds, to: host)
         #expect(rect.minX >= -1 && rect.maxX <= 201, "Sidebar must not be pushed beyond the left edge: \(rect)")
         #expect(rect.minY >= -1 && rect.maxY <= host.bounds.height + 1)

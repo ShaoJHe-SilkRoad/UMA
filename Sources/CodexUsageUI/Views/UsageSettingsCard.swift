@@ -341,7 +341,7 @@ private struct AgentSettingsList: View {
                     select(entry.providerID)
                 } label: {
                     HStack(spacing: 8) {
-                        Text(entry.displayName)
+                        Text(entry.displayName(in: language))
                             .font(
                                 AppTypography.font(
                                     11.5,
@@ -370,7 +370,7 @@ private struct AgentSettingsList: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(
-                    "\(entry.displayName), \(language.agentSettings)"
+                    "\(entry.displayName(in: language)), \(language.agentSettings)"
                 )
             }
         }
@@ -475,7 +475,7 @@ private struct AgentSpecificSettingsContent: View {
     }
 
     private var displayName: String {
-        entry?.displayName ?? providerID.rawValue
+        entry?.displayName(in: language) ?? providerID.rawValue
     }
 
     var body: some View {
@@ -534,7 +534,35 @@ private struct AgentSpecificSettingsContent: View {
                 }
             }
 
+            if providerID == AgentPreferenceRecord.libTVProviderID,
+               let libTVWeb = LibTVWebSettingsModel.current {
+                Divider().opacity(0.35)
+                LibTVWebSettingsSection(model: libTVWeb, language: language)
+                // The credit-details page is read through the same Safari Bridge.
+                if let claudeSettings {
+                    SafariBridgeSettingsSection(model: claudeSettings, language: language)
+                }
+            }
+
+            if let agent = WebPageAgent(providerID: providerID),
+               let page = WebPageSettingsModel.current[agent] {
+                Divider().opacity(0.35)
+                WebPageSettingsSection(model: page, language: language)
+                // The page is read through the same Safari Bridge.
+                if let claudeSettings {
+                    SafariBridgeSettingsSection(model: claudeSettings, language: language)
+                }
+            }
+
             if providerID == AgentPreferenceRecord.workBuddyProviderID,
+               let workBuddyWeb = WorkBuddyWebSettingsModel.current {
+                Divider().opacity(0.35)
+                WorkBuddyWebSettingsSection(model: workBuddyWeb, language: language)
+                // The credits page is read through the same Safari Bridge.
+                if let claudeSettings {
+                    SafariBridgeSettingsSection(model: claudeSettings, language: language)
+                }
+            } else if providerID == AgentPreferenceRecord.workBuddyProviderID,
                let workBuddySettings {
                 Divider().opacity(0.35)
                 WorkBuddySettingsSection(
@@ -682,6 +710,18 @@ private struct AgentSpecificSettingsContent: View {
                           let geminiSettings {
                     // Turning Gemini on is consent to read its Usage page.
                     if $0 { geminiSettings.enable() } else { geminiSettings.disable() }
+                } else if providerID == AgentPreferenceRecord.workBuddyProviderID,
+                          let workBuddyWeb = WorkBuddyWebSettingsModel.current {
+                    // Turning WorkBuddy on is consent to read its credits page.
+                    if $0 { workBuddyWeb.enable() } else { workBuddyWeb.disable() }
+                } else if providerID == AgentPreferenceRecord.libTVProviderID,
+                          let libTVWeb = LibTVWebSettingsModel.current {
+                    // Turning LibTV on is consent to read LiblibAI's credit details.
+                    if $0 { libTVWeb.enable() } else { libTVWeb.disable() }
+                } else if let agent = WebPageAgent(providerID: providerID),
+                          let page = WebPageSettingsModel.current[agent] {
+                    // Turning Grok or Jimeng on is consent to read its page.
+                    if $0 { page.enable() } else { page.disable() }
                 } else {
                     coordinator.setMonitoringEnabled($0, for: providerID)
                 }
@@ -966,13 +1006,6 @@ private struct GeminiSettingsSection: View {
                 }
             }
 
-            if model.state == .needsSiteAccess || model.state == .bridgeUnavailable {
-                Text(language.geminiBridgeSetupHint)
-                    .font(AppTypography.font(9, language: language))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
             DisclosureGroup(language.geminiSourceTransparency) {
                 Text(language.geminiPrivacySummary)
                     .font(AppTypography.font(8.5, language: language))
@@ -982,9 +1015,75 @@ private struct GeminiSettingsSection: View {
         }
     }
 
+    /// Red only for what this page alone can explain. Site access, a silent
+    /// extension and an old extension are shown, with their fix, by the
+    /// notice at the top of the window.
     private var stateIsProblem: Bool {
         switch model.state {
-        case .needsSiteAccess, .needsSignIn, .bridgeUnavailable, .versionMismatch, .pageUnreadable:
+        case .needsSignIn, .pageUnreadable:
+            true
+        default:
+            false
+        }
+    }
+}
+
+private struct WorkBuddyWebSettingsSection: View {
+    @ObservedObject var model: WorkBuddyWebSettingsModel
+    let language: AppLanguage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(language.workBuddyWebSourceLabel)
+                .font(AppTypography.font(10.5, weight: .semibold, language: language))
+            Text(language.workBuddyWebState(model.state))
+                .font(AppTypography.font(9.5, language: language))
+                .foregroundStyle(stateIsProblem ? .red : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("workbuddy.settings.state")
+            Text(language.workBuddyWebQuotaScope)
+                .font(AppTypography.font(9, language: language))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if model.state != .off {
+                HStack(spacing: 8) {
+                    Button(language.geminiSyncNow) { model.syncNow() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.state == .reading)
+                        .accessibilityIdentifier("workbuddy.settings.sync")
+                    Button(language.workBuddyWebOpenPage) { model.openUsagePageInSafari() }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("workbuddy.settings.open-usage-page")
+                    Button(language.geminiDisable) { model.disable() }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("workbuddy.settings.disable")
+                }
+            }
+
+            if model.state != .off {
+                Divider().padding(.vertical, 2)
+                WorkBuddyCreditRateSection(language: language)
+                Divider().padding(.vertical, 2)
+                WorkBuddyFullScaleSection(language: language)
+                Divider().padding(.vertical, 2)
+            }
+
+            DisclosureGroup(language.geminiSourceTransparency) {
+                Text(language.workBuddyWebPrivacySummary)
+                    .font(AppTypography.font(8.5, language: language))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// Red only for what this page alone can explain. Site access, a silent
+    /// extension and an old extension are shown, with their fix, by the
+    /// notice at the top of the window.
+    private var stateIsProblem: Bool {
+        switch model.state {
+        case .needsSignIn, .pageUnreadable:
             true
         default:
             false
@@ -2789,7 +2888,7 @@ public struct AgentSpecificSettingsSheet: View {
     /// Matches the button that opened it, "Claude Settings…".
     private var title: String {
         guard let name = ProviderProductID.allCases
-            .first(where: { $0.settingsProviderID == providerID })?.displayName
+            .first(where: { $0.settingsProviderID == providerID })?.displayName(in: store.language)
         else { return store.language.agentSettings }
         return store.language == .simplifiedChinese ? "\(name) 设置" : "\(name) Settings"
     }

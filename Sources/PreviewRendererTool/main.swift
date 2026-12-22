@@ -664,9 +664,9 @@ struct PreviewRendererTool {
             )
         case .wizardRegular, .wizardMinimalist, .wizardContextMenu,
              .wizardLogosRegular, .wizardLogosMinimalist:
-            let density: DesktopAssistantResolvedDensity = scenario == .wizardMinimalist
-                || scenario == .wizardLogosMinimalist
-                ? .minimalist
+            let isSmall = scenario == .wizardMinimalist || scenario == .wizardLogosMinimalist
+            let density: DesktopAssistantResolvedDensity = isSmall
+                ? (arguments.contains("--assistant-ultra-small") ? .ultraSmall : .minimalist)
                 : .regular
             let cards = scenario == .wizardLogosRegular || scenario == .wizardLogosMinimalist
                 ? makeWizardLogoFixture(language: language, compactFill: compactFill, arguments: arguments)
@@ -1420,9 +1420,11 @@ struct PreviewRendererTool {
                     total: total,
                     scope: scope,
                     planTier: planTier,
-                    nextExpiryAt: now.addingTimeInterval(86_400),
+                    nextExpiryAt: now.addingTimeInterval(arguments.contains("--workbuddy-account-web") ? 12 * 86_400 : 86_400),
                     observedAt: now,
-                    provenance: .manualConfirmed(at: now)
+                    provenance: arguments.contains("--workbuddy-account-web")
+                        ? .authenticatedAccountWeb(observedAt: now)
+                        : .manualConfirmed(at: now)
                 )
             }
             availability = SharedUsagePresentationPolicy.makeAvailabilityPresentation(

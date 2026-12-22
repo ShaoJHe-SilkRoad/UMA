@@ -193,6 +193,11 @@ final class AppShellCoordinator {
     private var assistantStoreObserver: AnyCancellable?
     private var appearancePreferenceObservation: ApplicationPreferences.Observation?
     private var lifecyclePreferenceObservation: ApplicationPreferences.Observation?
+    private var breakCardsObserver: AnyCancellable?
+    private var breakReminder: AUVBreakReminderService?
+    private var breakPreferenceObservation: ApplicationPreferences.Observation?
+    private var breakSleepObservers: [AnyCancellable] = []
+    private let breakPanel = BreakReminderPanelController()
     private var windowCloseObservations: [NSObjectProtocol] = []
     private var hasStarted = false
     private var isTornDown = false
@@ -216,6 +221,10 @@ final class AppShellCoordinator {
             guard let providerID = ProviderProductID(rawValue: rawProviderID) else { return }
             self?.showAgent(providerID)
         }
+        assistantController.setShellActions(
+            openMainWindow: { [weak self] in self?.showMainWindow() },
+            refreshAll: { [weak self] in self?.refreshAllProviders() }
+        )
         statusBarController.bindAssistant(assistantController)
         commandRouter = ApplicationMenuController(coordinator: self)
         statusBarController.recordShellCreated()
@@ -286,6 +295,57 @@ final class AppShellCoordinator {
         applyAppearance(from: runtime.preferences)
         observeAssistantCards(in: runtime.store)
         updateAssistant(using: runtime.store)
+        startBreakReminder(runtime: runtime)
+    }
+
+    /// Reminders to take a break: off until the person turns them on.
+    private func startBreakReminder(runtime: UsageMonitorRuntime) {
+        let preferences = runtime.preferences
+        let reminder = AUVBreakReminderService(
+            preferences: preferences,
+            deliver: { [weak self] reminder in self?.remindOfBreak(reminder, preferences: preferences) }
+        )
+        breakReminder = reminder
+        // Before AUV has looked which agents are here, and while it quits,
+        // there are no cards.
+        let store = runtime.store
+        breakCardsObserver = store.$presentationCards
+            .removeDuplicates()
+            .sink { [weak reminder, weak store] cards in
+                Task { @MainActor in
+                    guard store?.cardsAreSettled == true else { return }
+                    reminder?.cardsChanged(cards)
+                }
+            }
+        typealias Keys = UMAApplicationPreferenceKeys
+        let watched: Set<String> = [Keys.breakEvery.name, Keys.breakStyle.name, Keys.automaticBackgroundRefresh.name, Keys.backgroundRefreshInterval.name]
+        breakPreferenceObservation = preferences.observe { change in
+            guard watched.contains(change.key) else { return }
+            Task { @MainActor in
+                reminder.settingsChanged()
+                // macOS asks once, when notifications are first wanted.
+                if reminder.wantsNotifications { await AUVBreakNotifications.shared.prepare() }
+            }
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        breakSleepObservers = [
+            workspace.publisher(for: NSWorkspace.willSleepNotification).sink { [weak reminder] _ in
+                MainActor.assumeIsolated { reminder?.willSleep() }
+            },
+            workspace.publisher(for: NSWorkspace.didWakeNotification).sink { [weak reminder] _ in
+                MainActor.assumeIsolated { reminder?.didWake() }
+            },
+        ]
+        reminder.settingsChanged()
+    }
+
+    private func remindOfBreak(_ reminder: AUVBreakReminderService.Reminder, preferences: ApplicationPreferences) {
+        let language = AppLanguage.resolveAndPersist(preferences: preferences)
+        Task { @MainActor [weak self] in
+            if !reminder.onScreenOnly,
+               await AUVBreakNotifications.shared.post(worked: reminder.worked, language: language) { return }
+            self?.breakPanel.show(worked: reminder.worked, language: language)
+        }
     }
 
     func recordRuntimeAttachmentFailure() {
@@ -492,18 +552,21 @@ final class AppShellCoordinator {
 
     func refreshAll() async {
         guard let runtime, runtime.store.allowsManualRefresh else { return }
+        // The agents read from their web pages are asked for first, so they
+        // start at once instead of after the local sources. They take turns in
+        // the browser helper's queue, Claude first; the scan below then finds
+        // them under way or just done and does not read them a second time.
+        let providers = runtime.store.orderedWorkspaceProviders.map(\.id)
+        // Refresh All is the one way to ask Claude's model for its exact
+        // reading, so there is no second button.
+        if providers.contains(.claude) { runtime.claudeSettings.accuracySyncForRefreshAll() }
+        if providers.contains(.gemini) { runtime.geminiSettings?.readForRefreshAll() }
+        if providers.contains(.workBuddy) { WorkBuddyWebSettingsModel.current?.readForRefreshAll() }
+        if providers.contains(.libTV) { LibTVWebSettingsModel.current?.readForRefreshAll() }
+        for agent in WebPageAgent.allCases where providers.contains(agent.productID) {
+            WebPageSettingsModel.current[agent]?.readForRefreshAll()
+        }
         await runtime.store.refresh()
-        // The store refresh reads local sources only. With Claude in the list,
-        // Refresh All also asks Claude's model for its exact reading: it is
-        // the one way to ask for it, so there is no second button.
-        if runtime.store.orderedWorkspaceProviders.contains(where: { $0.id == .claude }) {
-            runtime.claudeSettings.accuracySyncForRefreshAll()
-        }
-        // Gemini's reading also comes only from its web Usage page, through
-        // the same bridge; its read waits its turn behind Claude's.
-        if runtime.store.orderedWorkspaceProviders.contains(where: { $0.id == .gemini }) {
-            runtime.geminiSettings?.syncNow()
-        }
     }
 
     func refreshAllProviders() {
@@ -640,6 +703,14 @@ final class AppShellCoordinator {
         appearancePreferenceObservation = nil
         lifecyclePreferenceObservation?.cancel()
         lifecyclePreferenceObservation = nil
+        breakCardsObserver?.cancel()
+        breakCardsObserver = nil
+        breakPreferenceObservation?.cancel()
+        breakPreferenceObservation = nil
+        breakSleepObservers = []
+        breakReminder?.stop()
+        breakReminder = nil
+        breakPanel.close()
         for windowCloseObservation in windowCloseObservations {
             NotificationCenter.default.removeObserver(windowCloseObservation)
         }

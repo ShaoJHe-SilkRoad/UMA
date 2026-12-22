@@ -463,8 +463,8 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
 
     var desktopAssistantDensity: String {
         switch self {
-        case .simplifiedChinese: "布局"
-        case .english: "Layout"
+        case .simplifiedChinese: "默认显示模式"
+        case .english: "Default display mode"
         }
     }
 

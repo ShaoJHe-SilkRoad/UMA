@@ -7,6 +7,9 @@ public enum ProviderProductID: String, CaseIterable, Identifiable, Sendable {
     case workBuddy
     case antigravity
     case gemini
+    case libTV
+    case grok
+    case jimeng
 
     public var id: String { rawValue }
     public var settingsProviderID: String {
@@ -16,6 +19,9 @@ public enum ProviderProductID: String, CaseIterable, Identifiable, Sendable {
         case .workBuddy: AgentPreferenceRecord.workBuddyProviderID.rawValue
         case .antigravity: AgentPreferenceRecord.antigravityProviderID.rawValue
         case .gemini: AgentPreferenceRecord.geminiProviderID.rawValue
+        case .libTV: AgentPreferenceRecord.libTVProviderID.rawValue
+        case .grok: AgentPreferenceRecord.grokProviderID.rawValue
+        case .jimeng: AgentPreferenceRecord.jimengProviderID.rawValue
         }
     }
     public var displayName: String {
@@ -25,7 +31,14 @@ public enum ProviderProductID: String, CaseIterable, Identifiable, Sendable {
         case .workBuddy: "WorkBuddy"
         case .antigravity: "Google Antigravity"
         case .gemini: "Gemini"
+        case .libTV: "LibTV"
+        case .grok: "Grok"
+        case .jimeng: "Jimeng"
         }
+    }
+    /// Jimeng goes by its Chinese name in Chinese.
+    public func displayName(in language: AppLanguage) -> String {
+        self == .jimeng && language == .simplifiedChinese ? "即梦" : displayName
     }
 }
 
@@ -66,6 +79,10 @@ public enum ProviderProductSourceSummary: Equatable, Sendable {
     /// The Gemini App's own quota, read from the official Usage page. It is
     /// not Antigravity's quota and is never shown as such.
     case geminiWebUsage
+    /// LibTV's credits, read from LiblibAI's credit-details page.
+    case liblibWebCredits
+    /// The one page Grok's usage or Jimeng's credits are read from.
+    case webPage(WebPageAgent)
     case unavailable
 }
 
@@ -139,6 +156,8 @@ public struct ProviderProductQuotaState: Equatable, Identifiable, Sendable {
     public let freshness: ProviderProductFreshness
     public let comparison: ProviderProductQuotaComparison
     public let resetsAt: Date?
+    /// Credits only (WorkBuddy): the rough share left, for the bar.
+    public var creditEstimate: WorkBuddyCreditEstimate?
 
     init(
         id: String,
@@ -331,6 +350,9 @@ public struct ProviderProductInventory: Equatable, Sendable {
         case .workBuddy: 2
         case .antigravity: 3
         case .gemini: 4
+        case .libTV: 5
+        case .grok: 6
+        case .jimeng: 7
         }
     }
 
@@ -374,7 +396,7 @@ struct ProviderProductReduction: Equatable, Sendable {
 /// never retains the source snapshot, channel, descriptor, or arbitrary text.
 enum ProviderProductStatePolicy {
     private static let currentSupportedProducts: Set<ProviderProductID> = [
-        .codex, .claude, .antigravity, .gemini,
+        .codex, .claude, .antigravity, .gemini, .workBuddy, .libTV, .grok, .jimeng,
     ]
     private struct CatalogEntry {
         let productID: ProviderProductID
@@ -386,13 +408,16 @@ enum ProviderProductStatePolicy {
         CatalogEntry(productID: .claude, connectorID: ClaudeCodeUsageConnector.connectorID),
         CatalogEntry(
             productID: .workBuddy,
-            connectorID: WorkBuddyAccountWebCreditsConnector.connectorID
+            connectorID: WorkBuddyUsageConnector.connectorID
         ),
         CatalogEntry(
             productID: .antigravity,
             connectorID: GoogleAntigravityUsageConnector.connectorID
         ),
         CatalogEntry(productID: .gemini, connectorID: GeminiUsageConnector.connectorID),
+        CatalogEntry(productID: .libTV, connectorID: LibTVUsageConnector.connectorID),
+        CatalogEntry(productID: .grok, connectorID: WebPageAgent.grok.connectorID),
+        CatalogEntry(productID: .jimeng, connectorID: WebPageAgent.jimeng.connectorID),
     ]
 
     static var catalogConnectorIDs: [AgentConnectorID] {
@@ -511,6 +536,12 @@ enum ProviderProductStatePolicy {
             return .officialCLI
         case .gemini:
             return .geminiWebUsage
+        case .libTV:
+            return .liblibWebCredits
+        case .grok:
+            return .webPage(.grok)
+        case .jimeng:
+            return .webPage(.jimeng)
         }
     }
 
@@ -632,9 +663,10 @@ enum ProviderProductStatePolicy {
         let agentWorkspace = isSupported && monitoringEnabled && (
             entry.productID == .codex
                 || entry.productID == .claude
-                // Gemini is only monitored once the person turns it on in
-                // Settings, so it is listed from then on, before its first read.
-                || entry.productID == .gemini
+                // The agents read from a web page are only monitored once the
+                // person turns them on in Settings, so they are listed from
+                // then on, before their first read.
+                || AgentPreferenceRecord.webPageProviderIDs.contains { $0.rawValue == entry.productID.settingsProviderID }
                 || retainedUsableState || configuredOrDetected || actionRequired
         )
 
@@ -726,7 +758,8 @@ enum ProviderProductStatePolicy {
             return ProviderProductQuotaState(
                 id: "\(stableName(kind))-\(index)",
                 kind: kind,
-                compactLabel: compactLabel(kind),
+                // Grok's one pool is weekly or monthly, and its own label says which.
+                compactLabel: card.id == WebPageAgent.grok.connectorID.rawValue ? window.compactLabel : compactLabel(kind),
                 value: value,
                 precision: precision,
                 freshness: freshness,
@@ -753,18 +786,18 @@ enum ProviderProductStatePolicy {
             } else {
                 creditComparison = comparison(value, freshness: freshness)
             }
-            quotas = [
-                ProviderProductQuotaState(
-                    id: "credits-0",
-                    kind: .credits,
-                    compactLabel: "Credits",
-                    value: value,
-                    precision: value == .unavailable ? .unavailable : .exact,
-                    freshness: freshness,
-                    comparison: creditComparison,
-                    resetsAt: availability.nextExpiryAt
-                )
-            ]
+            var credits = ProviderProductQuotaState(
+                id: "credits-0",
+                kind: .credits,
+                compactLabel: "Credits",
+                value: value,
+                precision: value == .unavailable ? .unavailable : .exact,
+                freshness: freshness,
+                comparison: creditComparison,
+                resetsAt: availability.nextExpiryAt
+            )
+            credits.creditEstimate = availability.creditEstimate()
+            quotas = [credits]
         }
         return quotas.sorted(by: quotaPrecedes)
     }
@@ -1047,6 +1080,9 @@ enum ProviderProductStatePolicy {
         case .workBuddy: return .authenticatedAccountWeb
         case .antigravity: return .officialCLI
         case .gemini: return .geminiWebUsage
+        case .libTV: return .liblibWebCredits
+        case .grok: return .webPage(.grok)
+        case .jimeng: return .webPage(.jimeng)
         case .claude:
             switch account.sourceVersion {
             case "smart-1-local-exact": return .localSmartExact

@@ -104,7 +104,20 @@ actor GeminiBrowserReader {
         self.deadline = deadline
     }
 
+    /// One read, and what it showed about the Safari helper, for the notice
+    /// in the main window that speaks for every agent read through Safari.
     func read() async throws -> GeminiBrowserObservation {
+        do {
+            let observation = try await readOnce()
+            SafariHelperHealth.report(.gemini, .worked)
+            return observation
+        } catch let error as GeminiBrowserReadError {
+            SafariHelperHealth.report(.gemini, error.helperOutcome)
+            throw error
+        }
+    }
+
+    private func readOnce() async throws -> GeminiBrowserObservation {
         guard pendingRequestID == nil, pendingContinuation == nil else {
             throw GeminiBrowserReadError.busy
         }

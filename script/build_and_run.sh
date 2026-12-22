@@ -70,7 +70,7 @@ mkdir -p "$APP_MACOS" "$APP_HELPERS" "$APP_RESOURCES/AgentLogos" "$APP_RESOURCES
 install -m 755 "$BIN_DIR/$APP_NAME" "$APP_BINARY"
 install -m 755 "$BIN_DIR/ClaudeStatusLineRelay" "$BIN_DIR/HESectoriumControl" "$APP_HELPERS/"
 install -m 644 "$APP_ICON_SOURCE" "$APP_RESOURCES/AppIcon.icns"
-install -m 644 "$ROOT_DIR"/Assets/AgentLogos/{codex,claude-code,workbuddy,antigravity,gemini}.svg \
+install -m 644 "$ROOT_DIR"/Assets/AgentLogos/{codex,claude-code,workbuddy,antigravity,gemini,libtv,grok,jimeng}.svg \
   "$APP_RESOURCES/AgentLogos/"
 install -m 700 "$SECTORIUM_SOURCE/dev-apfs-mount" "$SECTORIUM_SOURCE/he-eject" "$APP_RESOURCES/HESectorium/"
 install -m 600 "$SECTORIUM_SOURCE/com.juliushe.dev-apfs-mounter.plist" \

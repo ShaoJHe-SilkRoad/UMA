@@ -18,7 +18,7 @@ struct UMA011G2VisualSystemTests {
         #expect(UsagePanelMetrics.resolvedContentHeight(10_000) == UsagePanelMetrics.height)
     }
 
-    @Test("Serif labels and tabular values have separate centralized families")
+    @Test("Labels and values share the system face, and only values are tabular")
     func typographyFamilies() {
         for role in [
             AppTypographyRole.display,
@@ -31,7 +31,7 @@ struct UMA011G2VisualSystemTests {
             .assistantProvider,
             .assistantDetail
         ] {
-            #expect(role.family == .serif)
+            #expect(role.family == .system)
             #expect(!role.usesTabularDigits)
         }
         for role in [
@@ -47,8 +47,8 @@ struct UMA011G2VisualSystemTests {
         #expect(AppTypographyRole.technicalMono.family == .monospaced)
     }
 
-    @Test("Public system serif resolves safely and CJK has real coverage")
-    func serifAndCJKResolution() {
+    @Test("The system face resolves safely and CJK has real coverage")
+    func systemAndCJKResolution() {
         let body = AppTypography.nsFont(.body)
         let base = CTFontCreateWithFontDescriptor(
             body.fontDescriptor as CTFontDescriptor,
@@ -368,7 +368,15 @@ struct UMA011G2VisualSystemTests {
             if ["ttf", "otf", "ttc", "woff", "woff2"].contains(
                 url.pathExtension.lowercased()
             ) {
-                prohibitedAssets.append(url.path)
+                // An open font is admitted only with the SIL Open Font
+                // License's full text beside it.
+                let licence = url.deletingPathExtension()
+                    .appendingPathExtension("txt").path
+                    .replacingOccurrences(of: ".txt", with: "-OFL.txt")
+                let text = (try? String(contentsOfFile: licence, encoding: .utf8)) ?? ""
+                if !text.contains("SIL OPEN FONT LICENSE Version 1.1") {
+                    prohibitedAssets.append(url.path)
+                }
             }
         }
 

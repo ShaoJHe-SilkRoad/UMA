@@ -928,6 +928,17 @@ public final class MacStorageBackend: StorageBackend {
                   let secureRunner = runner as? HESectoriumSecureCommandRunning else {
                 return .init(exitCode: -2, detail: "Unlock requires a secure stdin command runner")
             }
+            // After an unclean removal an encrypted image is unlocked without
+            // mounting, so that its volume is checked first like any other.
+            if checkFilesystemBeforeMount {
+                let outcome = secureRunner.run("/usr/bin/hdiutil",
+                    ["attach", "-nomount", "-nobrowse", "-stdinpass", policy.imagePath],
+                    cwd: paths.workingDirectory, standardInput: input)
+                guard outcome.succeeded else {
+                    return .init(exitCode: outcome.exitCode, detail: "Unlock/attach returned \(outcome.exitCode)")
+                }
+                return mountAttachedVolume()
+            }
             let outcome = secureRunner.run("/usr/bin/hdiutil",
                 ["attach", "-nobrowse", "-mountpoint", policy.devMountPoint, "-stdinpass", policy.imagePath],
                 cwd: paths.workingDirectory, standardInput: input)
@@ -942,6 +953,11 @@ public final class MacStorageBackend: StorageBackend {
         // through another command.
         let attached = command("/usr/bin/hdiutil", ["attach", "-nomount", "-nobrowse", policy.imagePath])
         guard attached.succeeded else { return .init(exitCode: attached.exitCode, detail: attached.detail) }
+        return mountAttachedVolume()
+    }
+
+    /// Mounts the volume of the image just attached without mounting.
+    private func mountAttachedVolume() -> CommandOutcome {
         // hdiutil returns once the devices exist; allow a moment for their
         // metadata, but never wait when the image is not listed at all.
         var volume: String?
@@ -3087,7 +3103,7 @@ public final class HESectoriumService: @unchecked Sendable {
             }
             SectoriumTimingTrace.shared.mark("load: attach and mount returned")
             steps.append(.init(step: "attachImage", status: attached.succeeded ? .succeeded : .failed,
-                               detail: password == nil ? attached.detail : "Unlock/attach returned \(attached.exitCode)"))
+                               detail: attached.detail))
             if attached.succeeded, !completeWorkbenchStep(operation: id, step: "attachImage") {
                 return workbenchFailure(id, steps, "Image attached but its recovery step could not be persisted")
             }

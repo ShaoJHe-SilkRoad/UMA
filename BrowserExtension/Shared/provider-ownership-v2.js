@@ -10,6 +10,10 @@
   // document_start before the provider's router can see it.
   //   claude: https://claude.ai/new#settings/usage?uma_ot=<nonce>
   //   gemini: https://gemini.google.com/usage#uma_ot=<nonce>
+  //   workbuddy: https://www.workbuddy.cn/profile/plans-usage#uma_ot=<nonce>
+  //   libtv: https://www.liblib.art/calculation#uma_ot=<nonce>
+  //   grok: https://grok.com/dashboard/usage#uma_ot=<nonce>
+  //   jimeng: https://jimeng.jianying.com/ai-tool/home#uma_ot=<nonce>
   const routes = Object.freeze({
     claude: Object.freeze({
       origin: "https://claude.ai",
@@ -19,6 +23,26 @@
     gemini: Object.freeze({
       origin: "https://gemini.google.com",
       path: "/usage",
+      route: null,
+    }),
+    workbuddy: Object.freeze({
+      origin: "https://www.workbuddy.cn",
+      path: "/profile/plans-usage",
+      route: null,
+    }),
+    libtv: Object.freeze({
+      origin: "https://www.liblib.art",
+      path: "/calculation",
+      route: null,
+    }),
+    grok: Object.freeze({
+      origin: "https://grok.com",
+      path: "/dashboard/usage",
+      route: null,
+    }),
+    jimeng: Object.freeze({
+      origin: "https://jimeng.jianying.com",
+      path: "/ai-tool/home",
       route: null,
     }),
   });

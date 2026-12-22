@@ -287,11 +287,150 @@ struct ClaudeSafariBridgeInstallerTests {
             let text = ClaudeSafariBridgeCopy.installed(language: language)
             #expect(text.body.contains("claude.ai"))
             #expect(text.body.contains("AUV Browser Companion for Claude"))
-            for error in [ClaudeSafariBridgeInstallError.appNotInApplications, .launchFailed, .copyFailed, .notBundled] {
+            for error in [ClaudeSafariBridgeInstallError.appNotInApplications, .launchFailed, .copyFailed, .notBundled, .oldCopyInUse] {
                 let (title, body) = ClaudeSafariBridgeCopy.failed(error, language: language)
                 #expect(!title.isEmpty && !body.isEmpty)
             }
         }
+    }
+
+    @Test("An old copy that can't be moved to the Trash is reported as in use")
+    func oldCopyInUse() async throws {
+        let disk = try Disk()
+        let current = disk.applications.appendingPathComponent("AUV Safari Bridge.app")
+        try Disk.makeBridge(at: current, identity: .init(build: "1", generation: "old"))
+        disk.copies = [current]
+        var installer = disk.installer()
+        installer.discard = { _ in throw CocoaError(.fileWriteNoPermission) }
+        await #expect(throws: ClaudeSafariBridgeInstallError.oldCopyInUse) {
+            _ = try await installer.install()
+        }
+    }
+
+    @Test("A copy in the Trash is forgotten by Safari on install and listed as stray")
+    func trashedCopyIsForgotten() async throws {
+        let disk = try Disk()
+        let trashed = disk.root.appendingPathComponent("home/.Trash/AUV Safari Bridge.app")
+        try Disk.makeBridge(at: trashed, identity: .init(build: "1", generation: "old"))
+        disk.copies = [trashed, disk.bundled]
+        #expect(disk.installer().strayCopies == [trashed])
+        _ = try await disk.installer().install()
+        #expect(disk.forgotten.contains(trashed))
+        #expect(FileManager.default.fileExists(atPath: trashed.path))
+    }
+
+    private func model(defaults: UserDefaults) -> (ClaudeBrowserSettingsModel, ClaudeBrowserConsentStore) {
+        let consent = ClaudeBrowserConsentStore(defaults: defaults)
+        let model = ClaudeBrowserSettingsModel(
+            connector: BrowserConnectorFixture(consent: false).connector(),
+            consentStore: consent,
+            safariIsRunning: { true }
+        )
+        return (model, consent)
+    }
+
+    @Test("A helper that worked and then went missing is put back without asking")
+    func restoresMissingHelper() async throws {
+        let suite = "auv-bridge-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let (model, consent) = model(defaults: defaults)
+        let disk = try Disk()
+        let target = disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true)
+        try Disk.makeBridge(at: target, identity: Self.pinned)
+        disk.copies = [target]
+        var alerts = 0
+        model.useSafariBridge(disk.installer(), alerts: ClaudeSafariBridgeAlerts(
+            installed: { alerts += 1; return false }, failed: { _ in alerts += 1 }
+        ))
+        #expect(model.safariBridgeStatus == .ready)
+        #expect(consent.safariBridgeWanted)
+
+        // Moved to the Trash by mistake.
+        try FileManager.default.removeItem(at: target)
+        model.refreshSafariBridgeStatus()
+        try await waitForClaudeValue(model.$safariBridgeStatus, matching: { $0 == .ready })
+        try await waitForClaudeValue(model.$actionInProgress, matching: { !$0 })
+        #expect(disk.launched.count == 1)
+        #expect(FileManager.default.fileExists(atPath: target.path))
+        #expect(alerts == 0)
+        #expect(model.safariBridgeRestoredAt != nil)
+        #expect(model.safariBridgeFailure == nil)
+    }
+
+    @Test("Someone who had exact Claude readings through Safari before this was kept gets it put back too")
+    func restoresForEarlierUsers() async throws {
+        let suite = "auv-bridge-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let (model, consent) = model(defaults: defaults)
+        consent.consentGranted = true
+        consent.safariSetupFinished = true
+        #expect(consent.safariBridgeWanted)
+        let disk = try Disk()
+        let target = disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true)
+        disk.copies = [target]
+        model.useSafariBridge(disk.installer(), alerts: ClaudeSafariBridgeAlerts(installed: { false }, failed: { _ in }))
+        try await waitForClaudeValue(model.$safariBridgeStatus, matching: { $0 == .ready })
+        try await waitForClaudeValue(model.$actionInProgress, matching: { !$0 })
+        #expect(disk.launched.count == 1)
+        // Removed on purpose, it stays removed.
+        consent.safariBridgeWanted = false
+        #expect(!consent.safariBridgeWanted)
+    }
+
+    @Test("A helper never installed, or removed in AUV's settings, is not put back")
+    func leavesUnwantedHelperAlone() async throws {
+        let suite = "auv-bridge-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let (model, consent) = model(defaults: defaults)
+        let disk = try Disk()
+        let target = disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true)
+        disk.copies = [target]
+        let alerts = ClaudeSafariBridgeAlerts(installed: { false }, failed: { _ in })
+        model.useSafariBridge(disk.installer(), alerts: alerts)
+        #expect(model.safariBridgeStatus == .missing)
+        #expect(!model.actionInProgress)
+        #expect(disk.launched.isEmpty)
+
+        // Installed once, then removed on purpose.
+        try Disk.makeBridge(at: target, identity: Self.pinned)
+        model.refreshSafariBridgeStatus()
+        #expect(consent.safariBridgeWanted)
+        model.forceUninstallSafariBridge()
+        try await waitForClaudeValue(model.$actionInProgress, matching: { !$0 })
+        #expect(model.safariBridgeStatus == .missing)
+        #expect(!consent.safariBridgeWanted)
+        model.refreshSafariBridgeStatus()
+        #expect(!model.actionInProgress)
+        #expect(disk.launched.isEmpty)
+    }
+
+    @Test("A fix AUV tries by itself that fails is shown, not alerted, and not retried")
+    func failedQuietFix() async throws {
+        let suite = "auv-bridge-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let (model, _) = model(defaults: defaults)
+        let disk = try Disk()
+        let current = disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true)
+        try Disk.makeBridge(at: current, identity: .init(build: "1", generation: "old"))
+        disk.copies = [current]
+        var installer = disk.installer()
+        installer.discard = { _ in throw CocoaError(.fileWriteNoPermission) }
+        var alerts = 0
+        model.useSafariBridge(installer, alerts: ClaudeSafariBridgeAlerts(
+            installed: { alerts += 1; return false }, failed: { _ in alerts += 1 }
+        ))
+        try await waitForClaudeValue(model.$safariBridgeFailure, matching: { $0 != nil })
+        try await waitForClaudeValue(model.$actionInProgress, matching: { !$0 })
+        #expect(model.safariBridgeFailure == .oldCopyInUse)
+        #expect(model.safariBridgeStatus == .outdated)
+        #expect(alerts == 0)
+        model.refreshSafariBridgeStatus()
+        #expect(!model.actionInProgress)
+        #expect(disk.quits == 1)
     }
 
     @Test("Before the Bridge is set up, Claude's page asks for it and no sync runs")
@@ -409,6 +548,57 @@ struct ClaudeSafariBridgeQuitTests {
         )
         #expect(forced == [1])
         #expect(terminated == [true, true])
+    }
+
+    /// 2026-12-22: an update put the new Bridge in place, macOS started the old
+    /// one from the Trash, and every read was refused until it was quit by hand.
+    @Test("A Bridge that comes up from the Trash makes way for the installed one")
+    func notFromTheTrash() async {
+        let old = URL(fileURLWithPath: "/Users/someone/.Trash/AUV Safari Bridge.app", isDirectory: true)
+        var opened = 0
+        var stopped: [URL] = []
+        let launched = await ClaudeSafariBridgeProcess.launch(
+            open: { opened += 1; return opened },
+            trashedCopy: { $0 == 1 ? old : nil },
+            stop: { _, copy in stopped.append(copy) }
+        )
+        #expect(launched && opened == 2 && stopped == [old])
+
+        // Never for ever, and a copy that will not open is a failure at once.
+        opened = 0
+        #expect(await !ClaudeSafariBridgeProcess.launch(
+            open: { opened += 1; return opened }, trashedCopy: { _ in old }, stop: { _, _ in }
+        ))
+        #expect(opened == 3)
+        #expect(await !ClaudeSafariBridgeProcess.launch(
+            open: { nil as Int? }, trashedCopy: { _ in nil }, stop: { _, _ in }
+        ))
+    }
+
+    @Test("A helper that runs is found by its program, and not opened a second time")
+    func runningHelperIsFoundByItsProgram() {
+        let app = URL(fileURLWithPath: "/Users/x/Applications/AUV Safari Bridge.app", isDirectory: true)
+        let program = "/Contents/MacOS/UMASafariBridgeHost"
+        #expect(ClaudeSafariBridgeProcess.isRunning(app, executablePaths: ["/bin/zsh", app.path + program]))
+        // Neither its extension nor another copy is the helper.
+        #expect(!ClaudeSafariBridgeProcess.isRunning(app, executablePaths: [
+            app.path + "/Contents/PlugIns/ClaudeBrowserCompanion.appex/Contents/MacOS/ClaudeBrowserCompanion",
+            "/Users/x/.Trash/AUV Safari Bridge.app" + program,
+        ]))
+        // The kernel's list has at least this very process.
+        let own = ClaudeSafariBridgeProcess.executablePath(of: getpid())
+        #expect(own != nil && ClaudeSafariBridgeProcess.runningExecutablePaths().contains(own ?? ""))
+    }
+
+    @Test("Only a copy in the Trash counts as one", arguments: [
+        ("/Users/someone/.Trash/AUV Safari Bridge.app/Contents/MacOS/UMASafariBridgeHost",
+         "/Users/someone/.Trash/AUV Safari Bridge.app"),
+        ("/Volumes/Disk/.Trashes/501/AUV Safari Bridge 2.app/Contents/MacOS/UMASafariBridgeHost",
+         "/Volumes/Disk/.Trashes/501/AUV Safari Bridge 2.app"),
+        ("/Users/someone/Applications/AUV Safari Bridge.app/Contents/MacOS/UMASafariBridgeHost", nil),
+    ] as [(String, String?)])
+    func trashedApp(executable: String, app: String?) {
+        #expect(ClaudeSafariBridgeProcess.trashedApp(executablePath: executable)?.path == app)
     }
 
     @Test("With nothing running, nothing is asked to quit")

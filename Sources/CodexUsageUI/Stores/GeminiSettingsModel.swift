@@ -54,6 +54,14 @@ public final class GeminiSettingsModel: ObservableObject {
         syncNow()
     }
 
+    /// Refresh All's read. Refresh All scans every agent itself, so no
+    /// second scan follows here, as one does after `syncNow`.
+    public func readForRefreshAll() {
+        guard isEnabled else { return }
+        state = .reading
+        Task { @MainActor in await connector.perform(.connect) }
+    }
+
     public func syncNow() {
         guard isEnabled else { return }
         state = .reading

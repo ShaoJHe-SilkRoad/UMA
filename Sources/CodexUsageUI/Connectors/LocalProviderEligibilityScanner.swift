@@ -249,20 +249,37 @@ actor LocalProviderEligibilityScanner {
         trigger: ProviderEligibilityScanTrigger,
         generation: UInt64
     ) async -> ProviderSurfaceAdmissionSet {
-        var records: [ProviderSurfaceAdmissionRecord] = []
-        for candidate in candidates.sorted(by: {
+        let ordered = candidates.sorted(by: {
             if $0.descriptor.providerPriority == $1.descriptor.providerPriority {
                 return $0.descriptor.id < $1.descriptor.id
             }
             return $0.descriptor.providerPriority < $1.descriptor.providerPriority
-        }) {
-            guard !Task.isCancelled else { break }
-            let admission: ProviderSurfaceAdmission
-            if excludedProviderIDs.contains(candidate.descriptor.id) {
-                admission = .hiddenNotAuthenticated
-            } else {
-                admission = await evaluate(candidate, trigger: trigger)
+        })
+        // Every agent is looked at at once: a slow local source or a read
+        // through Safari no longer holds up the others. Reads through the
+        // Safari Bridge still take turns in its own queue.
+        let admissions = await withTaskGroup(
+            of: (Int, ProviderSurfaceAdmission?).self
+        ) { group -> [Int: ProviderSurfaceAdmission] in
+            for (index, candidate) in ordered.enumerated() {
+                group.addTask {
+                    guard !Task.isCancelled else { return (index, nil) }
+                    if excludedProviderIDs.contains(candidate.descriptor.id) {
+                        return (index, .hiddenNotAuthenticated)
+                    }
+                    return (index, await evaluate(candidate, trigger: trigger))
+                }
             }
+            var found: [Int: ProviderSurfaceAdmission] = [:]
+            for await (index, admission) in group {
+                if let admission { found[index] = admission }
+            }
+            return found
+        }
+        var records: [ProviderSurfaceAdmissionRecord] = []
+        for (index, candidate) in ordered.enumerated() {
+            // As before, a cancelled scan reports only what it got to.
+            guard let admission = admissions[index] else { break }
             records.append(
                 ProviderSurfaceAdmissionRecord(
                     id: candidate.descriptor.id,

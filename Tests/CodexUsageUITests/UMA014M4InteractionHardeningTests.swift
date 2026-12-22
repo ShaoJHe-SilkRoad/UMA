@@ -125,7 +125,7 @@ struct UMA014M4InteractionHardeningTests {
                 ) == nil
             )
             // The full page shows a known reset whatever the Quick Panel's
-            // setting, never a credit expiry, and nothing when none is known.
+            // setting, a credit top-up as a date, and nothing when none is known.
             #expect(
                 AgentWorkspaceSurface.detailResetLine(
                     kind: .sevenDay, resetsAt: quota.resetsAt, language: language, now: now
@@ -136,9 +136,13 @@ struct UMA014M4InteractionHardeningTests {
                     kind: .fiveHour, resetsAt: nil, language: language, now: now
                 ) == nil
             )
+            let topUp = AgentWorkspaceSurface.detailResetLine(
+                kind: .credits, resetsAt: now.addingTimeInterval(12 * 86_400), language: language, now: now
+            )
+            #expect(topUp?.contains(language == .simplifiedChinese ? "刷新积分" : "Credits top up") == true)
             #expect(
                 AgentWorkspaceSurface.detailResetLine(
-                    kind: .credits, resetsAt: quota.resetsAt, language: language, now: now
+                    kind: .credits, resetsAt: now.addingTimeInterval(-60), language: language, now: now
                 ) == nil
             )
         }

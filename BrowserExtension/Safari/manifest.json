@@ -7,7 +7,12 @@
     "nativeMessaging",
     "https://claude.ai/new*",
     "https://claude.ai/login*",
-    "https://gemini.google.com/usage*"
+    "https://gemini.google.com/usage*",
+    "https://www.workbuddy.cn/profile/plans-usage*",
+    "https://www.workbuddy.cn/login*",
+    "https://www.liblib.art/calculation*",
+    "https://grok.com/dashboard/usage*",
+    "https://jimeng.jianying.com/ai-tool/home*"
   ],
   "icons": {
     "48": "icons/extension-48.png",
@@ -30,6 +35,10 @@
     "scripts": [
       "Shared/claude-usage-extractor.js",
       "Shared/gemini-usage-extractor.js",
+      "Shared/workbuddy-usage-extractor.js",
+      "Shared/libtv-usage-extractor.js",
+      "Shared/grok-usage-extractor.js",
+      "Shared/jimeng-usage-extractor.js",
       "Shared/provider-ownership-v2.js",
       "Shared/owned-provider-tab-v2-reducer.js",
       "Safari/background-loader.js",
@@ -52,7 +61,8 @@
     },
     {
       "matches": [
-        "https://claude.ai/login*"
+        "https://claude.ai/login*",
+        "https://www.workbuddy.cn/login*"
       ],
       "js": [
         "Shared/sign-in-page.js"
@@ -67,6 +77,54 @@
       "js": [
         "Shared/claude-usage-extractor.js",
         "Shared/gemini-usage-extractor.js",
+        "Shared/provider-ownership-v2.js",
+        "Shared/content-script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://www.workbuddy.cn/profile/plans-usage*"
+      ],
+      "js": [
+        "Shared/workbuddy-usage-extractor.js",
+        "Shared/provider-ownership-v2.js",
+        "Shared/content-script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://www.liblib.art/calculation*"
+      ],
+      "js": [
+        "Shared/libtv-usage-extractor.js",
+        "Shared/provider-ownership-v2.js",
+        "Shared/content-script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://grok.com/dashboard/usage*"
+      ],
+      "js": [
+        "Shared/grok-usage-extractor.js",
+        "Shared/provider-ownership-v2.js",
+        "Shared/content-script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://jimeng.jianying.com/ai-tool/home*"
+      ],
+      "js": [
+        "Shared/jimeng-usage-extractor.js",
         "Shared/provider-ownership-v2.js",
         "Shared/content-script.js"
       ],

@@ -39,6 +39,18 @@ public enum LowRemainingUsagePolicy {
             }
             return availableCredits < 500 ? .low : .normal
         }
+        if provider == "libtv" {
+            guard let availableCredits, !availableCredits.isNaN, availableCredits >= 0 else {
+                return .unavailable
+            }
+            return LibTVCreditSettings.shared.isLow(total: availableCredits) ? .low : .normal
+        }
+        if provider == "jimeng" {
+            guard let availableCredits, !availableCredits.isNaN, availableCredits >= 0 else {
+                return .unavailable
+            }
+            return availableCredits < jimengLowCredits ? .low : .normal
+        }
         guard let remainingPercent, remainingPercent.isFinite,
               (0...100).contains(remainingPercent) else { return .unavailable }
         guard let threshold = lowThresholdPercent(providerID: providerID, admittedPlan: admittedPlan) else {
@@ -48,10 +60,15 @@ public enum LowRemainingUsagePolicy {
         return remainingPercent < threshold ? .low : .normal
     }
 
+    /// Jimeng's page gives no total, so few is a fixed count.
+    static let jimengLowCredits: Decimal = 100
+
     /// The remaining percentage below which an admitted plan reads as low, or
     /// nil when the plan is unknown. Views may mark it; they must not guess one.
     public static func lowThresholdPercent(providerID: String, admittedPlan: String?) -> Double? {
         let provider = providerID.lowercased().split(separator: ".").first.map(String.init)
+        // Grok's page is read without its plan, and every plan has one pool.
+        if provider == "grok" { return 20 }
         switch (provider, admittedPlanIdentifier(providerID: providerID, label: admittedPlan)) {
         case ("codex", "pro"), ("claude", "max"), ("gemini", "ultra"): return 10
         case ("codex", "plus"), ("claude", "pro"), ("gemini", "pro"): return 20

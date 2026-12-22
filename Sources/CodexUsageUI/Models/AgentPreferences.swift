@@ -29,11 +29,11 @@ struct AgentProviderSettingsPayload: Codable, Equatable, Sendable {
 
     static func defaults(for providerID: AgentConnectorID) -> Self {
         Self(
-            // Gemini reads a web page through Safari, so it starts off and is
-            // turned on only by the person, in Settings. Every other provider
-            // is monitored once it is found.
+            // The agents read from a web page through Safari start off and are
+            // turned on only by the person, in Settings.
+            // Every other provider is monitored once it is found.
             monitoring: AgentMonitoringPreferences(
-                monitoringEnabled: providerID != AgentPreferenceRecord.geminiProviderID
+                monitoringEnabled: !AgentPreferenceRecord.webPageProviderIDs.contains(providerID)
             ),
             codexDetails: providerID == AgentPreferenceRecord.codexProviderID
                 ? .defaults
@@ -49,6 +49,13 @@ struct AgentPreferenceRecord: Codable, Equatable, Identifiable, Sendable {
     static let workBuddyProviderID = AgentConnectorID(rawValue: "workbuddy")!
     static let antigravityProviderID = AgentConnectorID(rawValue: "antigravity")!
     static let geminiProviderID = AgentConnectorID(rawValue: "gemini")!
+    static let libTVProviderID = AgentConnectorID(rawValue: "libtv")!
+    static let grokProviderID = AgentConnectorID(rawValue: "grok")!
+    static let jimengProviderID = AgentConnectorID(rawValue: "jimeng")!
+    /// Read from a web page through Safari, once the person turns them on.
+    static let webPageProviderIDs: Set<AgentConnectorID> = [
+        geminiProviderID, workBuddyProviderID, libTVProviderID, grokProviderID, jimengProviderID,
+    ]
 
     let providerID: AgentConnectorID
     var hasBeenDetected: Bool

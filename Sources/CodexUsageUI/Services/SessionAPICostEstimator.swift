@@ -709,7 +709,7 @@ enum SessionMetadataScanner {
             // aggregate counters that accompany a decoder-bounded append.
             let data = try handle.read(upToCount: amount) ?? Data()
             let completeData = completedJSONLData(data)
-            let orderedLines = completeData.split(separator: 0x0A).map(Data.init)
+            let orderedLines = completeData.split(separator: 0x0A).map { Data($0) }
             // A tail that starts after byte zero has no independently proven
             // header/baseline. It may still support aggregate accounting, but
             // cannot manufacture an interval attribution context.
@@ -860,7 +860,7 @@ enum SessionMetadataScanner {
                 return nil
             }
             let decoded = ThreadOSLocalIntervalDecoder.decodeContinuing(
-                lines: complete.split(separator: 0x0A).map(Data.init),
+                lines: complete.split(separator: 0x0A).map { Data($0) },
                 continuation: continuation
             )
             let previousContinuation = continuation

@@ -2,13 +2,15 @@
   "use strict";
 
   // Each provider's page loads only its own extractor; the page's own origin
-  // picks it, so a Claude page can never run the Gemini extractor or the
-  // reverse.
-  const geminiExtractor = globalThis.UMAGeminiUsageExtractor;
-  const extractor = geminiExtractor
-      && globalThis.location?.origin === geminiExtractor.CONTRACT.origin
-    ? geminiExtractor
-    : globalThis.UMAClaudeUsageExtractor;
+  // picks it, so a Claude page can never run another
+  // provider's extractor, or the reverse.
+  const pageOrigin = globalThis.location?.origin;
+  const extractor = [
+    globalThis.UMAGeminiUsageExtractor, globalThis.UMAWorkBuddyUsageExtractor, globalThis.UMALibTVUsageExtractor,
+    globalThis.UMAGrokUsageExtractor, globalThis.UMAJimengUsageExtractor,
+  ]
+    .find((candidate) => candidate && pageOrigin === candidate.CONTRACT.origin)
+    || globalThis.UMAClaudeUsageExtractor;
   const ownership = globalThis.UMAProviderOwnershipV2;
   const runtime = globalThis.browser?.runtime || globalThis.chrome?.runtime;
   if (!extractor || !ownership || !runtime) return;

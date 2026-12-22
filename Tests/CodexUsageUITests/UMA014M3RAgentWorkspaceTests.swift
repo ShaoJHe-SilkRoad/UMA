@@ -48,7 +48,8 @@ struct UMA014M3RAgentWorkspaceTests {
         #expect(source.contains("switch claudeControlState()"))
         #expect(source.contains("uma.agent.claude.repair-local-smart"))
         #expect(source.contains("case .accuracyReady:"))
-        #expect(source.contains("uma.agent.claude.accuracy-unavailable"))
+        // Safari helper problems are told by the window-wide notice.
+        #expect(source.contains("case .companionStarting, .companionUpdateRequired:"))
         // Not an action, so a row of Connection & Source, not a callout.
         #expect(source.contains("factRow(localized(\"Online verification\", \"在线验证\")"))
         #expect(source.contains("Button(localized(\"Enable\", \"启用\"), action: connectClaude)"))

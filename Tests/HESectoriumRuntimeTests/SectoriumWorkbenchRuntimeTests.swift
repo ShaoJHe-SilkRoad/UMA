@@ -2729,6 +2729,39 @@ struct SectoriumWorkbenchRuntimeTests {
         #expect(fixture.service.uncleanRemoval(profileID: profile.id) != nil)
     }
 
+    @Test("After an unclean removal, an encrypted volume is checked before it is mounted too", arguments: [true, false])
+    func encryptedUncleanRemovalIsChecked(passes: Bool) throws {
+        let fixture = try makeWorkbenchFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.runner.simulateLifecycle = true; fixture.runner.imageInventory = []
+        fixture.runner.encryptionOutput = .init(exitCode: 0, detail: "encrypted: NO\n")
+        fixture.runner.occupancyIsClear = true
+        #expect(fixture.service.createDevelopmentDisk(.init(deviceID: fixture.device.id,
+            name: "Encrypted Fixture", capacityGiB: 1, filesystem: .apfs, autoLoad: false)).succeeded)
+        let profile = try #require(fixture.service.sectoriumProfiles().first)
+        let check = try #require(fixture.service.prepareStopDevelopmentDiskConfirmation(profileID: profile.id))
+        fixture.runner.failNextImageEject = true
+        #expect(fixture.service.unloadDevelopmentDisk(profileID: profile.id, checkpoint: check).succeeded)
+        fixture.runner.deviceReadOutcome = .init(exitCode: 1, detail: "dd: /dev/rdisk30: Input/output error")
+        fixture.runner.ejectAfterUnmountEnabled = true
+        fixture.runner.encryptionOutput = .init(exitCode: 0, detail: "encrypted: YES\n")
+        if !passes { fixture.runner.verifyVolumeOutcome = .init(exitCode: 1, detail: "error: found corruption") }
+        try? FileManager.default.removeItem(atPath: profile.devMountPoint)
+        let index = fixture.runner.commands.count
+        let loaded = fixture.service.startDevelopmentDisk(profileID: profile.id, password: "secret")
+        #expect(loaded.succeeded == passes, "\(loaded)")
+        let commands = Array(fixture.runner.commands.dropFirst(index))
+        let attach = try #require(commands.firstIndex { $0.contains("-stdinpass") })
+        #expect(commands[attach].contains("-nomount") && !commands[attach].contains("-mountpoint"))
+        let verify = try #require(commands.firstIndex { $0.count > 1 && $0[1] == "verifyVolume" })
+        #expect(verify > attach)
+        let mounts = commands.indices.filter { commands[$0].count > 1 && commands[$0][1] == "mount" }
+        #expect(mounts.count == (passes ? 1 : 0) && mounts.allSatisfy { $0 > verify })
+        #expect((fixture.service.uncleanRemoval(profileID: profile.id) == nil) == passes)
+        #expect(!loaded.steps.contains { $0.detail.contains("secret") })
+        #expect(commands.allSatisfy { !$0.contains("secret") })
+    }
+
     @Test("A read probe that times out or fails otherwise leaves the attachment alone")
     func onlyExplicitReadFailuresCountAsUnreadable() {
         #expect(MacStorageBackend.isUnreadableDeviceResult(.init(exitCode: 1, detail: "dd: /dev/rdisk5: Input/output error")))

@@ -20,6 +20,9 @@ actor GeminiUsageConnector: AgentUsageConnector {
     /// Timer reads follow AUV's own automatic refresh; this only keeps them
     /// from opening Safari tabs more often than every five minutes.
     static let minimumTimerReadSpacing: TimeInterval = 5 * 60
+    /// A timer tick that comes a moment early still reads, so the card is
+    /// not left showing a cached value for a second five minutes.
+    static let timerGrace: TimeInterval = 30
 
     /// The page's "Current usage" row is AUV's five-hour window: the page
     /// does not state the period, but the row shows the GXU_FIVE_HOURLY pool.
@@ -160,7 +163,7 @@ actor GeminiUsageConnector: AgentUsageConnector {
             // again by the timer, and reads stay spaced out.
             guard !automaticRefreshSuspended else { return }
             if let lastReadStartedAt,
-               now().timeIntervalSince(lastReadStartedAt) < Self.minimumTimerReadSpacing {
+               now().timeIntervalSince(lastReadStartedAt) < Self.minimumTimerReadSpacing - Self.timerGrace {
                 refreshAge()
                 return
             }
@@ -249,6 +252,12 @@ actor GeminiUsageConnector: AgentUsageConnector {
             lastGood = next
             replace(next)
         case let .failure(error):
+            // Held off by another read of the Safari Bridge: the page itself
+            // is fine, so the card keeps what it just read, as current.
+            if error == .busy, lastGood != nil {
+                refreshAge()
+                return
+            }
             lastError = error
             switch error {
             case .permissionRequired, .signInRequired:

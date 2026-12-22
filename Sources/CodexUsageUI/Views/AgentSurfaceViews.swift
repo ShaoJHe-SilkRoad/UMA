@@ -208,6 +208,25 @@ private struct AgentWorkspaceModuleSurface: ViewModifier {
     }
 }
 
+/// LibTV's spending by project, on its page in AUV's own window: the one
+/// place that shows it. The monthly credits
+/// are chosen once, in LibTV's settings below.
+private struct LibTVWorkspaceModule: View {
+    @StateObject private var live = LibTVLiveData()
+    let language: AppLanguage
+
+    var body: some View {
+        if let spending = live.spending {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(language.libTVSpendingTitle).font(AUVType.headline)
+                LibTVSpendingList(spending: spending, language: language)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .moduleSurface()
+        }
+    }
+}
+
 private extension View {
     func moduleSurface() -> some View {
         modifier(AgentWorkspaceModuleSurface())
@@ -346,7 +365,7 @@ public struct AgentGlanceRow: View {
     /// The unified usage gauge, for agents with a remaining share to show.
     /// Rows without a reading keep their text, which says what is wrong.
     private var gaugeReading: UsageGaugeReading? {
-        guard let reading = UsageGaugeReading.from(provider: provider),
+        guard let reading = UsageGaugeReading.from(provider: provider, language: language),
               reading.lead != .unavailable else { return nil }
         return reading
     }
@@ -558,7 +577,7 @@ public struct AgentGlanceRow: View {
     }
 
     private var displayName: String {
-        displayNameOverride ?? provider.displayName
+        displayNameOverride ?? provider.id.displayName(in: language)
     }
 
     private var primaryDisplayText: String {
@@ -1035,6 +1054,7 @@ public struct AgentWorkspaceSurface: View {
     /// One column: the connection, then the cost estimate below it when on.
     @ViewBuilder private func standardWorkspace(for width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: AgentWorkspaceLayoutPolicy.moduleSpacing) {
+            if providerID == .libTV { LibTVWorkspaceModule(language: store.language) }
             connectionModule
             if showsAPICostCard, localCostEstimate != nil { localCostModule }
         }
@@ -1078,7 +1098,7 @@ public struct AgentWorkspaceSurface: View {
     // MARK: Usage card
 
     private var pageGauge: UsageGaugeReading? {
-        guard let provider, let reading = UsageGaugeReading.from(provider: provider),
+        guard let provider, let reading = UsageGaugeReading.from(provider: provider, language: store.language),
               reading.lead != .unavailable else { return nil }
         return reading
     }
@@ -1115,7 +1135,7 @@ public struct AgentWorkspaceSurface: View {
                 UsageGaugeText.withRelative(dayAndTime($0), resetsAt: $0, now: now, language: language)
             } ?? ""
             secondary = UsageGaugeText.secondary(gauge, language: language)
-        case .unlimited, .unavailable:
+        case .unlimited, .unavailable, .credits:
             primary = UsageGaugeText.primaryReset(gauge, language: language)
             secondary = UsageGaugeText.secondary(gauge, language: language)
         }
@@ -1154,6 +1174,9 @@ public struct AgentWorkspaceSurface: View {
             return localized("No limit", "没有上限")
         case .unavailable:
             return localized("No quota reading", "无额度读数")
+        case .credits:
+            let estimate = gauge.creditsEstimateText.map { ", \($0)" } ?? ""
+            return localized("\(gauge.primaryValueText) credits available\(estimate)", "可用 \(gauge.primaryValueText) 积分\(estimate)")
         }
     }
 
@@ -1165,7 +1188,7 @@ public struct AgentWorkspaceSurface: View {
         // An agent with no settings of its own shows no settings module;
         // Codex keeps it for Disconnect.
         if (settingsContent != nil && store.agentSettings != nil) || providerID == .codex {
-            module(localized("\(providerID.displayName) Settings", "\(providerID.displayName) 设置"),
+            module(localized("\(providerID.displayName(in: store.language)) Settings", "\(providerID.displayName(in: store.language)) 设置"),
                    systemImage: "slider.horizontal.3") {
                 VStack(alignment: .leading, spacing: 10) {
                     let hasSettings = settingsContent != nil && store.agentSettings != nil
@@ -1492,7 +1515,7 @@ public struct AgentWorkspaceSurface: View {
                              tint: pageLogoColor, diameter: 30)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(providerID.displayName)
+                Text(providerID.displayName(in: store.language))
                     .font(AUVLookType.display(22, standard: .system(size: 22, weight: .semibold)))
                 HStack(spacing: 6) {
                     Circle().fill(workspaceLogoColor).frame(width: 6, height: 6)
@@ -1570,7 +1593,8 @@ public struct AgentWorkspaceSurface: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(quota.compactLabel).font(AUVType.headline)
+                    Text(quota.kind == .credits ? localized("Credits", "积分") : quota.compactLabel)
+                        .font(AUVType.headline)
                     Text(quotaDetailLabel(quota))
                         .font(AUVType.label)
                         .foregroundStyle(.secondary)
@@ -1579,13 +1603,16 @@ public struct AgentWorkspaceSurface: View {
                         .background(Capsule().fill(.primary.opacity(0.07)))
                 }
                 Spacer()
-                Text(quota.displayText)
+                Text(Self.pageValueText(quota, language: store.language))
                     .font(AUVType.metric)
                     .monospacedDigit()
             }
-            AgentRemainingQuotaBar(
-                remainingPercent: quota.value.remainingPercent,
-                tint: UsageGaugePalette.dynamicColor(forRemaining: quota.value.remainingPercent))
+            // A count of credits has no share to draw.
+            if quota.kind != .credits {
+                AgentRemainingQuotaBar(
+                    remainingPercent: quota.value.remainingPercent,
+                    tint: UsageGaugePalette.dynamicColor(forRemaining: quota.value.remainingPercent))
+            }
             if let reset = Self.detailResetLine(
                 kind: quota.kind, resetsAt: quota.resetsAt,
                 language: store.language, now: displayNow
@@ -1606,8 +1633,26 @@ public struct AgentWorkspaceSurface: View {
         language: AppLanguage,
         now: Date
     ) -> String? {
-        guard kind != .credits, let resetsAt else { return nil }
+        guard let resetsAt else { return nil }
+        // Credits are topped up on a date, such as a plan's monthly one.
+        if kind == .credits {
+            guard resetsAt > now else { return nil }
+            let formatter = DateFormatter()
+            formatter.locale = language.locale
+            formatter.dateFormat = language == .simplifiedChinese ? "M月d日 HH:mm" : "MMM d, HH:mm"
+            let day = formatter.string(from: resetsAt)
+            return language == .simplifiedChinese ? "\(day) 刷新积分" : "Credits top up \(day)"
+        }
         return language.resetDescription(for: resetsAt, now: now)
+    }
+
+    /// The full page has room: credits as the whole figure (20,000), every
+    /// other value as the Quick Panel shows it.
+    static func pageValueText(_ quota: ProviderProductQuotaState, language: AppLanguage) -> String {
+        if case let .remainingCredits(value, _) = quota.value {
+            return CreditFormatter.exact(value, language: language)
+        }
+        return quota.displayText
     }
 
     /// Every reset line keeps the same type size: a long line wraps instead of
@@ -1718,6 +1763,9 @@ public struct AgentWorkspaceSurface: View {
         .background(AgentWorkspaceGeometryAnchor(identifier: "uma015.codex.source-bounds"))
     }
 
+    /// What Claude needs from you, or what it is doing, above its cards.
+    /// Nothing shows while all is well: its exact figures come with Refresh
+    /// All, so Accuracy Sync has no button of its own.
     /// Said beside, not instead of, the action callout: an account change is
     /// news about the figures, not a step the person has to take.
     @ViewBuilder private var claudeAccountCallout: some View {
@@ -1737,9 +1785,6 @@ public struct AgentWorkspaceSurface: View {
         }
     }
 
-    /// What Claude needs from you, or what it is doing, above its cards.
-    /// Nothing shows while all is well: its exact figures come with Refresh
-    /// All, so Accuracy Sync has no button of its own.
     @ViewBuilder private var claudeActionCallout: some View {
         if providerID == .claude {
             switch claudeControlState() {
@@ -1771,15 +1816,12 @@ public struct AgentWorkspaceSurface: View {
                 callout(progress: true, tint: .accentColor, message: localized(
                     "Syncing exact figures…", "正在同步精确读数…")) { EmptyView() }
                     .accessibilityIdentifier("uma.agent.claude.accuracy-in-progress")
-            case .companionStarting:
-                callout(progress: true, tint: .secondary, message: localized(
-                    "Browser Companion is starting…", "浏览器伴侣正在启动…")) { EmptyView() }
-                    .accessibilityIdentifier("uma.agent.claude.accuracy-unavailable")
-            case .companionUpdateRequired:
-                callout(systemImage: "arrow.down.circle", tint: .orange, message: localized(
-                    "Browser Companion needs an update. Open Claude Settings to repair it.",
-                    "浏览器伴侣需要更新，请在 Claude 设置中修复。")) { EmptyView() }
-                    .accessibilityIdentifier("uma.agent.claude.accuracy-unavailable")
+            case .companionStarting, .companionUpdateRequired:
+                // A problem with the Safari helper or its extension is told
+                // once for every agent read through Safari, by the notice at
+                // the top of the main window, with the same words and steps
+                // whether or not Claude is used.
+                EmptyView()
             case .onlineVerificationUnavailable:
                 // A state, not an action: it is a row of the connection module.
                 EmptyView()
@@ -1920,9 +1962,11 @@ public struct AgentWorkspaceSurface: View {
         case .localSmartEstimate: localized("Local Smart estimate", "本地智能估算")
         case .accuracySync: localized("One-shot Accuracy Sync", "一次性精确同步")
         case .combinedSanitized: localized("Combined sanitized sources", "组合脱敏来源")
-        case .authenticatedAccountWeb: localized("Authenticated provider account", "已认证的提供方账户")
+        case .authenticatedAccountWeb: store.language.webCreditsPageSourceName
         case .officialCLI: localized("Official command-line source", "官方命令行来源")
         case .geminiWebUsage: localized("Gemini web Usage page (Gemini App quota)", "Gemini 网页用量页（Gemini App 额度）")
+        case .liblibWebCredits: localized("LiblibAI credit details page", "LiblibAI 积分明细页")
+        case let .webPage(agent): store.language.webPageSourceName(agent)
         case .unavailable: localized("Unavailable", "不可用")
         }
     }
@@ -2008,9 +2052,14 @@ final class GlobalSettingsViewModel: ObservableObject {
     @Published private(set) var automaticBackgroundRefresh: Bool
     @Published private(set) var backgroundRefreshInterval: UMABackgroundRefreshInterval
     @Published private(set) var refreshOnWake: Bool
+    @Published private(set) var breakEvery: String
+    @Published private(set) var breakStyle: String
     @Published private(set) var assistantEnabled: Bool
     @Published private(set) var assistantAlwaysOnTop: Bool
     @Published private(set) var assistantDensity: DesktopAssistantDensity
+    @Published private(set) var assistantAllowsUltraSmall: Bool
+    @Published private(set) var assistantMaximumShown: Int
+    @Published private(set) var assistantShowsLowFirst: Bool
     @Published private(set) var assistantShowsStatusIndicator: Bool
     @Published private(set) var assistantShowsPercentageRail: Bool
     @Published private(set) var launchAtLoginState: LaunchAtLoginState
@@ -2061,8 +2110,10 @@ final class GlobalSettingsViewModel: ObservableObject {
             rawValue: preferences.value(
                 for: UMAApplicationPreferenceKeys.backgroundRefreshInterval
             )
-        ) ?? .fifteenMinutes
+        ) ?? .fiveMinutes
         refreshOnWake = preferences.value(for: UMAApplicationPreferenceKeys.refreshOnWake)
+        breakEvery = preferences.value(for: UMAApplicationPreferenceKeys.breakEvery)
+        breakStyle = preferences.value(for: UMAApplicationPreferenceKeys.breakStyle)
         assistantEnabled = preferences.value(
             for: UMAApplicationPreferenceKeys.assistantEnabled
         )
@@ -2074,6 +2125,9 @@ final class GlobalSettingsViewModel: ObservableObject {
                 for: UMAApplicationPreferenceKeys.assistantDensity
             )
         ) ?? .automatic
+        assistantAllowsUltraSmall = preferences.value(for: UMAApplicationPreferenceKeys.assistantAllowsUltraSmall)
+        assistantMaximumShown = preferences.value(for: UMAApplicationPreferenceKeys.assistantMaximumShown)
+        assistantShowsLowFirst = preferences.value(for: UMAApplicationPreferenceKeys.assistantShowsLowFirst)
         assistantShowsStatusIndicator = preferences.value(
             for: UMAApplicationPreferenceKeys.assistantShowsStatusIndicator
         )
@@ -2162,6 +2216,16 @@ final class GlobalSettingsViewModel: ObservableObject {
         preferences.set(value, for: UMAApplicationPreferenceKeys.refreshOnWake)
     }
 
+    func setBreakEvery(_ value: String) {
+        breakEvery = value
+        preferences.set(value, for: UMAApplicationPreferenceKeys.breakEvery)
+    }
+
+    func setBreakStyle(_ value: String) {
+        breakStyle = value
+        preferences.set(value, for: UMAApplicationPreferenceKeys.breakStyle)
+    }
+
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
             launchAtLoginState = try LaunchAtLoginService.setEnabled(enabled)
@@ -2210,6 +2274,21 @@ final class GlobalSettingsViewModel: ObservableObject {
             value.rawValue,
             for: UMAApplicationPreferenceKeys.assistantDensity
         )
+    }
+
+    func setAssistantAllowsUltraSmall(_ value: Bool) {
+        assistantAllowsUltraSmall = value
+        preferences.set(value, for: UMAApplicationPreferenceKeys.assistantAllowsUltraSmall)
+    }
+
+    func setAssistantMaximumShown(_ value: Int) {
+        assistantMaximumShown = value
+        preferences.set(value, for: UMAApplicationPreferenceKeys.assistantMaximumShown)
+    }
+
+    func setAssistantShowsLowFirst(_ value: Bool) {
+        assistantShowsLowFirst = value
+        preferences.set(value, for: UMAApplicationPreferenceKeys.assistantShowsLowFirst)
     }
 
     func setAssistantShowsStatusIndicator(_ value: Bool) {
@@ -2312,9 +2391,13 @@ final class GlobalSettingsViewModel: ObservableObject {
                 rawValue: preferences.value(
                     for: UMAApplicationPreferenceKeys.backgroundRefreshInterval
                 )
-            ) ?? .fifteenMinutes
+            ) ?? .fiveMinutes
         case UMAApplicationPreferenceKeys.refreshOnWake.name:
             refreshOnWake = preferences.value(for: UMAApplicationPreferenceKeys.refreshOnWake)
+        case UMAApplicationPreferenceKeys.breakEvery.name:
+            breakEvery = preferences.value(for: UMAApplicationPreferenceKeys.breakEvery)
+        case UMAApplicationPreferenceKeys.breakStyle.name:
+            breakStyle = preferences.value(for: UMAApplicationPreferenceKeys.breakStyle)
         case UMAApplicationPreferenceKeys.assistantEnabled.name:
             assistantEnabled = preferences.value(
                 for: UMAApplicationPreferenceKeys.assistantEnabled
@@ -2329,6 +2412,12 @@ final class GlobalSettingsViewModel: ObservableObject {
                     for: UMAApplicationPreferenceKeys.assistantDensity
                 )
             ) ?? .automatic
+        case UMAApplicationPreferenceKeys.assistantAllowsUltraSmall.name:
+            assistantAllowsUltraSmall = preferences.value(for: UMAApplicationPreferenceKeys.assistantAllowsUltraSmall)
+        case UMAApplicationPreferenceKeys.assistantMaximumShown.name:
+            assistantMaximumShown = preferences.value(for: UMAApplicationPreferenceKeys.assistantMaximumShown)
+        case UMAApplicationPreferenceKeys.assistantShowsLowFirst.name:
+            assistantShowsLowFirst = preferences.value(for: UMAApplicationPreferenceKeys.assistantShowsLowFirst)
         case UMAApplicationPreferenceKeys.assistantShowsStatusIndicator.name:
             assistantShowsStatusIndicator = preferences.value(
                 for: UMAApplicationPreferenceKeys.assistantShowsStatusIndicator
@@ -2377,6 +2466,7 @@ struct WebUsageAgentSettingsRows: View {
             }
         }
         .accessibilityIdentifier(Self.geminiToggleIdentifier)
+        WebUsageMoreAgentRows(coordinator: coordinator, language: language)
     }
 
     private var detail: String {
@@ -2415,9 +2505,13 @@ struct SettingsPaneSection<Content: View>: View {
                     .textCase(nil)
             } footer: {
                 if let footer {
+                    // A grouped Form sets footers trailing; a paragraph
+                    // reads from its leading edge, as in the other looks.
                     Text(footer)
                         .font(AUVType.caption)
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -2447,7 +2541,7 @@ private struct AgentOrderSettingsRows: View {
                     diameter: 18
                 )
                 .accessibilityHidden(true)
-                Text(provider.id.displayName)
+                Text(provider.id.displayName(in: store.language))
                 Spacer()
                 Button {
                     store.moveAgent(provider.id, by: -1)
@@ -2457,7 +2551,7 @@ private struct AgentOrderSettingsRows: View {
                 .buttonStyle(.borderless)
                 .disabled(index == 0)
                 .help(localized("Move up", "上移"))
-                .accessibilityLabel(localized("Move \(provider.id.displayName) up", "上移 \(provider.id.displayName)"))
+                .accessibilityLabel(localized("Move \(provider.id.displayName(in: store.language)) up", "上移 \(provider.id.displayName(in: store.language))"))
                 Button {
                     store.moveAgent(provider.id, by: 1)
                 } label: {
@@ -2466,7 +2560,7 @@ private struct AgentOrderSettingsRows: View {
                 .buttonStyle(.borderless)
                 .disabled(index == providers.count - 1)
                 .help(localized("Move down", "下移"))
-                .accessibilityLabel(localized("Move \(provider.id.displayName) down", "下移 \(provider.id.displayName)"))
+                .accessibilityLabel(localized("Move \(provider.id.displayName(in: store.language)) down", "下移 \(provider.id.displayName(in: store.language))"))
             }
             .contentShape(Rectangle())
             .onDrag {
@@ -2511,7 +2605,7 @@ private struct MenuBarAgentSettingsPicker: View {
             Text(localized("Automatic: first agent in the order with a reading", "自动：顺序中第一个有读数的智能体"))
                 .tag(ProviderProductID?.none)
             ForEach(store.menuBarCandidates) { provider in
-                Text(provider.id.displayName).tag(Optional(provider.id))
+                Text(provider.id.displayName(in: store.language)).tag(Optional(provider.id))
             }
         }
         .pickerStyle(.radioGroup)
@@ -2519,8 +2613,8 @@ private struct MenuBarAgentSettingsPicker: View {
         if let pinned = ProviderProductID(rawValue: store.menuBarAgent),
            !store.menuBarCandidates.contains(where: { $0.id == pinned }) {
             Text(localized(
-                "\(pinned.displayName) is not available, so the menu bar is following the order for now.",
-                "\(pinned.displayName) 当前不可用，菜单栏暂时按顺序显示。"
+                "\(pinned.displayName(in: store.language)) is not available, so the menu bar is following the order for now.",
+                "\(pinned.displayName(in: store.language)) 当前不可用，菜单栏暂时按顺序显示。"
             ))
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -2559,6 +2653,7 @@ public final class GlobalSettingsNavigationState: ObservableObject {
 public struct GlobalSettingsSurface: View {
     @ObservedObject private var navigation: GlobalSettingsNavigationState
     @StateObject private var model: GlobalSettingsViewModel
+    @ObservedObject private var notifications = AUVBreakNotifications.shared
     private let store: UsageStore
     private let geminiSettings: GeminiSettingsModel?
     private let agentReconnection: (any AgentReconnecting)?
@@ -2591,37 +2686,22 @@ public struct GlobalSettingsSurface: View {
     public var body: some View {
         GeometryReader { viewport in
             HStack(spacing: 0) {
-                Group {
-                    if AUVLook.current.isStandard {
-                        List(GlobalSettingsPane.allCases, selection: $navigation.pane) { item in
-                            HStack(spacing: 8) {
-                                GlobalSettingsPaneIcon(symbol: symbol(item), tint: tint(item))
-                                Text(paneTitle(item))
-                                    .font(AUVType.body)
-                            }
-                            .padding(.vertical, 1)
-                            .tag(item)
-                        }
-                        .listStyle(.sidebar)
-                        // Under the title bar the window is one colour.
-                        .scrollContentBackground(titlebarHeight > 0 ? .hidden : .automatic)
-                    } else {
-                        GlobalSettingsLookSidebar(
-                            selection: $navigation.pane,
-                            title: paneTitle,
-                            symbol: symbol
-                        )
-                    }
-                }
+                // One plain sidebar in every look, in groups: no coloured tiles, no accent-blue selection.
+                GlobalSettingsLookSidebar(
+                    selection: $navigation.pane,
+                    title: paneTitle,
+                    symbol: symbol,
+                    groups: [
+                        (localized("This Mac", "这台 Mac"), [.refresh, .menuBar, .desktopWizard]),
+                        (localized("Universal Settings", "通用设置"), [.general, .agents]),
+                        (localized("About", "关于"), [.privacy]),
+                    ]
+                )
                 .padding(.top, titlebarHeight)
                 .frame(width: 180)
                 .accessibilityIdentifier("uma.settings.sidebar")
 
-                if AUVLook.current.isStandard {
-                    Divider().frame(width: 1)
-                } else {
-                    Rectangle().fill(UMAVisualStyle.separator).frame(width: 1)
-                }
+                Rectangle().fill(UMAVisualStyle.separator).frame(width: 1)
 
                 // Bound the detail to the actual window viewport. Intrinsic
                 // form widths must never push the sidebar out of the window.
@@ -2724,6 +2804,7 @@ public struct GlobalSettingsSurface: View {
                     )
                     .accessibilityIdentifier("uma.settings.general.keep-monitoring")
                 }
+                breakSection
                 settingsSection(
                     localized("Language & Appearance", "语言与外观"),
                     footer: localized(
@@ -2919,7 +3000,7 @@ public struct GlobalSettingsSurface: View {
                 }
                 settingsSection(localized("Content", "内容")) {
                     Picker(
-                        localized("Density", "密度"),
+                        localized("Default display mode", "默认显示模式"),
                         selection: Binding(
                             get: { model.assistantDensity },
                             set: model.setAssistantDensity
@@ -2930,6 +3011,40 @@ public struct GlobalSettingsSurface: View {
                         Text(localized("Minimalist", "极简")).tag(DesktopAssistantDensity.minimalist)
                     }
                     .auvSegmentedStyle()
+                    Toggle(
+                        localized("Ultra Small", "超小模式"),
+                        isOn: Binding(
+                            get: { model.assistantAllowsUltraSmall },
+                            set: model.setAssistantAllowsUltraSmall
+                        )
+                    )
+                    .disabled(model.assistantDensity == .regular)
+                    .accessibilityIdentifier("uma.settings.wizard.ultra-small")
+                    Text(assistantModeNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    Picker(
+                        localized("Show at most", "最多显示"),
+                        selection: Binding(
+                            get: { model.assistantMaximumShown },
+                            set: model.setAssistantMaximumShown
+                        )
+                    ) {
+                        ForEach(DesktopAssistantPreferences.maximumShownChoices, id: \.self) { count in
+                            Text(count == 0 ? localized("All", "全部") : localized("\(count)", "\(count) 个")).tag(count)
+                        }
+                    }
+                    .accessibilityIdentifier("uma.settings.wizard.maximum-shown")
+                    if model.assistantMaximumShown > 0 {
+                        Toggle(isOn: Binding(
+                            get: { model.assistantShowsLowFirst },
+                            set: model.setAssistantShowsLowFirst
+                        )) {
+                            Text(localized("Always show agents running low", "快用完的始终显示"))
+                            Text(localized("One takes the last place until it recovers.", "临时占用最后一个位置，恢复后换回。"))
+                        }
+                        .accessibilityIdentifier("uma.settings.wizard.low-first")
+                    }
                     Toggle(
                         localized("Show status indicator", "显示状态指示器"),
                         isOn: Binding(
@@ -3010,6 +3125,70 @@ public struct GlobalSettingsSurface: View {
         SettingsPaneSection(title: title, footer: footer, content: content)
     }
 
+    /// Reminders to take a break. Off by default.
+    private var breakSection: some View {
+        let isOn = model.breakEvery != AUVBreakSettings.breakOff
+        return settingsSection(
+            localized("Break Reminders", "休息提醒"),
+            footer: model.automaticBackgroundRefresh || !isOn
+                ? localized(
+                    "Counts real time from when an agent's usage starts to go down. About 20 minutes without use counts as a break and starts over. Agents without a limit can't be counted.",
+                    "从额度开始减少时起，按真实时间算；停用约 20 分钟算休息过，重新计时。没有上限的智能体看不出在不在用，不计入。"
+                )
+                : localized(
+                    "AUV sees use only when it refreshes. Turn on Refresh › Refresh automatically, or no time is counted.",
+                    "AUV 刷新时才看得出你在用。请打开“刷新 › 自动刷新”，否则没法计时。"
+                )
+        ) {
+            AUVLookMenuPicker(
+                title: localized("Remind Me Every", "每隔"),
+                options: AUVBreakSettings.breakChoices.map { value in
+                    (value, Double(value).map { AUVBreakReminder.duration($0 * 60, chinese: model.language == .simplifiedChinese) }
+                        ?? localized("Never", "不提醒"))
+                },
+                selection: Binding(get: { model.breakEvery }, set: model.setBreakEvery)
+            )
+            .accessibilityIdentifier("uma.settings.general.break-every")
+            AUVLookMenuPicker(
+                title: localized("Remind With", "提醒方式"),
+                options: [
+                    (AUVBreakSettings.breakAsNotification, localized("Notification", "通知")),
+                    (AUVBreakSettings.breakOnScreen, localized("Message on the Mac's screen", "在 Mac 屏幕上显示")),
+                ],
+                selection: Binding(get: { model.breakStyle }, set: model.setBreakStyle)
+            )
+            .disabled(!isOn)
+            .accessibilityIdentifier("uma.settings.general.break-style")
+            if isOn, model.breakStyle == AUVBreakSettings.breakAsNotification, notifications.isDenied {
+                HStack {
+                    Text(localized("macOS doesn't let AUV send notifications. This Mac shows the message on its screen instead.",
+                                   "macOS 没有允许 AUV 发通知，这台 Mac 先改为显示在屏幕上。"))
+                        .font(AUVType.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(localized("Open Notifications", "打开通知设置"), action: notifications.openSystemSettings)
+                }
+            }
+        }
+        .task { await notifications.look() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await notifications.look() }
+        }
+    }
+
+    private var assistantModeNote: String {
+        if model.assistantDensity == .regular {
+            return localized("Regular shows a full card for each agent.", "常规：每个智能体一张完整卡片。")
+        }
+        return model.assistantAllowsUltraSmall
+            ? localized(
+                "Automatic: Minimalist with four or five agents, Ultra Small with six or more. Minimalist is always Ultra Small.",
+                "自动：4 到 5 个智能体时用极简，6 个及以上用超小。选极简则一直是超小。")
+            : localized(
+                "Automatic uses Minimalist with five or more agents. Regular and Minimalist stay as chosen.",
+                "自动：5 个及以上智能体时用极简。选常规或极简则一直保持。")
+    }
+
     private func settingFact(_ title: String, _ detail: String) -> some View {
         LabeledContent(title) {
             Text(detail)
@@ -3040,17 +3219,6 @@ public struct GlobalSettingsSurface: View {
         }
     }
 
-    private func tint(_ pane: GlobalSettingsPane) -> Color {
-        switch pane {
-        case .general: Color(nsColor: .systemGray)
-        case .refresh: Color(nsColor: .systemBlue)
-        case .agents: Color(nsColor: .systemPurple)
-        case .menuBar: Color(nsColor: .systemTeal)
-        case .desktopWizard: Color(nsColor: .systemOrange)
-        case .privacy: Color(nsColor: .systemIndigo)
-        }
-    }
-
     private func paneTitle(_ pane: GlobalSettingsPane) -> String {
         switch pane {
         case .general: localized("General", "通用")
@@ -3075,61 +3243,69 @@ private struct GlobalSettingsLookSidebar: View {
     @Binding var selection: GlobalSettingsPane
     let title: (GlobalSettingsPane) -> String
     let symbol: (GlobalSettingsPane) -> String
+    var groups: [(String, [GlobalSettingsPane])] = [("", GlobalSettingsPane.allCases)]
 
     var body: some View {
         let isDark = colorScheme == .dark
         let look = AUVLook.current
         let ink = AUVLookPalette.ink(look, isDark: isDark)
         let canvas = AUVLookPalette.canvas(look, isDark: isDark) ?? .white
-        VStack(alignment: .leading, spacing: look == .wabiSabi ? 4 : 0) {
-            ForEach(GlobalSettingsPane.allCases, id: \.self) { pane in
-                let chosen = pane == selection
-                let inverted = look == .brutalist && chosen
-                Button { selection = pane } label: {
-                    HStack(spacing: 10) {
-                        if look == .wabiSabi {
-                            Capsule().fill(ink.opacity(chosen ? 0.7 : 0)).frame(width: 2, height: 14)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(groups, id: \.0) { group in
+                    VStack(alignment: .leading, spacing: look == .wabiSabi ? 4 : 1) {
+                        if !group.0.isEmpty {
+                            Text(group.0)
+                                .font(AUVLookType.text(11, strong: look == .brutalist))
+                                .foregroundStyle(ink.opacity(0.5))
+                                .padding(.horizontal, look == .wabiSabi ? 6 : 12)
+                                .padding(.bottom, 3)
+                                .accessibilityAddTraits(.isHeader)
                         }
-                        Image(systemName: symbol(pane).replacingOccurrences(of: ".fill", with: ""))
-                            .font(.system(size: 13, weight: look == .wabiSabi ? .ultraLight : .bold))
-                            .frame(width: 18)
-                        Text(title(pane))
-                            .font(AUVLookType.text(13, strong: inverted))
-                        Spacer(minLength: 0)
+                        ForEach(group.1, id: \.self) { pane in
+                            row(pane, look: look, ink: ink, canvas: canvas)
+                        }
                     }
-                    .foregroundStyle(inverted ? canvas : ink.opacity(look == .wabiSabi ? (chosen ? 0.92 : 0.6) : 1))
-                    .padding(.horizontal, look == .wabiSabi ? 6 : 12)
-                    .frame(height: 32)
-                    .background(inverted ? ink : Color.clear,
-                                in: RoundedRectangle(cornerRadius: AUVFormwork.control, style: .continuous))
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(chosen ? .isSelected : [])
             }
-            Spacer(minLength: 0)
+            .padding(.top, 14)
+            .padding(.horizontal, look == .wabiSabi ? 10 : 8)
         }
-        .padding(.top, 14)
-        .padding(.horizontal, look == .wabiSabi ? 10 : 8)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(UMAVisualStyle.canvas)
     }
-}
 
-/// A pane's symbol on a small coloured tile, as System Settings sets them.
-private struct GlobalSettingsPaneIcon: View {
-    let symbol: String
-    let tint: Color
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(tint.gradient)
-            .frame(width: 20, height: 20)
-            .overlay {
-                Image(systemName: symbol)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.white)
+    private func row(_ pane: GlobalSettingsPane, look: AUVLook, ink: Color, canvas: Color) -> some View {
+        let chosen = pane == selection
+        let inverted = look == .brutalist && chosen
+        return Button { selection = pane } label: {
+            HStack(spacing: 10) {
+                if look == .wabiSabi {
+                    Capsule().fill(ink.opacity(chosen ? 0.7 : 0)).frame(width: 2, height: 14)
+                }
+                Image(systemName: symbol(pane).replacingOccurrences(of: ".fill", with: ""))
+                    .font(.system(size: 13, weight: look == .wabiSabi ? .ultraLight : look == .brutalist ? .bold : .regular))
+                    .frame(width: 18)
+                    .foregroundStyle(inverted ? canvas : ink.opacity(look == .standard ? (chosen ? 0.9 : 0.55) : 1))
+                Text(title(pane))
+                    .font(AUVLookType.text(13, strong: inverted || (look == .standard && chosen)))
+                Spacer(minLength: 0)
             }
-            .accessibilityHidden(true)
+            .foregroundStyle(inverted ? canvas : ink.opacity(look == .wabiSabi ? (chosen ? 0.92 : 0.6) : 1))
+            .padding(.horizontal, look == .wabiSabi ? 6 : 12)
+            .frame(height: 30)
+            .background(background(chosen: chosen, inverted: inverted, ink: ink, look: look),
+                        in: RoundedRectangle(cornerRadius: AUVFormwork.control, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private func background(chosen: Bool, inverted: Bool, ink: Color, look: AUVLook) -> Color {
+        if inverted { return ink }
+        return look == .standard && chosen ? ink.opacity(0.08) : .clear
     }
 }
+
+

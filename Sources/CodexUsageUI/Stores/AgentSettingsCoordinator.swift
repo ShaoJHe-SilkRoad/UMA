@@ -10,6 +10,12 @@ struct AgentSettingsEntry: Equatable, Identifiable, Sendable {
     let hasNonDefaultSettings: Bool
 
     var id: String { providerID.rawValue }
+
+    /// Jimeng goes by its Chinese name in Chinese.
+    func displayName(in language: AppLanguage) -> String {
+        providerID == AgentPreferenceRecord.jimengProviderID
+            ? ProviderProductID.jimeng.displayName(in: language) : displayName
+    }
 }
 
 @MainActor
@@ -30,6 +36,9 @@ final class AgentSettingsCoordinator: ObservableObject {
             (AgentPreferenceRecord.workBuddyProviderID, "WorkBuddy"),
             (AgentPreferenceRecord.antigravityProviderID, "Google Antigravity"),
             (AgentPreferenceRecord.geminiProviderID, "Gemini"),
+            (AgentPreferenceRecord.libTVProviderID, "LibTV"),
+            (AgentPreferenceRecord.grokProviderID, "Grok"),
+            (AgentPreferenceRecord.jimengProviderID, "Jimeng"),
         ]
     ) {
         self.store = store

@@ -1784,7 +1784,7 @@ struct SectoriumVisibleStateTests {
         defer { fixture.finish() }
         fixture.observer.setFailure(true)
         fixture.store.activateWorkbench()
-        try await eventually(diagnostics: fixture.diagnostics) { fixture.store.hasObservedStatus }
+        try await eventually(diagnostics: fixture.diagnostics) { fixture.store.hasObservedStatus && !fixture.store.isObserving }
         #expect(fixture.store.inventoryState == .unavailable)
         #expect(fixture.store.volumeRows.map(\.id) == [fixture.profile.id])
         #expect(fixture.store.volumeRows.first?.canSafeUnloadAndEject == false)
@@ -1806,6 +1806,7 @@ struct SectoriumVisibleStateTests {
         try await eventually(diagnostics: fixture.diagnostics) {
             fixture.store.snapshot.readiness == .ready && fixture.store.inventoryState == .available
                 && fixture.store.volumeRows.first?.canSafeUnloadAndEject == true
+                && !fixture.store.isObserving
         }
         await settle()
         let commands = fixture.runner.commandCount
@@ -1824,7 +1825,7 @@ struct SectoriumVisibleStateTests {
         defer { fixture.finish() }
         fixture.runner.setDevelopmentReadFailure(true)
         fixture.store.activateWorkbench()
-        try await eventually(diagnostics: fixture.diagnostics) { fixture.store.hasObservedStatus }
+        try await eventually(diagnostics: fixture.diagnostics) { fixture.store.hasObservedStatus && !fixture.store.isObserving }
         #expect(fixture.store.volumeRows.first?.verifiedLoaded == nil)
         #expect(fixture.store.volumeRows.first?.canSafeUnloadAndEject == false)
         fixture.runner.setDevelopmentReadFailure(false)
@@ -1834,6 +1835,7 @@ struct SectoriumVisibleStateTests {
         try await eventually(diagnostics: fixture.diagnostics) {
             fixture.agentStatus.reads == 2 && fixture.store.snapshot.readiness == .ready
                 && fixture.store.volumeRows.first?.verifiedLoaded == true
+                && !fixture.store.isObserving
         }
         await settle()
         #expect(fixture.store.volumeRows.first?.canSafeUnloadAndEject == false)

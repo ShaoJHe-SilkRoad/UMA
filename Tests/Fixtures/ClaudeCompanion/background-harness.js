@@ -61,14 +61,17 @@
     nonceDigest: async () => "a".repeat(64),
     providerURLForNonce: (nonce, provider = "claude") => {
       if (!nonce) return null;
-      return provider === "gemini"
-        ? `https://gemini.google.com/usage#uma_ot=${nonce}`
-        : `https://claude.ai/new?uma=${nonce}#settings/usage`;
+      const page = {
+        gemini: "https://gemini.google.com/usage",
+        grok: "https://grok.com/dashboard/usage",
+        jimeng: "https://jimeng.jianying.com/ai-tool/home",
+      }[provider];
+      return page ? `${page}#uma_ot=${nonce}` : `https://claude.ai/new?uma=${nonce}#settings/usage`;
     },
   });
 
-  // Set before this file loads, with the Gemini extractor loaded first, to
-  // model a companion packaged with Gemini's site permission.
+  // Set before this file loads, with the other extractors loaded first, to
+  // model a companion packaged with their site permissions.
   const packagedWithGemini = root.UMACompanionHarnessGemini === true;
 
   root.UMA_BROWSER_CONFIG = Object.freeze({
@@ -78,6 +81,8 @@
     ...(packagedWithGemini ? { providerHostPermissions: Object.freeze({
       claude: "https://claude.ai/new*",
       gemini: "https://gemini.google.com/usage*",
+      grok: "https://grok.com/dashboard/usage*",
+      jimeng: "https://jimeng.jianying.com/ai-tool/home*",
     }) } : {}),
     wakeMessageName: "umaClaudeWakeBridge",
     automaticRefreshMessageName: "umaClaudeAutomaticRefresh",

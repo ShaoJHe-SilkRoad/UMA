@@ -16,6 +16,9 @@ public enum DesktopAssistantMetrics {
     public static let percentageFontSize: CGFloat = 13
     public static let tintFeatherWidth: CGFloat = 6
     public static let rowSpacing: CGFloat = 4
+    /// Ultra Small: round dials, two in a row.
+    public static let dialDiameter: CGFloat = 34
+    public static let dialColumns = 2
 
     public static func size(
         for density: DesktopAssistantResolvedDensity,
@@ -26,6 +29,8 @@ public enum DesktopAssistantMetrics {
             CGSize(width: regularWidth, height: regularHeight)
         case .minimalist:
             DesktopAssistantMinimalistTypography.metrics(valueTexts: valueTexts).size
+        case .ultraSmall:
+            CGSize(width: dialDiameter, height: dialDiameter)
         }
     }
 
@@ -35,6 +40,11 @@ public enum DesktopAssistantMetrics {
         valueTexts: [String] = []
     ) -> CGSize {
         let row = size(for: density, valueTexts: valueTexts)
+        if density == .ultraSmall {
+            let columns = min(max(1, rowCount), dialColumns), rows = (max(0, rowCount) + dialColumns - 1) / dialColumns
+            return CGSize(width: row.width * CGFloat(columns) + rowSpacing * CGFloat(columns - 1),
+                          height: row.height * CGFloat(rows) + rowSpacing * CGFloat(max(0, rows - 1)))
+        }
         let count = max(0, rowCount)
         let gaps = max(0, count - 1)
         return CGSize(
@@ -65,7 +75,7 @@ public enum DesktopAssistantContentContract {
                 .selectedWindow,
                 .percentage
             ]
-        case .minimalist:
+        case .minimalist, .ultraSmall:
             [.providerConnectionMark, .percentage]
         }
     }
@@ -400,13 +410,9 @@ public struct DesktopAssistantCard: Equatable, Sendable, Identifiable {
                     ? language.workBuddyAccountWebSource
                     : nil,
                 usageValue: .credits(availability.compactText),
+                // Room for the whole figure: 20,000; Minimalist has 20k.
                 regularUsageText: availability.exactCreditValue.map {
-                    availability.sourceState == .authenticatedAccountWeb
-                        ? CreditFormatter.exactTwoDecimal(
-                            $0,
-                            language: language
-                        )
-                        : CreditFormatter.exact($0, language: language)
+                    CreditFormatter.exact($0, language: language)
                 },
                 availableCredits: availability.exactCreditValue,
                 severity: availabilitySeverity,
@@ -418,7 +424,23 @@ public struct DesktopAssistantCard: Equatable, Sendable, Identifiable {
                     availability: availability,
                     isStale: card.freshness == .stale || card.isRetainingLastValidValue,
                     language: language
-                )
+                ),
+                // The credits in the big block; no 7D, so the wrap bar (the
+                // capsule's edge in Minimalist) is full bright blue.
+                gauge: availability.exactCreditValue.map { value in
+                    .credits(
+                        text: CreditFormatter.exact(value, language: language),
+                        unit: language == .simplifiedChinese ? "积分" : "Credits",
+                        isLow: LowRemainingUsagePolicy.assessment(
+                            providerID: card.id, admittedPlan: nil,
+                            remainingPercent: nil, availableCredits: value
+                        ) == .low,
+                        refreshesAt: availability.nextExpiryAt,
+                        // The bar fills by the estimate; the card keeps
+                        // showing credits, never the percentage.
+                        estimatedPercent: availability.creditEstimate().map { $0.fraction * 100 }
+                    )
+                }
             )
             return
         }
@@ -762,6 +784,25 @@ public struct DesktopAssistantView: View {
     }
 
     public var body: some View {
+        if density == .ultraSmall { dials.auvLookRoot() } else { rows }
+    }
+
+    private var dials: some View {
+        let columns = DesktopAssistantMetrics.dialColumns
+        return VStack(alignment: .leading, spacing: DesktopAssistantMetrics.rowSpacing) {
+            ForEach(Array(stride(from: 0, to: cards.count, by: columns)), id: \.self) { start in
+                HStack(spacing: DesktopAssistantMetrics.rowSpacing) {
+                    ForEach(cards[start..<min(start + columns, cards.count)]) { card in
+                        DesktopAssistantDial(card: card, appearanceOverride: appearanceOverride,
+                                             showsLogo: showsStatusIndicator, showsLevel: showsPercentageRail,
+                                             onSelect: onSelectCard)
+                    }
+                }
+            }
+        }
+    }
+
+    private var rows: some View {
         let valueTexts = cards.map { $0.usageText(for: density) }
         let measured = DesktopAssistantMinimalistTypography.metrics(valueTexts: valueTexts)
         let sharedSize = density == .minimalist
@@ -881,7 +922,7 @@ private struct DesktopAssistantCardView: View {
             switch density {
             case .regular:
                 regularContent
-            case .minimalist:
+            case .minimalist, .ultraSmall:
                 minimalistContent
             }
         }
@@ -1036,13 +1077,14 @@ private struct DesktopAssistantCardView: View {
     }
 
     private var valueColor: Color {
-        // Credits have no percentage surface: only their native-unit value is
-        // colored. Connectivity retains its independent status palette.
-        if case .credits = card.usageValue {
-            return LowRemainingUsagePolicy.color(for: LowRemainingUsagePolicy.assessment(
-                providerID: card.id, admittedPlan: card.planLabel,
-                remainingPercent: nil, availableCredits: card.availableCredits
-            ))
+        // Credits read in the normal ink, as percentages do; only few left
+        // turns them the low colour, so a warning is never lost.
+        if case .credits = card.usageValue,
+           LowRemainingUsagePolicy.assessment(
+               providerID: card.id, admittedPlan: card.planLabel,
+               remainingPercent: nil, availableCredits: card.availableCredits
+           ) == .low {
+            return LowRemainingUsagePolicy.color(for: .low)
         }
         return AUVLookPalette.ink(isDark: colorScheme == .dark)
     }

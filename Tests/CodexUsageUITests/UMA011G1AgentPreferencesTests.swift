@@ -70,9 +70,10 @@ struct UMA011G1AgentPreferencesTests {
                 AgentPreferenceRecord(providerID: codexConnector),
                 AgentPreferenceRecord(
                     providerID: workBuddyWeb,
+                    // WorkBuddy starts off, so turning it on is the change.
                     providerSettings: AgentProviderSettingsPayload(
                         monitoring: AgentMonitoringPreferences(
-                            monitoringEnabled: false
+                            monitoringEnabled: true
                         )
                     )
                 ),
@@ -88,7 +89,7 @@ struct UMA011G1AgentPreferencesTests {
         )
         #expect(workBuddy.hasBeenDetected)
         #expect(workBuddy.lastSafeDetectionAt == now)
-        #expect(!workBuddy.providerSettings.monitoring.monitoringEnabled)
+        #expect(workBuddy.providerSettings.monitoring.monitoringEnabled)
         #expect(workBuddy.hasNonDefaultSettings)
     }
 
@@ -108,13 +109,14 @@ struct UMA011G1AgentPreferencesTests {
             detectedConnectorIDs: [workBuddyConnector],
             detectedAt: detectedAt
         )
+        // WorkBuddy starts off, so turning it on is the change.
         coordinator.setMonitoringEnabled(
-            false,
+            true,
             for: workBuddyConnector
         )
         let writes = store.writeCount
         coordinator.setMonitoringEnabled(
-            false,
+            true,
             for: workBuddyConnector
         )
         coordinator.recordSafeDetections(
@@ -137,7 +139,7 @@ struct UMA011G1AgentPreferencesTests {
         #expect(entry.hasBeenDetected)
         #expect(!entry.isActive)
         #expect(entry.hasNonDefaultSettings)
-        #expect(!restored.isMonitoringEnabled(for: workBuddyConnector))
+        #expect(restored.isMonitoringEnabled(for: workBuddyConnector))
     }
 
     @MainActor
@@ -274,7 +276,7 @@ struct UMA011G1AgentPreferencesTests {
 
         let coordinator = AgentSettingsCoordinator(store: store)
         coordinator.setMonitoringEnabled(
-            false,
+            true,
             for: AgentPreferenceRecord.workBuddyProviderID
         )
         let data = try #require(

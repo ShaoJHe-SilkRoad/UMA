@@ -18,6 +18,11 @@ import HESectoriumRuntime
         let language: AppLanguage = chinese ? .simplifiedChinese : .english
         let preferences = ApplicationPreferences.inMemory()
         preferences.set(language.rawValue, for: UMAApplicationPreferenceKeys.language)
+        // --preview-break: reminders to take a break, on.
+        if CommandLine.arguments.contains("--preview-break") {
+            preferences.set("60", for: UMAApplicationPreferenceKeys.breakEvery)
+            preferences.set(true, for: UMAApplicationPreferenceKeys.automaticBackgroundRefresh)
+        }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("auv-release-preview-" + UUID().uuidString)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let paths = HESectoriumPaths(root: root.appendingPathComponent("storage"))
@@ -28,6 +33,8 @@ import HESectoriumRuntime
         let storage = HESectoriumStore(service: service)
         let navigation = MainSurfaceNavigationState()
         if CommandLine.arguments.contains("--preview-agent=claude") { navigation.selectedAgent = .claude }
+        if CommandLine.arguments.contains("--preview-agent=grok") { navigation.selectedAgent = .grok }
+        if CommandLine.arguments.contains("--preview-agent=jimeng") { navigation.selectedAgent = .jimeng }
         // --preview-destination=threados|sectorium opens that workspace.
         if CommandLine.arguments.contains("--preview-destination=threados") { navigation.destination = .threadOS }
         if CommandLine.arguments.contains("--preview-destination=sectorium") { navigation.destination = .sectorium }
@@ -45,7 +52,16 @@ import HESectoriumRuntime
         // --preview-window=settings shows Global Settings instead of the main window.
         let showsSettings = CommandLine.arguments.contains("--preview-window=settings")
         preferences.set(AUVLook.current.rawValue, for: UMAApplicationPreferenceKeys.look)
-        let size = showsSettings ? NSSize(width:640,height:460)
+        // --preview-ultra-small shows its settings turned on, at most four agents.
+        if CommandLine.arguments.contains("--preview-ultra-small") {
+            preferences.set(true, for: UMAApplicationPreferenceKeys.assistantAllowsUltraSmall)
+            preferences.set(4, for: UMAApplicationPreferenceKeys.assistantMaximumShown)
+        }
+        // --preview-tall gives Settings room to show a long pane whole, and
+        // --preview-height=<points> as much as asked for.
+        let asked = CommandLine.arguments.first { $0.hasPrefix("--preview-height=") }
+            .flatMap { Double($0.dropFirst("--preview-height=".count)) }
+        let size = showsSettings ? NSSize(width:640,height:asked ?? (CommandLine.arguments.contains("--preview-tall") ? 780 : 460))
             : (CommandLine.arguments.contains("--preview-minimum") ? NSSize(width:760,height:488)
                : (CommandLine.arguments.contains("--preview-compact") ? NSSize(width:880,height:600) : NSSize(width:1040,height:760)))
         let window = PreviewWindow(contentRect:NSRect(origin:.zero,size:size), styleMask:[.titled,.closable,.miniaturizable,.resizable], backing:.buffered,defer:false)
@@ -55,12 +71,27 @@ import HESectoriumRuntime
         window.isReleasedWhenClosed = false
         // As the shipped main window: the bar beside the traffic lights.
         AUVWindowChrome.unify(window)
-        if showsSettings {
+        // --preview-window=break shows the reminder itself.
+        if CommandLine.arguments.contains("--preview-window=break") {
+            window.contentView = NSHostingView(rootView: AUVBreakReminderView(worked: 3600, language: language) {}.padding(24))
+            window.setContentSize(window.contentView?.fittingSize ?? size)
+        } else if CommandLine.arguments.contains("--preview-window=assistant") {
+            // The Desktop Assistant's smaller modes, next to each other.
+            let cards = assistantCards(language: language)
+            window.contentView = NSHostingView(rootView: HStack(alignment: .top, spacing: 26) {
+                DesktopAssistantView(cards: cards, density: .minimalist)
+                DesktopAssistantView(cards: cards, density: .ultraSmall)
+                DesktopAssistantView(cards: DesktopAssistantCard.shown(cards, limit: 4, lowFirst: true), density: .ultraSmall)
+            }.padding(24).background(LinearGradient(colors: [.teal.opacity(0.55), .indigo.opacity(0.5)], startPoint: .top, endPoint: .bottom)))
+            window.setContentSize(window.contentView?.fittingSize ?? size)
+        } else if showsSettings {
             let settings = AUVWindowChrome.adopt(NSHostingController(rootView: SettingsWindowRootView(
                 preferences: preferences, store: store,
                 // --preview-pane=agents opens Settings on Agents.
                 navigation: GlobalSettingsNavigationState(
-                    pane: CommandLine.arguments.contains("--preview-pane=agents") ? .agents : .general),
+                    pane: CommandLine.arguments.contains("--preview-pane=agents") ? .agents
+                        : CommandLine.arguments.contains("--preview-pane=assistant") ? .desktopWizard
+                        : (CommandLine.arguments.contains("--preview-pane=refresh") ? .refresh : .general)),
                 // Isolated: a throwaway support folder and home, never the user's.
                 dataPaths: .current(bundleIdentifier: "auv.release-preview",
                                     applicationSupportDirectory: root.appendingPathComponent("support"),
@@ -104,6 +135,29 @@ import HESectoriumRuntime
     }
 }
 extension ReleasePreview {
+    /// Eight agents with every kind of figure, one of them running low.
+    private static func assistantCards(language: AppLanguage) -> [DesktopAssistantCard] {
+        func share(_ id: String, _ name: String, _ five: Double, _ seven: Double?) -> DesktopAssistantCard {
+            DesktopAssistantCard(
+                id: id, providerName: name, connectionState: .connected, selectedWindowShortLabel: "5H",
+                selectedWindowAccessibilityLabel: "5H", usageValue: .finite(Int(five)), remainingPercent: five,
+                severity: .normal, isStale: false, language: language,
+                gauge: .make(fiveHour: seven == nil ? nil : UsageGaugeWindow(remainingPercent: five),
+                             sevenDay: UsageGaugeWindow(remainingPercent: seven ?? five)))
+        }
+        func credits(_ id: String, _ name: String, _ text: String, _ percent: Double?) -> DesktopAssistantCard {
+            DesktopAssistantCard(
+                id: id, providerName: name, connectionState: .connected, selectedWindowShortLabel: "",
+                selectedWindowAccessibilityLabel: "", usageValue: .credits(text), severity: .normal,
+                isStale: false, language: language,
+                gauge: .credits(text: text, unit: "", isLow: false, refreshesAt: nil, estimatedPercent: percent))
+        }
+        return [share("claude", "Claude", 82, 54), share("antigravity", "Antigravity", 100, 36),
+                credits("libtv", "LibTV", "3.6k", 36), share("codex", "Codex", 60, 71),
+                share("gemini", "Gemini", 100, 93), share("grok", "Grok", 12, nil),
+                credits("jimeng", "Jimeng", "532", nil), credits("workbuddy", "WorkBuddy", "20k", 100)]
+    }
+
     /// Synthetic, exact readings for two agents, for release screenshots.
     static func sampleCards(language: AppLanguage) -> [SharedUsageCardPresentation] {
         let english = language == .english
@@ -127,7 +181,9 @@ extension ReleasePreview {
                 sourceDescription: source, severity: SharedUsagePresentationPolicy.severity(for: fiveHour.remaining),
                 isRetainingLastValidValue: false, capturedAt: now)
         }
-        return [
+        // --preview-web-pages adds Grok, monthly, and Jimeng.
+        let webPages = CommandLine.arguments.contains("--preview-web-pages") ? WebPageAgent.sampleCards(language: language, now: now) : []
+        return webPages + [
             card("codex.local", "Codex", "PRO", 82, 64, english ? "Official local Codex usage" : "Codex 官方本机用量"),
             card("claude.browserSync", "Claude", "MAX", 47, 71, english ? "Exact sync" : "精确同步"),
         ]

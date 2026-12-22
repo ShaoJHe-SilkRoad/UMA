@@ -69,6 +69,9 @@ public struct UsageGaugeReading: Equatable, Sendable {
         case sevenDay
         case unlimited
         case unavailable
+        /// A balance of credits (WorkBuddy): a number in the big block with
+        /// no level, and no 7D, so the wrap bar is full bright blue.
+        case credits
     }
 
     public let lead: Lead
@@ -79,6 +82,26 @@ public struct UsageGaugeReading: Equatable, Sendable {
     public let isOutdated: Bool
     /// An estimate rather than an exact reading: its values carry "≈".
     public var isEstimate: Bool = false
+    /// Credits: the figure as the card shows it, its unit word, whether few
+    /// are left, and the next top-up.
+    public var creditText: String?
+    public var creditUnit: String?
+    public var creditsAreLow = false
+    public var creditsRefreshAt: Date?
+    /// AUV's own window only: the estimated share in words ("≈62% (estimate)").
+    /// The desktop cards leave it out and show the credits alone.
+    public var creditsEstimateText: String?
+
+    /// `estimatedPercent` fills and colours the bar like any agent's share;
+    /// the figure shown stays the credits.
+    public static func credits(text: String, unit: String, isLow: Bool, refreshesAt: Date?,
+                               estimatedPercent: Double? = nil, estimateText: String? = nil) -> Self {
+        Self(lead: .credits,
+             primary: estimatedPercent.map { UsageGaugeWindow(remainingPercent: $0, resetsAt: nil) },
+             secondary: nil, isOutdated: false,
+             creditText: text, creditUnit: unit, creditsAreLow: isLow, creditsRefreshAt: refreshesAt,
+             creditsEstimateText: estimateText)
+    }
 
     public static func make(
         fiveHour: UsageGaugeWindow?,
@@ -106,6 +129,7 @@ public struct UsageGaugeReading: Equatable, Sendable {
         case .fiveHour: "5H"
         case .sevenDay: "7D"
         case .unlimited, .unavailable: ""
+        case .credits: creditUnit ?? ""
         }
     }
 
@@ -114,7 +138,7 @@ public struct UsageGaugeReading: Equatable, Sendable {
         switch lead {
         case .unlimited: 1
         case .unavailable: nil
-        case .fiveHour, .sevenDay: primary?.remainingPercent.map { $0 / 100 }
+        case .fiveHour, .sevenDay, .credits: primary?.remainingPercent.map { $0 / 100 }
         }
     }
 
@@ -122,6 +146,9 @@ public struct UsageGaugeReading: Equatable, Sendable {
         switch lead {
         case .unlimited: .unlimited
         case .unavailable: .unavailable
+        case .credits:
+            isOutdated ? .outdated
+                : primary?.remainingPercent.map { .forRemaining($0) } ?? (creditsAreLow ? .low : .plenty)
         case .fiveHour, .sevenDay:
             isOutdated ? .outdated : .forRemaining(primary?.remainingPercent)
         }
@@ -132,7 +159,7 @@ public struct UsageGaugeReading: Equatable, Sendable {
     public var barFraction: Double? {
         switch lead {
         case .fiveHour: secondary?.remainingPercent.map { $0 / 100 }
-        case .sevenDay, .unlimited: 1
+        case .sevenDay, .unlimited, .credits: 1
         case .unavailable: nil
         }
     }
@@ -141,7 +168,7 @@ public struct UsageGaugeReading: Equatable, Sendable {
         switch lead {
         case .fiveHour:
             isOutdated ? .outdated : .forRemaining(secondary?.remainingPercent)
-        case .sevenDay, .unlimited: .unlimited
+        case .sevenDay, .unlimited, .credits: .unlimited
         case .unavailable: .unavailable
         }
     }
@@ -150,6 +177,7 @@ public struct UsageGaugeReading: Equatable, Sendable {
         switch lead {
         case .unlimited: "∞"
         case .unavailable: "—"
+        case .credits: creditText ?? "—"
         case .fiveHour, .sevenDay:
             primary?.remainingPercent.map { "\(isEstimate ? "≈" : "")\(Int($0.rounded()))%" } ?? "—"
         }
@@ -768,7 +796,8 @@ public struct UsageGaugeCard: View {
                     resetText(primaryResetText, size: points(0.153))
                 }
                 Spacer(minLength: 4)
-                labelledValue(label: "5H", value: reading.primaryValueText,
+                labelledValue(label: reading.lead == .credits ? reading.primaryLabel : "5H",
+                              value: reading.primaryValueText,
                               size: showsLogo ? points(0.31, minimum: 18) : points(0.39, minimum: 18),
                               tint: liveTier(reading.primaryTier, percent: reading.primary?.remainingPercent) == .low
                                 && (look != .standard || reading.primaryTier == .low) ? lowColor : nil)
@@ -934,14 +963,33 @@ public struct UsageGaugeCard: View {
 public extension UsageGaugeReading {
     /// The same reading, drawn grey when it is no longer current.
     func markingOutdated(_ outdated: Bool) -> Self {
-        guard outdated, lead == .fiveHour || lead == .sevenDay else { return self }
-        return Self(lead: lead, primary: primary, secondary: secondary, isOutdated: true, isEstimate: isEstimate)
+        guard outdated, lead == .fiveHour || lead == .sevenDay || lead == .credits else { return self }
+        var marked = Self(lead: lead, primary: primary, secondary: secondary, isOutdated: true, isEstimate: isEstimate)
+        marked.creditText = creditText
+        marked.creditUnit = creditUnit
+        marked.creditsAreLow = creditsAreLow
+        marked.creditsRefreshAt = creditsRefreshAt
+        marked.creditsEstimateText = creditsEstimateText
+        return marked
     }
 
     /// The gauge for a product row, or nil when the agent counts credits
     /// rather than a remaining share.
-    static func from(provider: ProviderProductState) -> Self? {
-        if provider.quotas.contains(where: { $0.kind == .credits }) { return nil }
+    static func from(provider: ProviderProductState, language: AppLanguage = .simplifiedChinese) -> Self? {
+        if let credits = provider.quotas.first(where: { $0.kind == .credits }) {
+            // Credits get a gauge once a full scale is known, so the bar
+            // fills like every other agent's; AUV's window says it is an estimate.
+            guard let estimate = credits.creditEstimate,
+                  case let .remainingCredits(amount, _) = credits.value else { return nil }
+            return .credits(
+                text: CreditFormatter.exact(amount, language: language),
+                unit: language == .simplifiedChinese ? "积分" : "Credits",
+                isLow: false,
+                refreshesAt: credits.resetsAt,
+                estimatedPercent: estimate.fraction * 100,
+                estimateText: estimate.label(language: language)
+            ).markingOutdated(credits.freshness == .stale || credits.freshness == .unavailable)
+        }
         let five = provider.quotas.first { $0.kind == .fiveHour }
         let seven = provider.quotas.first { $0.kind == .sevenDay }
         let unlimited = provider.primaryQuota?.value == .unlimited
@@ -986,6 +1034,10 @@ public enum UsageGaugeText {
             return language == .simplifiedChinese ? "没有上限" : "No limit"
         case .unavailable:
             return ""
+        case .credits:
+            // The unit sits over the figure; the top-up date is on the bar.
+            // AUV's own window adds the estimated share here.
+            return reading.creditsEstimateText ?? ""
         case .fiveHour:
             return reading.primary?.resetsAt.map { time($0, language: language) } ?? ""
         case .sevenDay:
@@ -1002,6 +1054,9 @@ public enum UsageGaugeText {
         case .sevenDay: return ""
         case .unlimited: return "API"
         case .unavailable: return ""
+        case .credits:
+            guard let date = reading.creditsRefreshAt, date > Date() else { return "" }
+            return zh ? "\(day(date, language: language)) 刷新" : "Tops up \(day(date, language: language))"
         }
     }
 

@@ -202,6 +202,9 @@ struct MainWindowRootView: View {
         VStack(spacing: 0) {
             toolbar(height: barHeight)
             barRule
+            if let claudeSettings {
+                SafariBridgeNoticeView(model: claudeSettings, language: store.language, refreshAll: refreshAll)
+            }
             Group {
             switch navigation.destination {
             case .agents: agentsWorkspace
@@ -246,7 +249,7 @@ struct MainWindowRootView: View {
 
     private var versionFooter: some View {
         HStack {
-            if let version = AUVEdition.displayVersion() {
+            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
                 Text("AUV \(version)")
                     .font(AUVType.caption)
                     .foregroundStyle(.tertiary)

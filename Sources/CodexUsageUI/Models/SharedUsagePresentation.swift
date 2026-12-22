@@ -823,7 +823,8 @@ public enum SharedUsagePresentationPolicy {
 
         return SharedUsageCardPresentation(
             id: snapshot.id.rawValue,
-            providerName: snapshot.providerName,
+            providerName: snapshot.id == WebPageAgent.jimeng.connectorID
+                ? ProviderProductID.jimeng.displayName(in: language) : snapshot.providerName,
             planLabel: planLabel,
             connectionStatus: hasOnlyManualAvailability && presentedConnectionStatus.isHealthy
                 ? .disconnected
@@ -846,7 +847,11 @@ public enum SharedUsagePresentationPolicy {
                 )
             },
             availabilityLifecycle: availabilityLifecycle,
-            sourceDescription: availability?.sourceState == .authenticatedAccountWeb
+            sourceDescription: snapshot.id == LibTVUsageConnector.connectorID
+                ? language.libTVWebSourceLabel
+                : snapshot.id == WebPageAgent.grok.connectorID ? language.webPageSourceLabel(.grok)
+                : snapshot.id == WebPageAgent.jimeng.connectorID ? language.webPageSourceLabel(.jimeng)
+                : availability?.sourceState == .authenticatedAccountWeb
                 ? language.workBuddyAccountWebSource
                 : snapshot.id == GoogleAntigravityUsageConnector.connectorID
                     ? language.antigravitySourceLabel

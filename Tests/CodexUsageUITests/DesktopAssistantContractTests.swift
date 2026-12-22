@@ -135,11 +135,11 @@ struct DesktopAssistantContractTests {
         #expect(card.toolTip == card.accessibilityLabel)
     }
 
-    @Test("Automatic density forces Minimalist only at five providers")
+    @Test("Only Automatic follows the count; a chosen mode always holds")
     func densityResolution() {
         #expect(DesktopAssistantDensity.automatic.resolvedDensity(visibleProviderCount: 4) == .regular)
         #expect(DesktopAssistantDensity.automatic.resolvedDensity(visibleProviderCount: 5) == .minimalist)
-        #expect(DesktopAssistantDensity.regular.resolvedDensity(visibleProviderCount: 8) == .minimalist)
+        #expect(DesktopAssistantDensity.regular.resolvedDensity(visibleProviderCount: 8) == .regular)
         #expect(DesktopAssistantDensity.minimalist.resolvedDensity(visibleProviderCount: 1) == .minimalist)
         let storedManualPreference = DesktopAssistantDensity.regular
         _ = storedManualPreference.resolvedDensity(visibleProviderCount: 5)

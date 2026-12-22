@@ -15,15 +15,25 @@ struct M5RMXSAFARIG1ProductionExtensionTests {
         #expect(manifest["permissions"] as? [String] == [
             "nativeMessaging", "https://claude.ai/new*", "https://claude.ai/login*",
             "https://gemini.google.com/usage*",
+            "https://www.workbuddy.cn/profile/plans-usage*", "https://www.workbuddy.cn/login*",
+            "https://www.liblib.art/calculation*",
+            "https://grok.com/dashboard/usage*", "https://jimeng.jianying.com/ai-tool/home*",
         ])
         #expect(manifest["host_permissions"] == nil)
         let contentScripts = try #require(manifest["content_scripts"] as? [[String: Any]])
-        #expect(contentScripts.count == 3)
+        #expect(contentScripts.count == 7)
         #expect(contentScripts[0]["matches"] as? [String] == ["https://claude.ai/new*"])
-        // claude.ai's sign-in page gets only the script that says where it is.
-        #expect(contentScripts[1]["matches"] as? [String] == ["https://claude.ai/login*"])
+        // claude.ai's and WorkBuddy's sign-in pages get only the script that
+        // says where it is.
+        #expect(contentScripts[1]["matches"] as? [String] == [
+            "https://claude.ai/login*", "https://www.workbuddy.cn/login*",
+        ])
         #expect(contentScripts[1]["js"] as? [String] == ["Shared/sign-in-page.js"])
         #expect(contentScripts[2]["matches"] as? [String] == ["https://gemini.google.com/usage*"])
+        #expect(contentScripts[3]["matches"] as? [String] == ["https://www.workbuddy.cn/profile/plans-usage*"])
+        #expect(contentScripts[4]["matches"] as? [String] == ["https://www.liblib.art/calculation*"])
+        #expect(contentScripts[5]["matches"] as? [String] == ["https://grok.com/dashboard/usage*"])
+        #expect(contentScripts[6]["matches"] as? [String] == ["https://jimeng.jianying.com/ai-tool/home*"])
         for script in contentScripts {
             #expect(script["run_at"] as? String == "document_start")
             #expect(script["all_frames"] as? Bool == false)

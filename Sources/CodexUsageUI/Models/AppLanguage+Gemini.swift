@@ -36,11 +36,6 @@ extension AppLanguage {
             : "Safari 会在临时标签页打开 gemini.google.com/usage，读完即关闭。只带出两项用量百分比、各自的重置时间和套餐名；不读取任何对话、对话标题或账号名。"
     }
 
-    var geminiBridgeSetupHint: String {
-        self == .english
-            ? "Gemini uses the same Safari Bridge as Claude. Set it up in Claude's settings, then allow gemini.google.com for the AUV extension in Safari Settings › Websites."
-            : "Gemini 与 Claude 共用同一个 Safari Bridge。请先在 Claude 设置里完成 Bridge 设置，再到 Safari 设置 › 网站，为 AUV 扩展允许 gemini.google.com。"
-    }
 
     func geminiState(_ state: GeminiSettingsState) -> String {
         switch (self, state) {
@@ -58,10 +53,10 @@ extension AppLanguage {
         case (_, .needsSiteAccess): "Safari 还没有允许 AUV 扩展访问 gemini.google.com。"
         case (.english, .needsSignIn): "Sign in to Gemini in Safari, then sync again."
         case (_, .needsSignIn): "请先在 Safari 登录 Gemini，再同步一次。"
-        case (.english, .bridgeUnavailable): "The Safari Bridge is not answering. Check it in Claude's settings."
-        case (_, .bridgeUnavailable): "Safari Bridge 没有响应，请在 Claude 设置里检查。"
-        case (.english, .versionMismatch): "AUV and the Safari Bridge are different releases. Install them together."
-        case (_, .versionMismatch): "AUV 与 Safari Bridge 版本不一致，请一起安装。"
+        case (.english, .bridgeUnavailable): "The AUV extension in Safari is not answering. The fix is at the top of this window."
+        case (_, .bridgeUnavailable): "Safari 里的 AUV 扩展没有回应，修复方法在窗口顶部。"
+        case (.english, .versionMismatch): "The AUV extension in Safari is an older release. The fix is at the top of this window."
+        case (_, .versionMismatch): "Safari 里的 AUV 扩展是旧版本，修复方法在窗口顶部。"
         case (.english, .pageUnreadable): "The Usage page opened, but its usage could not be read."
         case (_, .pageUnreadable): "用量页打开了，但读不出用量。"
         case (.english, .failed): "The last read did not finish. AUV will try again."

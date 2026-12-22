@@ -371,12 +371,29 @@ public struct ClaudeSafariHostIPCResponse: Codable, Equatable, Sendable {
     public let observation: ClaudeBrowserObservationEnvelope?
     /// Set instead of `observation` for a Gemini read; never both.
     public let geminiObservation: GeminiBrowserObservationEnvelope?
+    /// Set instead of `observation` for a WorkBuddy read; never with another.
+    public let workbuddyObservation: WorkBuddyBrowserObservationEnvelope?
+    /// Set instead of `observation` for a LibTV read; never with another.
+    public let libtvObservation: LibTVBrowserObservationEnvelope?
+    /// Set instead of `observation` for a Grok or Jimeng read; never with another.
+    public let grokObservation: GrokBrowserObservationEnvelope?
+    public let jimengObservation: JimengBrowserObservationEnvelope?
     public let automationEvent: ClaudeBrowserAutomationEvent?
     public let providerFailureReason: ClaudeBrowserProviderFailureReason?
     public let failureReason: ClaudeSafariHostIPCFailureReason?
     public let verificationStage: ClaudeSafariHostIPCVerificationStage?
     public let runtimeDescriptor: ClaudeSafariHostIPCRuntimeDescriptor?
     public let occurredAt: String
+
+    /// Whose observation this carries, with the request each names: one at
+    /// most in a valid response.
+    public var observedRequestIDs: [BrowserUsageProvider: String] {
+        [
+            .claude: observation?.requestID, .gemini: geminiObservation?.requestID,
+            .workbuddy: workbuddyObservation?.requestID, .libtv: libtvObservation?.requestID,
+            .grok: grokObservation?.requestID, .jimeng: jimengObservation?.requestID,
+        ].compactMapValues { $0 }
+    }
 
     public init(
         responseID: String = UUID().uuidString.lowercased(),
@@ -385,6 +402,10 @@ public struct ClaudeSafariHostIPCResponse: Codable, Equatable, Sendable {
         outcome: ClaudeSafariHostIPCOutcome,
         observation: ClaudeBrowserObservationEnvelope? = nil,
         geminiObservation: GeminiBrowserObservationEnvelope? = nil,
+        workbuddyObservation: WorkBuddyBrowserObservationEnvelope? = nil,
+        libtvObservation: LibTVBrowserObservationEnvelope? = nil,
+        grokObservation: GrokBrowserObservationEnvelope? = nil,
+        jimengObservation: JimengBrowserObservationEnvelope? = nil,
         automationEvent: ClaudeBrowserAutomationEvent? = nil,
         providerFailureReason: ClaudeBrowserProviderFailureReason? = nil,
         failureReason: ClaudeSafariHostIPCFailureReason? = nil,
@@ -399,6 +420,10 @@ public struct ClaudeSafariHostIPCResponse: Codable, Equatable, Sendable {
         self.outcome = outcome
         self.observation = observation
         self.geminiObservation = geminiObservation
+        self.workbuddyObservation = workbuddyObservation
+        self.libtvObservation = libtvObservation
+        self.grokObservation = grokObservation
+        self.jimengObservation = jimengObservation
         self.automationEvent = automationEvent
         self.providerFailureReason = providerFailureReason
         self.failureReason = failureReason
@@ -420,13 +445,8 @@ public struct ClaudeSafariHostIPCResponse: Codable, Equatable, Sendable {
             else { return false }
         }
         // At most one provider's observation, matched to this request.
-        let observationRequestID: String?
-        switch (observation, geminiObservation) {
-        case (nil, nil): observationRequestID = nil
-        case let (claude?, nil): observationRequestID = claude.requestID.lowercased()
-        case let (nil, gemini?): observationRequestID = gemini.requestID.lowercased()
-        default: return false
-        }
+        guard observedRequestIDs.count <= 1 else { return false }
+        let observationRequestID = observedRequestIDs.first?.value.lowercased()
         let hasObservation = observationRequestID != nil
         switch outcome {
         case .companionVerified:

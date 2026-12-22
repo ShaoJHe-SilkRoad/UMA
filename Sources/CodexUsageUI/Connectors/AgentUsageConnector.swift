@@ -36,6 +36,9 @@ enum AgentProviderOrder {
         case "workbuddy": 200
         case "antigravity": 250
         case "gemini": 260
+        case "libtv": 270
+        case "grok": 280
+        case "jimeng": 290
         case "manus": 300
         case "cursor": 400
         case "kimi": 500

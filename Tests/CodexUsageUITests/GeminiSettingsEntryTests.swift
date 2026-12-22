@@ -96,10 +96,13 @@ struct GeminiSettingsEntryTests {
 
         // SwiftUI does not carry accessibility identifiers onto AppKit views
         // in a hosted Form, and tests have no accessibility client. The Agents
-        // pane has no other switch, and pressing this one must turn Gemini on,
-        // which is what proves it is Gemini's.
+        // pane has no other switches but the other web agents', which follow
+        // Gemini's, and pressing the first must turn Gemini on, which is what
+        // proves it is Gemini's.
         let switches = descendants(controller.view).compactMap { $0 as? NSSwitch }
-        #expect(switches.count == 1, "Settings › Agents must show one switch, Gemini's")
+        let expected = 1 + (WorkBuddyWebSettingsModel.current == nil ? 0 : 1)
+            + (LibTVWebSettingsModel.current == nil ? 0 : 1) + WebPageSettingsModel.current.count
+        #expect(switches.count == expected, "Settings › Agents must show Gemini's switch, then the other web agents'")
         let control = try #require(switches.first, "Settings › Agents must show Gemini's switch")
         #expect(control.state == NSControl.StateValue.off)
         #expect(await reads.count == 0, "Nothing is read before the person turns Gemini on")

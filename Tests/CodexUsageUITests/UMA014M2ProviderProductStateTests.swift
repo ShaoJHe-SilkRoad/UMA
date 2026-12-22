@@ -7,7 +7,7 @@ struct UMA014M2ProviderProductStateTests {
     private let epoch = Date(timeIntervalSince1970: 1_788_134_400)
 
     @Test
-    func catalogIsExactlyFiveAdmittedProductsInStableOrder() {
+    func catalogIsExactlySixAdmittedProductsInStableOrder() {
         let reduction = ProviderProductStatePolicy.reduce(
             snapshots: [],
             admissions: [],
@@ -19,7 +19,7 @@ struct UMA014M2ProviderProductStateTests {
         )
 
         let productIDs: [ProviderProductID] = [
-            .codex, .claude, .workBuddy, .antigravity, .gemini,
+            .codex, .claude, .workBuddy, .antigravity, .gemini, .libTV, .grok, .jimeng,
         ]
         #expect(reduction.inventory.providers.map { $0.id } == productIDs)
         #expect(reduction.inventory.agentWorkspaceProviders.isEmpty)
@@ -244,6 +244,10 @@ struct UMA014M2ProviderProductStateTests {
             ClaudeCodeUsageConnector.connectorID,
             GoogleAntigravityUsageConnector.connectorID,
             GeminiUsageConnector.connectorID,
+            WorkBuddyUsageConnector.connectorID,
+            LibTVUsageConnector.connectorID,
+            WebPageAgent.grok.connectorID,
+            WebPageAgent.jimeng.connectorID,
         ]))
         #expect(!UsageMonitorRuntime.productionConnectorIDs.contains(
             WorkBuddyAccountWebCreditsConnector.connectorID
@@ -506,6 +510,7 @@ struct UMA014M2ProviderProductStateTests {
                 CodexUsageConnector.connectorID,
                 ClaudeCodeUsageConnector.connectorID,
                 WorkBuddyAccountWebCreditsConnector.connectorID,
+                WorkBuddyUsageConnector.connectorID,
                 GoogleAntigravityUsageConnector.connectorID,
             ]),
             previousCards: previousCards,
@@ -612,7 +617,7 @@ struct UMA014M2ProviderProductStateTests {
             provenance: .authenticatedAccountWeb(observedAt: epoch)
         )
         return AgentUsageSnapshot(
-            id: WorkBuddyAccountWebCreditsConnector.connectorID,
+            id: WorkBuddyUsageConnector.connectorID,
             providerName: "WorkBuddy",
             state: .ready,
             capturedAt: epoch,

@@ -242,14 +242,14 @@ struct UMA014InfraFoundationTests {
         let development = try #require(plist["Development"] as? [String: Any])
         let frozen = try #require(plist["FrozenProduction"] as? [String: Any])
         let safari = try #require(plist["SafariCompatibility"] as? [String: Any])
-        #expect(development["MarketingVersion"] as? String == "1.0.3")
+        #expect(development["MarketingVersion"] as? String == "1.0.7")
         #expect(development["BundleIdentifier"] as? String == "com.silkrd.uma.dev.uma014")
-        #expect(frozen["MarketingVersion"] as? String == "0.15.4")
+        #expect(frozen["MarketingVersion"] as? String == "0.15.8")
         #expect(
             frozen["SourceCommit"] as? String
-                == "3b67471d4c61c93a6b65b28bd1201297fb222c5e"
+                == "436d1cacc19943013a8e3efc09d0ffd60155ab70"
         )
-        #expect(safari["HostMarketingVersion"] as? String == "0.15.4")
+        #expect(safari["HostMarketingVersion"] as? String == "0.15.8")
         #expect(safari["CompanionMarketingVersion"] as? String == "1.4.0")
         #expect(safari["ProtocolVersion"] as? String == "2")
         #expect(
@@ -314,7 +314,7 @@ struct UMA014InfraFoundationTests {
         let script = Self.repositoryRoot.appendingPathComponent(
             "script/read_uma_product_version.sh"
         )
-        #expect(try Self.run(script, "Development.MarketingVersion") == "1.0.3")
+        #expect(try Self.run(script, "Development.MarketingVersion") == "1.0.7")
         #expect(try Self.run(script, "SafariCompatibility.ProtocolVersion") == "2")
         #expect(throws: VersionReaderFailure.self) {
             _ = try Self.run(script, "Development.Unknown")

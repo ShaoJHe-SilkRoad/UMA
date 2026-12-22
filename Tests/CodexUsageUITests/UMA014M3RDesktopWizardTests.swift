@@ -99,14 +99,39 @@ struct UMA014M3RDesktopWizardTests {
         #expect(menu.identifier?.rawValue == "uma.desktop-wizard.context")
         #expect(menu.items.map(\.title).contains("Enabled"))
         #expect(menu.items.map(\.title).contains("Always on Top"))
-        #expect(menu.items.map(\.title).contains("Density"))
+        #expect(menu.items.map(\.title).contains("Display mode"))
         #expect(
             ["Show Desktop Assistant", "Hide Desktop Assistant"]
                 .contains(menu.items.first?.title ?? "")
         )
-        let densityMenu = try #require(menu.item(withTitle: "Density")?.submenu)
-        #expect(densityMenu.items.map(\.title) == ["Automatic", "Regular", "Minimalist"])
+        let densityMenu = try #require(menu.item(withTitle: "Display mode")?.submenu)
+        #expect(densityMenu.items.map(\.title) == ["Automatic", "Regular", "Minimalist", "", "Ultra Small"])
         #expect(densityMenu.item(withTitle: "Automatic")?.state == .on)
+    }
+
+    @MainActor
+    @Test("Right-click opens AUV and runs Refresh All, above the assistant's own controls")
+    func contextMenuShellActions() throws {
+        let suite = "UMA014M3R.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let controller = DesktopAssistantPanelController(defaults: defaults)
+        defer {
+            controller.tearDown()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        var opened = 0, refreshed = 0
+        controller.setShellActions(openMainWindow: { opened += 1 }, refreshAll: { refreshed += 1 })
+        controller.update(cards: [card])
+
+        let menu = try #require(controller.assistantPanelForTesting.contentView?.menu)
+        menu.delegate?.menuNeedsUpdate?(menu)
+        #expect(Array(menu.items.prefix(2)).map(\.title) == ["Open AUV", "Refresh All"])
+        #expect(menu.items[2].isSeparatorItem)
+        for (title, count) in [("Open AUV", { opened }), ("Refresh All", { refreshed })] {
+            let item = try #require(menu.item(withTitle: title))
+            #expect(NSApplication.shared.sendAction(try #require(item.action), to: item.target, from: item))
+            #expect(count() == 1)
+        }
     }
 
     @MainActor
@@ -132,7 +157,7 @@ struct UMA014M3RDesktopWizardTests {
         ))
         #expect(controller.isAlwaysOnTop == !previousAlwaysOnTop)
 
-        let densityMenu = try #require(menu.item(withTitle: "Density")?.submenu)
+        let densityMenu = try #require(menu.item(withTitle: "Display mode")?.submenu)
         let minimalist = try #require(densityMenu.item(withTitle: "Minimalist"))
         let minimalistAction = try #require(minimalist.action)
         #expect(NSApplication.shared.sendAction(
@@ -168,8 +193,8 @@ struct UMA014M3RDesktopWizardTests {
         #expect(["显示桌面助手", "隐藏桌面助手"].contains(menu.items.first?.title ?? ""))
         #expect(menu.item(withTitle: "已启用") != nil)
         #expect(menu.item(withTitle: "始终置顶") != nil)
-        let densityMenu = try #require(menu.item(withTitle: "密度")?.submenu)
-        #expect(densityMenu.items.map(\.title) == ["自动", "常规", "极简"])
+        let densityMenu = try #require(menu.item(withTitle: "显示模式")?.submenu)
+        #expect(densityMenu.items.map(\.title) == ["自动", "常规", "极简", "", "超小"])
     }
 
     @Test("Wizard selection routes directly to the canonical Agent workspace")
@@ -298,7 +323,7 @@ struct UMA014M3RDesktopWizardTests {
         #expect(presentedMenus.allSatisfy {
             $0.identifier?.rawValue == "uma.desktop-wizard.context"
                 && $0.item(withTitle: "Always on Top") != nil
-                && $0.item(withTitle: "Density")?.submenu != nil
+                && $0.item(withTitle: "Display mode")?.submenu != nil
         })
     }
 

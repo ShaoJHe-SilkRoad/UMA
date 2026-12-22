@@ -134,9 +134,15 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
     private let panel: DesktopAssistantPanel
     private var preferenceStore: ApplicationPreferences
     private var onSelectProvider: ((String) -> Void)?
+    /// The two things people come to the app for most, from the right-click
+    /// menu: the main window, and Refresh All.
+    private var onOpenMainWindow: (() -> Void)?
+    private var onRefreshAll: (() -> Void)?
     private var preferences: DesktopAssistantPreferences
     private var showsStatusIndicator: Bool
     private var showsPercentageRail: Bool
+    /// Every agent, and those shown: the person may limit how many.
+    private var allCards: [DesktopAssistantCard] = []
     private var cards: [DesktopAssistantCard] = []
     private var renderedDensity: DesktopAssistantResolvedDensity?
     private var moveObserver: NSObjectProtocol?
@@ -191,6 +197,11 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         onSelectProvider = handler
     }
 
+    func setShellActions(openMainWindow: @escaping () -> Void, refreshAll: @escaping () -> Void) {
+        onOpenMainWindow = openMainWindow
+        onRefreshAll = refreshAll
+    }
+
     var isEnabled: Bool { preferences.isEnabled }
     var isVisible: Bool { panel.isVisible }
     var isAlwaysOnTop: Bool { preferences.isAlwaysOnTop }
@@ -212,13 +223,13 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
     }
     var assistantPanelForTesting: DesktopAssistantPanel { panel }
 
-    func update(cards: [DesktopAssistantCard]) {
+    func update(cards all: [DesktopAssistantCard]) {
+        allCards = all
+        let cards = shownCards()
         let cardsChanged = cards != self.cards
         let previousCount = self.cards.count
         self.cards = cards
-        let resolvedDensity = preferences.density.resolvedDensity(
-            visibleProviderCount: cards.count
-        )
+        let resolvedDensity = preferences.resolvedDensity(shownCount: cards.count)
         let densityChanged = renderedDensity != resolvedDensity
         if cardsChanged || densityChanged {
             installContent(density: resolvedDensity)
@@ -231,6 +242,22 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         } else {
             if panel.isVisible { hide(savePosition: false) }
         }
+    }
+
+    private func shownCards() -> [DesktopAssistantCard] {
+        DesktopAssistantCard.shown(allCards, limit: preferences.maximumShown, lowFirst: preferences.showsLowFirst)
+    }
+
+    var allowsUltraSmall: Bool { preferences.allowsUltraSmall }
+    var resolvedDensity: DesktopAssistantResolvedDensity { preferences.resolvedDensity(shownCount: cards.count) }
+    var shownAgentIDs: [String] { cards.map(\.id) }
+
+    func setAllowsUltraSmall(_ allows: Bool) {
+        guard preferences.allowsUltraSmall != allows else { return }
+        preferences.allowsUltraSmall = allows
+        persist()
+        installContent(density: resolvedDensity)
+        repairFrame(for: resolvedDensity, preserveSavedPosition: true)
     }
 
     func setEnabled(_ isEnabled: Bool) {
@@ -262,7 +289,6 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         guard preferences.density != density else { return }
         preferences.density = density
         persist()
-        let resolvedDensity = density.resolvedDensity(visibleProviderCount: cards.count)
         installContent(density: resolvedDensity)
         repairFrame(for: resolvedDensity, preserveSavedPosition: true)
     }
@@ -354,6 +380,26 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
             language == .simplifiedChinese ? chinese : english
         }
 
+        if onOpenMainWindow != nil {
+            let openItem = NSMenuItem(
+                title: localized("Open AUV", "打开 AUV"),
+                action: #selector(openMainWindowFromContextMenu),
+                keyEquivalent: ""
+            )
+            openItem.target = self
+            menu.addItem(openItem)
+        }
+        if onRefreshAll != nil {
+            let refreshItem = NSMenuItem(
+                title: localized("Refresh All", "全部刷新"),
+                action: #selector(refreshAllFromContextMenu),
+                keyEquivalent: ""
+            )
+            refreshItem.target = self
+            menu.addItem(refreshItem)
+        }
+        if onOpenMainWindow != nil || onRefreshAll != nil { menu.addItem(.separator()) }
+
         let visibilityItem = NSMenuItem(
             title: panel.isVisible
                 ? localized("Hide Desktop Assistant", "隐藏桌面助手")
@@ -385,11 +431,11 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         let densityItem = NSMenuItem(
-            title: localized("Density", "密度"),
+            title: localized("Display mode", "显示模式"),
             action: nil,
             keyEquivalent: ""
         )
-        let densityMenu = NSMenu(title: localized("Density", "密度"))
+        let densityMenu = NSMenu(title: localized("Display mode", "显示模式"))
         for density in DesktopAssistantDensity.allCases {
             let item = NSMenuItem(
                 title: density.contextMenuTitle(language: language),
@@ -401,8 +447,27 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
             item.state = preferences.density == density ? .on : .off
             densityMenu.addItem(item)
         }
+        densityMenu.addItem(.separator())
+        let ultraSmallItem = NSMenuItem(
+            title: localized("Ultra Small", "超小"),
+            action: #selector(toggleUltraSmallFromContextMenu),
+            keyEquivalent: ""
+        )
+        ultraSmallItem.target = self
+        ultraSmallItem.state = preferences.allowsUltraSmall ? .on : .off
+        ultraSmallItem.isEnabled = preferences.density != .regular
+        densityMenu.autoenablesItems = false
+        densityMenu.addItem(ultraSmallItem)
         densityItem.submenu = densityMenu
         menu.addItem(densityItem)
+    }
+
+    @objc private func openMainWindowFromContextMenu() {
+        onOpenMainWindow?()
+    }
+
+    @objc private func refreshAllFromContextMenu() {
+        onRefreshAll?()
     }
 
     @objc private func toggleVisibilityFromContextMenu() {
@@ -417,6 +482,10 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         setAlwaysOnTop(!preferences.isAlwaysOnTop)
     }
 
+    @objc private func toggleUltraSmallFromContextMenu() {
+        setAllowsUltraSmall(!preferences.allowsUltraSmall)
+    }
+
     @objc private func selectDensityFromContextMenu(_ sender: NSMenuItem) {
         guard let rawValue = sender.representedObject as? String,
               let density = DesktopAssistantDensity(rawValue: rawValue) else { return }
@@ -429,9 +498,7 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
 
     private func show() {
         guard !panel.isVisible else { return }
-        let resolvedDensity = preferences.density.resolvedDensity(
-            visibleProviderCount: cards.count
-        )
+        let resolvedDensity = preferences.resolvedDensity(shownCount: cards.count)
         repairFrame(for: resolvedDensity, preserveSavedPosition: true)
         panel.orderFrontRegardless()
     }
@@ -462,9 +529,7 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let density = self.preferences.density.resolvedDensity(
-                    visibleProviderCount: self.cards.count
-                )
+                let density = self.preferences.resolvedDensity(shownCount: self.cards.count)
                 self.repairFrame(for: density, preserveSavedPosition: true)
             }
         }
@@ -492,7 +557,7 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         AUVLookState.shared.apply(
             AUVLook(rawValue: preferenceStore.value(for: UMAApplicationPreferenceKeys.look)) ?? .standard
         )
-        let density = preferences.density.resolvedDensity(visibleProviderCount: cards.count)
+        let density = preferences.resolvedDensity(shownCount: cards.count)
         installContent(density: density)
         repairFrame(for: density, preserveSavedPosition: true)
     }
@@ -510,13 +575,17 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
             || updatedShowsPercentageRail != showsPercentageRail else { return }
         let enabledChanged = updated.isEnabled != preferences.isEnabled
         let levelChanged = updated.isAlwaysOnTop != preferences.isAlwaysOnTop
-        let densityChanged = updated.density != preferences.density
+        let densityBefore = resolvedDensity
         let positionChanged = updated.position != preferences.position
         let displayChanged = updatedShowsStatusIndicator != showsStatusIndicator
             || updatedShowsPercentageRail != showsPercentageRail
         preferences = updated
         showsStatusIndicator = updatedShowsStatusIndicator
         showsPercentageRail = updatedShowsPercentageRail
+        let shown = shownCards()
+        let cardsChanged = shown.map(\.id) != cards.map(\.id)
+        cards = shown
+        let densityChanged = resolvedDensity != densityBefore
 
         if enabledChanged {
             shouldBeVisible = updated.isEnabled
@@ -524,14 +593,14 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         if levelChanged {
             panel.level = updated.isAlwaysOnTop ? .floating : .normal
         }
-        if densityChanged || displayChanged {
-            let density = updated.density.resolvedDensity(visibleProviderCount: cards.count)
+        if densityChanged || displayChanged || cardsChanged {
+            let density = updated.resolvedDensity(shownCount: cards.count)
             installContent(density: density)
-            if densityChanged {
+            if densityChanged || cardsChanged {
                 repairFrame(for: density, preserveSavedPosition: true)
             }
         } else if positionChanged {
-            let density = updated.density.resolvedDensity(visibleProviderCount: cards.count)
+            let density = updated.resolvedDensity(shownCount: cards.count)
             repairFrame(for: density, preserveSavedPosition: true)
         }
 
@@ -647,7 +716,9 @@ private extension DesktopAssistantDensity {
 }
 
 private extension DesktopAssistantPreferences.Keys {
-    static let all: Set<String> = [isEnabled, isAlwaysOnTop, density, position]
+    static let all: Set<String> = [
+        isEnabled, isAlwaysOnTop, density, position, allowsUltraSmall, maximumShown, showsLowFirst,
+    ]
 }
 
 private extension NSRect {

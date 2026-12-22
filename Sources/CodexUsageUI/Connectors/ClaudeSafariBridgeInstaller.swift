@@ -46,10 +46,13 @@ struct ClaudeSafariBridgeIdentity: Equatable, Sendable {
     }
 }
 
-enum ClaudeSafariBridgeInstallError: Error, Equatable {
+public enum ClaudeSafariBridgeInstallError: Error, Equatable, Sendable {
     case notBundled
     case appNotInApplications
     case copyFailed
+    /// An old copy could not be moved to the Trash: still open, or in a
+    /// folder that needs the administrator's password.
+    case oldCopyInUse
     case launchFailed
     case removeFailed
 }
@@ -113,6 +116,17 @@ struct ClaudeSafariBridgeInstaller {
         }
     }
 
+    /// Copies macOS knows of outside the Applications folders: in the Trash,
+    /// on an install disk, on an external drive. Safari can list the
+    /// extension of any of them, which is how it shows two.
+    var strayCopies: [URL] {
+        let kept = Set(installed.map(\.standardizedFileURL))
+        return installedCopies().filter { url in
+            !kept.contains(url.standardizedFileURL)
+                && !url.standardizedFileURL.path.hasPrefix(appBundle.standardizedFileURL.path + "/")
+        }
+    }
+
     func status() -> ClaudeSafariBridgeStatus {
         let copies = installed
         let pinned = copies.filter { identity($0) == expected }
@@ -154,10 +168,19 @@ struct ClaudeSafariBridgeInstaller {
         guard runsFromApplications else { throw ClaudeSafariBridgeInstallError.appNotInApplications }
         let target = destination()
         await quitRunning()
+        // A copy already in the Trash stays there, but Safari is told to
+        // forget its extension, so it cannot keep loading the old one.
+        for copy in strayCopies where copy.standardizedFileURL.path.contains("/.Trash/") {
+            forget(copy)
+        }
         do {
             try fileManager.createDirectory(
                 at: target.deletingLastPathComponent(), withIntermediateDirectories: true
             )
+        } catch {
+            throw ClaudeSafariBridgeInstallError.copyFailed
+        }
+        do {
             // Every other copy goes too: Safari may load the extension from
             // any copy it knows of, and an old one left beside the new one is
             // how an update can seem not to take.
@@ -169,6 +192,10 @@ struct ClaudeSafariBridgeInstaller {
                 forget(target)
                 try discard(target)
             }
+        } catch {
+            throw ClaudeSafariBridgeInstallError.oldCopyInUse
+        }
+        do {
             try fileManager.copyItem(at: bundledBridge, to: target)
         } catch {
             throw ClaudeSafariBridgeInstallError.copyFailed
@@ -253,7 +280,54 @@ enum ClaudeSafariBridgeProcess {
     /// running holds its app open: the Finder then refuses to trash it, and a
     /// copy AUV has trashed keeps serving Safari's extension from the Trash.
     static func quit(bundleIdentifier: String) async {
+        await stop(NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier))
+    }
+
+    /// Has the Bridge running before a request. A copy that runs from the
+    /// Trash cannot answer AUV, so it makes way for the installed one.
+    static func wake(bundleIdentifier: String) async -> Bool {
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
+        var servesAUV = false
+        for app in running {
+            guard let copy = trashedCopy(of: app) else { servesAUV = true; continue }
+            await stop([app])
+            forget(copy)
+        }
+        if servesAUV { return true }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else {
+            return false
+        }
+        // The list of running apps can miss one that does run. Opening that
+        // again registers it anew, and macOS then ends its Safari extension in
+        // the middle of a read, which Safari did not recover from (2026-12-22).
+        if isRunning(url, executablePaths: runningExecutablePaths()) { return true }
+        return await launch(url)
+    }
+
+    /// Whether any process runs this app's own program.
+    nonisolated static func isRunning(_ app: URL, executablePaths: [String]) -> Bool {
+        let folder = app.resolvingSymlinksInPath().path + "/Contents/MacOS/"
+        return executablePaths.contains { $0.hasPrefix(folder) }
+    }
+
+    /// The program of every process of this user, from the kernel.
+    nonisolated static func runningExecutablePaths() -> [String] {
+        let expected = proc_listallpids(nil, 0)
+        guard expected > 0 else { return [] }
+        var pids = [pid_t](repeating: 0, count: Int(expected) + 64)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
+        guard count > 0 else { return [] }
+        return pids.prefix(Int(count)).compactMap(executablePath)
+    }
+
+    nonisolated static func executablePath(of pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        return String(decoding: buffer.prefix(Int(length)).map(UInt8.init(bitPattern:)), as: UTF8.self)
+    }
+
+    static func stop(_ running: [NSRunningApplication]) async {
         await stop(
             count: running.count,
             terminate: { running[$0].terminate() },
@@ -318,10 +392,49 @@ enum ClaudeSafariBridgeProcess {
     /// The Bridge has no window; starting it once is what makes Safari list
     /// its extension.
     static func launch(_ url: URL) async -> Bool {
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = false
-        configuration.addsToRecentItems = false
-        return (try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration)) != nil
+        await launch(
+            open: {
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = false
+                configuration.addsToRecentItems = false
+                return try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+            },
+            trashedCopy: { trashedCopy(of: $0) },
+            stop: { app, copy in
+                await stop([app])
+                forget(copy)
+            }
+        )
+    }
+
+    /// Right after an update macOS may start the copy just moved to the Trash,
+    /// though it was asked for the new one: Launch Services still knows the old
+    /// app under this path. Its release does not match AUV's, so every read is
+    /// refused. That copy is stopped and forgotten, and the new one opened.
+    static func launch<App>(
+        open: () async -> App?,
+        trashedCopy: (App) -> URL?,
+        stop: (App, URL) async -> Void
+    ) async -> Bool {
+        for _ in 0..<3 {
+            guard let app = await open() else { return false }
+            guard let copy = trashedCopy(app) else { return true }
+            await stop(app, copy)
+        }
+        return false
+    }
+
+    /// Where a running copy's app lies now, if that is in the Trash. Its
+    /// `bundleURL` keeps saying where it was started from.
+    static func trashedCopy(of app: NSRunningApplication) -> URL? {
+        executablePath(of: app.processIdentifier).flatMap { trashedApp(executablePath: $0) }
+    }
+
+    nonisolated static func trashedApp(executablePath: String) -> URL? {
+        guard executablePath.contains("/.Trash/") || executablePath.contains("/.Trashes/"),
+              let end = executablePath.range(of: ".app/Contents/MacOS/")
+        else { return nil }
+        return URL(fileURLWithPath: executablePath[..<end.lowerBound] + ".app", isDirectory: true)
     }
 
     /// claude.ai's sign-in page, which goes on to the Usage page once the
@@ -335,14 +448,14 @@ enum ClaudeSafariBridgeProcess {
         _ = try? await NSWorkspace.shared.open([page], withApplicationAt: safari, configuration: .init())
     }
 
-    /// SafariServices declares these completion handlers main-actor isolated
-    /// but calls them on its own XPC queue, so any closure handed to them traps
-    /// (builds 2026111502 and 2026111503 quit that way). The async forms
-    /// resume a continuation instead, which carries no such check.
+    /// Always unknown. `SFSafariExtensionManager.stateOfSafariExtension` is
+    /// only answered for the app that contains the extension; from AUV it
+    /// either fails or, on macOS 27.2.1, raises an Objective-C exception
+    /// ("unrecognized selector" on its XPC proxy) that Swift cannot catch,
+    /// and AUV quit at launch (build 2026122013). The notices already treat
+    /// an unknown state by what the readers report.
     nonisolated static func extensionEnabled() async -> Bool? {
-        try? await SFSafariExtensionManager.stateOfSafariExtension(
-            withIdentifier: ClaudeSafariBridgeInstaller.extensionIdentifier
-        ).isEnabled
+        nil
     }
 
     nonisolated static func showExtensionPreferences() async -> Bool {
@@ -406,6 +519,10 @@ enum ClaudeSafariBridgeCopy {
             return chinese
                 ? ("Safari 助手没有启动", "已复制到“应用程序”，但没能启动。请在“访达”中打开“AUV Safari Bridge”一次。")
                 : ("The Safari Bridge didn't start", "It was copied to Applications but didn't start. Open “AUV Safari Bridge” once in the Finder.")
+        case .oldCopyInUse:
+            return chinese
+                ? ("旧的 Safari 助手删不掉", "它可能还开着，或者放在需要电脑密码才能改的文件夹里。请先在 Safari 里按 ⌘Q 退出 Safari，再点“再试一次”。主窗口顶部有完整的手动步骤。")
+                : ("The old Safari helper couldn't be removed", "It may still be open, or sit in a folder that needs your Mac's password. Quit Safari with ⌘Q, then choose Try Again. The top of the main window has every manual step.")
         case .removeFailed:
             return chinese
                 ? ("无法卸载 Safari 助手", "AUV 没能把“AUV Safari Bridge”移到废纸篓。请退出 Safari 后再试。")

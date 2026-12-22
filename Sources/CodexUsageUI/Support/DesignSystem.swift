@@ -104,7 +104,6 @@ enum UsageSettingsSizing {
 }
 
 enum AppTypographyFamily: Equatable {
-    case serif
     case system
     case monospaced
 }
@@ -179,10 +178,7 @@ enum AppTypographyRole {
         if usesMonospacedDesign {
             return .monospaced
         }
-        if usesTabularDigits {
-            return .system
-        }
-        return .serif
+        return .system
     }
 
     var usesTabularDigits: Bool {
@@ -195,11 +191,9 @@ enum AppTypographyRole {
     }
 }
 
-/// Package-safe serif-led application typography. Anthropic Serif is not
-/// system-registered and UMA has no redistribution authority for private app
-/// assets, so public macOS system-serif design resolution supplies the visual
-/// identity and native CJK cascade. Exact values stay in system tabular sans;
-/// SF Mono remains restricted to technical content.
+/// The older views' type, in the system face like `AUVType`: a serif left over
+/// from the first design stood next to it on the agents' pages. Exact values
+/// are tabular; SF Mono is for technical content only.
 public enum AppTypography {
     /// PreviewRendererTool uses this to exercise large-text layout without
     /// mutating the user's system accessibility preferences. Production UMA
@@ -224,8 +218,6 @@ public enum AppTypography {
         language: AppLanguage = .english
     ) -> Font {
         let font = switch role.family {
-        case .serif:
-            font(role.size, weight: role.weight, language: language)
         case .system:
             systemFont(role.size, weight: role.weight)
         case .monospaced:
@@ -238,7 +230,7 @@ public enum AppTypography {
         _ size: CGFloat,
         weight: Font.Weight = .regular,
         language _: AppLanguage = .simplifiedChinese,
-        design: Font.Design = .serif
+        design: Font.Design = .default
     ) -> Font {
         .system(
             size: size * previewPointSizeScale,
@@ -289,16 +281,7 @@ public enum AppTypography {
                 weight: nsFontWeight(role.weight)
             )
         }
-        let systemFont = NSFont.systemFont(
-            ofSize: role.size,
-            weight: nsFontWeight(role.weight)
-        )
-        guard role.family == .serif,
-              let descriptor = systemFont.fontDescriptor.withDesign(.serif),
-              let serifFont = NSFont(descriptor: descriptor, size: role.size) else {
-            return systemFont
-        }
-        return serifFont
+        return NSFont.systemFont(ofSize: role.size, weight: nsFontWeight(role.weight))
     }
 
     public static func menuBarNSFont() -> NSFont {

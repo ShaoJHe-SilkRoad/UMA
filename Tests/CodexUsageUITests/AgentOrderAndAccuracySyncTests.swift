@@ -60,10 +60,10 @@ struct PeriodicAccuracySyncTests {
         let preferences = ApplicationPreferences.inMemory()
         #expect(UsageMonitorRuntime.claudeAutomaticSyncInterval(preferences: preferences) == nil)
         preferences.set(true, for: UMAApplicationPreferenceKeys.automaticBackgroundRefresh)
-        #expect(UsageMonitorRuntime.claudeAutomaticSyncInterval(preferences: preferences) == TimeInterval(900))
-        preferences.set(UMABackgroundRefreshInterval.fiveMinutes.rawValue,
-                        for: UMAApplicationPreferenceKeys.backgroundRefreshInterval)
         #expect(UsageMonitorRuntime.claudeAutomaticSyncInterval(preferences: preferences) == TimeInterval(300))
+        preferences.set(UMABackgroundRefreshInterval.fifteenMinutes.rawValue,
+                        for: UMAApplicationPreferenceKeys.backgroundRefreshInterval)
+        #expect(UsageMonitorRuntime.claudeAutomaticSyncInterval(preferences: preferences) == TimeInterval(900))
         preferences.set(false, for: UMAApplicationPreferenceKeys.automaticBackgroundRefresh)
         #expect(UsageMonitorRuntime.claudeAutomaticSyncInterval(preferences: preferences) == nil)
     }
@@ -177,7 +177,7 @@ struct RefreshAllAccuracySyncTests {
         #expect(await fixture.bridge.automaticRequests.first?.allowSafariLaunch == true)
     }
 
-    @Test("The coordinator runs it after the store refresh, only for a listed Claude")
+    @Test("The coordinator starts it before the store refresh, only for a listed Claude")
     func coordinatorWiring() throws {
         let source = try String(
             contentsOf: URL(fileURLWithPath: #filePath)
@@ -190,8 +190,9 @@ struct RefreshAllAccuracySyncTests {
                 .map { source[start.lowerBound..<$0.lowerBound] } })
         let refresh = try #require(body.range(of: "await runtime.store.refresh()"))
         let sync = try #require(body.range(of: "runtime.claudeSettings.accuracySyncForRefreshAll()"))
-        #expect(refresh.upperBound <= sync.lowerBound)
-        #expect(body.contains("$0.id == .claude"))
+        // Web reads start first, so the local scan does not hold them up.
+        #expect(sync.upperBound <= refresh.lowerBound)
+        #expect(body.contains("if providers.contains(.claude) { runtime.claudeSettings.accuracySyncForRefreshAll() }"))
     }
 }
 

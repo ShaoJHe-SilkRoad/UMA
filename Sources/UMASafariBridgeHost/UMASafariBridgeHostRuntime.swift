@@ -570,20 +570,22 @@ actor UMASafariBridgeHostCoordinator {
               item.request.operation == .accuracySync
                 || item.request.operation == .automaticRefresh
         else { return }
-        // The observation must be the requested provider's; the other
+        // The observation must be the requested provider's; another
         // provider's page result can never complete this read.
-        if terminal.status == .refreshCompleted,
-           (terminal.observation != nil && item.request.readProvider != .claude)
-            || (terminal.geminiObservation != nil && item.request.readProvider != .gemini) {
+        let observed = terminal.observedProvider
+        if terminal.status == .refreshCompleted, let observed, observed != item.request.readProvider {
             completeFailure(requestID: requestID, reason: .unexpectedNativeResponse)
-        } else if terminal.status == .refreshCompleted,
-                  let observation = terminal.geminiObservation {
+        } else if terminal.status == .refreshCompleted, let observed, observed != .claude {
             complete(
                 ClaudeSafariHostIPCResponse(
                     requestID: requestID,
                     runtimeGenerationID: runtime.runtimeGenerationID,
                     outcome: .completed,
-                    geminiObservation: observation,
+                    geminiObservation: terminal.geminiObservation,
+                    workbuddyObservation: terminal.workbuddyObservation,
+                    libtvObservation: terminal.libtvObservation,
+                    grokObservation: terminal.grokObservation,
+                    jimengObservation: terminal.jimengObservation,
                     automationEvent: .init(
                         requestID: requestID,
                         status: .refreshCompleted,

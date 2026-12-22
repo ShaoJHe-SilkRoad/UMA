@@ -1,3 +1,4 @@
+import ClaudeBrowserNativeHostCore
 import ClaudeBrowserBridgeProtocol
 import ClaudeSafariHostIPC
 import Foundation
@@ -555,7 +556,8 @@ private final class CompanionPage {
         context.exceptionHandler = { _, exception in failure = exception?.toString() }
         context.evaluateScript("globalThis.UMACompanionHarnessNativeAnswersAtStart = \(nativeAnswersAtStart)")
         context.evaluateScript("globalThis.UMACompanionHarnessGemini = \(packagedWithGemini)")
-        let geminiFiles = packagedWithGemini ? ["BrowserExtension/Shared/gemini-usage-extractor.js"] : []
+        let geminiFiles = packagedWithGemini
+            ? ["gemini", "grok", "jimeng"].map { "BrowserExtension/Shared/\($0)-usage-extractor.js" } : []
         for file in geminiFiles + [
             "BrowserExtension/Shared/claude-usage-extractor.js",
             "BrowserExtension/Shared/owned-provider-tab-v2-reducer.js",
@@ -745,6 +747,36 @@ struct GeminiCompanionReadTests {
         #expect(gemini["sourceID"] as? String == "gemini-browser-usage")
         #expect(gemini["schemaVersion"] as? Int == 1)
         #expect(gemini["requestID"] as? String == Self.read)
+    }
+
+    @Test("A Grok or Jimeng read opens its own page and returns its observation in its own field", arguments: [
+        ("grok", "https://grok.com/dashboard/usage",
+         #"[{ bucketID: "monthly", period: "monthly", usedPercentage: 42.4, resetAt: null }]"#),
+        ("jimeng", "https://jimeng.jianying.com/ai-tool/home", #"[{ bucketID: "available", remainingCredits: 12000 }]"#),
+    ])
+    func pageReadCompletes(provider: String, url: String, buckets: String) throws {
+        let page = try CompanionPage(packagedWithGemini: true)
+        page.dispatchRead(Self.read, provider: provider)
+        #expect(page.createdURLs.last?.hasPrefix("\(url)#uma_ot=") == true)
+        // Another agent's page in the same tab is not taken for it.
+        provePage(page, tabID: 71, url: Self.geminiPage)
+        #expect(!page.providerPosted.contains("umaClaudeProviderOwnershipAcceptedV2"))
+
+        provePage(page, tabID: 71, url: url)
+        #expect(page.providerPosted.contains("umaClaudeProviderOwnershipAcceptedV2"))
+        page.providerSendCorrelated(type: "umaClaudeProviderReadyV2", requestID: Self.read)
+        page.providerSend("""
+        { type: "umaClaudeProviderResultV2", status: "success", requestID: "\(Self.read)",
+          runtimeGenerationID: UMA_BROWSER_CONFIG.runtimeGenerationID,
+          observation: { buckets: \(buckets), planLabel: null, observedAt: new Date().toISOString(),
+            extractorSchemaVersion: 1, sourceLayoutVersion: 1 } }
+        """)
+        #expect(page.log.contains("tabs.remove 71"))
+        // What the page sent is what the native side's strict decoder takes.
+        let terminal = try #require(page.terminals.last)
+        let packet = try ClaudeBrowserTerminalPacketDecoder.decode(JSONSerialization.data(withJSONObject: terminal))
+        #expect(packet.status == .refreshCompleted)
+        #expect(packet.observedProvider?.rawValue == provider)
     }
 
     @Test("A Claude page cannot take ownership of a Gemini read, even from its tab")

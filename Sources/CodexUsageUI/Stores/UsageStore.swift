@@ -50,7 +50,14 @@ public final class UsageStore: ObservableObject {
 
     var backgroundRefreshScheduled: Bool { backgroundRefreshTask != nil }
 
-    func waitForInitialObservation() async {
+    /// False until AUV has first looked which agents are here, and again once
+    /// monitoring has stopped for good, as on quitting. An empty set of cards
+    /// then does not mean that there are no agents.
+    public var cardsAreSettled: Bool {
+        !monitoringStopped && initialObservationCompletion.value
+    }
+
+    public func waitForInitialObservation() async {
         guard registry != nil else { return }
         for await completed in initialObservationCompletion.values {
             if completed { return }
@@ -806,6 +813,12 @@ public final class UsageStore: ObservableObject {
                     .value(for: UMAApplicationPreferenceKeys.agentOrder) ?? []
                 return
             }
+            if change.key == UMAApplicationPreferenceKeys.language.name {
+                if let language = self?.preferences?
+                    .value(for: UMAApplicationPreferenceKeys.language)
+                    .flatMap(AppLanguage.init(rawValue:)) { self?.setLanguage(language) }
+                return
+            }
             if change.key == UMAApplicationPreferenceKeys.menuBarAgent.name {
                 self?.menuBarAgent = self?.preferences?
                     .value(for: UMAApplicationPreferenceKeys.menuBarAgent) ?? ""
@@ -832,7 +845,7 @@ public final class UsageStore: ObservableObject {
             for: UMAApplicationPreferenceKeys.backgroundRefreshInterval
         )
         let interval = rawInterval.flatMap(UMABackgroundRefreshInterval.init(rawValue:))
-            ?? .fifteenMinutes
+            ?? .fiveMinutes
         let sleeper = backgroundRefreshSleeper
         backgroundRefreshTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {

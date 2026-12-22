@@ -571,12 +571,21 @@ struct ClaudeBrowserBridgeCoreTests {
             ClaudeBrowserBridgeContract.exactUsageHostPermission,
             "https://claude.ai/login*",
             GeminiBrowserContract.exactUsageHostPermission,
+            WorkBuddyBrowserContract.exactUsageHostPermission,
+            "https://www.workbuddy.cn/login*",
+            LibTVBrowserContract.exactUsageHostPermission,
+            GrokBrowserContract.exactUsageHostPermission,
+            JimengBrowserContract.exactUsageHostPermission,
         ])
         #expect(safari["host_permissions"] == nil)
         let safariBackground = try #require(safari["background"] as? [String: Any])
         #expect(safariBackground["scripts"] as? [String] == [
             "Shared/claude-usage-extractor.js",
             "Shared/gemini-usage-extractor.js",
+            "Shared/workbuddy-usage-extractor.js",
+            "Shared/libtv-usage-extractor.js",
+            "Shared/grok-usage-extractor.js",
+            "Shared/jimeng-usage-extractor.js",
             "Shared/provider-ownership-v2.js",
             "Shared/owned-provider-tab-v2-reducer.js",
             "Safari/background-loader.js",
@@ -587,9 +596,12 @@ struct ClaudeBrowserBridgeCoreTests {
         let safariContentScripts = try #require(safari["content_scripts"] as? [[String: Any]])
         // One exact entry per provider page; each page loads only its own
         // extractor.
-        #expect(safariContentScripts.count == 3)
-        // claude.ai's sign-in page gets only the script that says where it is.
-        #expect(safariContentScripts[1]["matches"] as? [String] == ["https://claude.ai/login*"])
+        #expect(safariContentScripts.count == 7)
+        // claude.ai's and WorkBuddy's sign-in pages get only the script that
+        // says where it is.
+        #expect(safariContentScripts[1]["matches"] as? [String] == [
+            "https://claude.ai/login*", "https://www.workbuddy.cn/login*",
+        ])
         #expect(safariContentScripts[1]["js"] as? [String] == ["Shared/sign-in-page.js"])
         #expect(safariContentScripts[1]["all_frames"] as? Bool == false)
         #expect(safariContentScripts[0]["matches"] as? [String] == [
@@ -611,6 +623,16 @@ struct ClaudeBrowserBridgeCoreTests {
             // The Claude extractor's reset-text reader is shared.
             "Shared/claude-usage-extractor.js",
             "Shared/gemini-usage-extractor.js",
+            "Shared/provider-ownership-v2.js",
+            "Shared/content-script.js",
+        ])
+        #expect(safariContentScripts[3]["matches"] as? [String] == [
+            WorkBuddyBrowserContract.exactUsageHostPermission,
+        ])
+        #expect(safariContentScripts[3]["run_at"] as? String == "document_start")
+        #expect(safariContentScripts[3]["all_frames"] as? Bool == false)
+        #expect(safariContentScripts[3]["js"] as? [String] == [
+            "Shared/workbuddy-usage-extractor.js",
             "Shared/provider-ownership-v2.js",
             "Shared/content-script.js",
         ])

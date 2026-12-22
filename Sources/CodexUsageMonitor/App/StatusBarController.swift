@@ -349,7 +349,7 @@ final class StatusBarController: NSObject {
             ? (menuReading?.percent.map { " " + String($0) + "%" } ?? " —")
             : ""
         let language = menuReading?.language
-        let providerName = menuReading?.provider?.displayName
+        let providerName = menuReading?.provider.map { $0.displayName(in: language ?? .english) }
         statusItem.button?.toolTip = providerName.map {
             "\($0) · " + (language?.appTitle ?? "AUV")
         } ?? language?.appTitle ?? "AUV"
@@ -538,7 +538,7 @@ final class StatusBarController: NSObject {
         submenu.addItem(.separator())
 
         let densityRoot = NSMenuItem(
-            title: assistantText(english: "Density", chinese: "密度"),
+            title: assistantText(english: "Display mode", chinese: "显示模式"),
             action: nil,
             keyEquivalent: ""
         )
@@ -554,6 +554,17 @@ final class StatusBarController: NSObject {
             item.state = assistantController.density == density ? .on : .off
             densityMenu.addItem(item)
         }
+        densityMenu.addItem(.separator())
+        let ultraSmall = NSMenuItem(
+            title: assistantText(english: "Ultra Small", chinese: "超小"),
+            action: #selector(toggleDesktopAssistantUltraSmallFromMenu),
+            keyEquivalent: ""
+        )
+        ultraSmall.target = self
+        ultraSmall.state = assistantController.allowsUltraSmall ? .on : .off
+        ultraSmall.isEnabled = assistantController.density != .regular
+        densityMenu.autoenablesItems = false
+        densityMenu.addItem(ultraSmall)
         densityRoot.submenu = densityMenu
         submenu.addItem(densityRoot)
 
@@ -591,6 +602,12 @@ final class StatusBarController: NSObject {
     private func toggleDesktopAssistantAlwaysOnTopFromMenu() {
         guard let assistantController else { return }
         assistantController.setAlwaysOnTop(!assistantController.isAlwaysOnTop)
+    }
+
+    @objc
+    private func toggleDesktopAssistantUltraSmallFromMenu() {
+        guard let assistantController else { return }
+        assistantController.setAllowsUltraSmall(!assistantController.allowsUltraSmall)
     }
 
     @objc

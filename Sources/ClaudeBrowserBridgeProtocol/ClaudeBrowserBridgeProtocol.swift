@@ -367,6 +367,10 @@ public struct ClaudeBrowserObservationEnvelope: Codable, Equatable, Sendable {
 public enum BrowserUsageProvider: String, Codable, CaseIterable, Sendable {
     case claude
     case gemini
+    case workbuddy
+    case libtv
+    case grok
+    case jimeng
 }
 
 public enum GeminiBrowserContract {
@@ -456,6 +460,244 @@ public struct GeminiBrowserObservationEnvelope: Codable, Equatable, Sendable {
         kind: String = GeminiBrowserContract.messageKind,
         schemaVersion: Int = GeminiBrowserContract.schemaVersion,
         sourceID: String = GeminiBrowserContract.sourceID,
+        routeState: ClaudeBrowserRouteState = .verifiedUsage,
+        requestID: String = UUID().uuidString.lowercased(),
+        observationID: String = UUID().uuidString.lowercased()
+    ) {
+        self.kind = kind
+        self.schemaVersion = schemaVersion
+        self.sourceID = sourceID
+        self.browserFamily = browserFamily
+        self.routeState = routeState
+        self.requestID = requestID
+        self.observationID = observationID
+        self.observation = observation
+    }
+}
+
+public enum WorkBuddyBrowserContract {
+    public static let messageKind = "workbuddyUsageObservation"
+    public static let sourceID = "workbuddy-browser-usage"
+    public static let schemaVersion = 1
+    public static let extractorSchemaVersion = 1
+    public static let sourceLayoutVersion = 1
+    public static let officialOrigin = "https://www.workbuddy.cn"
+    public static let officialUsagePath = "/profile/plans-usage"
+    public static let officialUsageURL = URL(string: "\(officialOrigin)\(officialUsagePath)")!
+    public static let exactUsageHostPermission = "https://www.workbuddy.cn/profile/plans-usage*"
+    /// The largest credit count the bridge admits.
+    public static let maximumCredits: Double = 100_000_000
+    /// "monthly" is the plan's own credits, which refresh each month; "total"
+    /// is every credit the account can spend now. No page text crosses the
+    /// bridge.
+    public static let allowedBucketIDs: Set<String> = ["monthly", "total"]
+    public static let allowedPlanLabels: Set<String> = ["trial", "standard", "advanced", "flagship", "team"]
+}
+
+public enum WorkBuddyBrowserCreditPeriod: String, Codable, CaseIterable, Sendable {
+    case monthly
+    case unknown
+}
+
+public struct WorkBuddyBrowserBucket: Codable, Equatable, Sendable {
+    public let bucketID: String
+    public let period: WorkBuddyBrowserCreditPeriod
+    public let usedPercentage: Double
+    public let remainingCredits: Double
+    public let totalCredits: Double
+    public let resetAt: String?
+
+    public init(
+        bucketID: String,
+        period: WorkBuddyBrowserCreditPeriod,
+        usedPercentage: Double,
+        remainingCredits: Double,
+        totalCredits: Double,
+        resetAt: String? = nil
+    ) {
+        self.bucketID = bucketID
+        self.period = period
+        self.usedPercentage = usedPercentage
+        self.remainingCredits = remainingCredits
+        self.totalCredits = totalCredits
+        self.resetAt = resetAt
+    }
+}
+
+public struct WorkBuddyBrowserObservation: Codable, Equatable, Sendable {
+    public let buckets: [WorkBuddyBrowserBucket]
+    public let planLabel: String?
+    public let observedAt: String
+    public let extractorSchemaVersion: Int
+    public let sourceLayoutVersion: Int
+
+    public init(
+        buckets: [WorkBuddyBrowserBucket],
+        planLabel: String? = nil,
+        observedAt: String,
+        extractorSchemaVersion: Int = WorkBuddyBrowserContract.extractorSchemaVersion,
+        sourceLayoutVersion: Int = WorkBuddyBrowserContract.sourceLayoutVersion
+    ) {
+        self.buckets = buckets
+        self.planLabel = planLabel
+        self.observedAt = observedAt
+        self.extractorSchemaVersion = extractorSchemaVersion
+        self.sourceLayoutVersion = sourceLayoutVersion
+    }
+}
+
+public struct WorkBuddyBrowserObservationEnvelope: Codable, Equatable, Sendable {
+    public let kind: String
+    public let schemaVersion: Int
+    public let sourceID: String
+    public let browserFamily: ClaudeBrowserFamily
+    public let routeState: ClaudeBrowserRouteState
+    public let requestID: String
+    public let observationID: String
+    public let observation: WorkBuddyBrowserObservation
+
+    public init(
+        observation: WorkBuddyBrowserObservation,
+        browserFamily: ClaudeBrowserFamily = .safari,
+        kind: String = WorkBuddyBrowserContract.messageKind,
+        schemaVersion: Int = WorkBuddyBrowserContract.schemaVersion,
+        sourceID: String = WorkBuddyBrowserContract.sourceID,
+        routeState: ClaudeBrowserRouteState = .verifiedUsage,
+        requestID: String = UUID().uuidString.lowercased(),
+        observationID: String = UUID().uuidString.lowercased()
+    ) {
+        self.kind = kind
+        self.schemaVersion = schemaVersion
+        self.sourceID = sourceID
+        self.browserFamily = browserFamily
+        self.routeState = routeState
+        self.requestID = requestID
+        self.observationID = observationID
+        self.observation = observation
+    }
+}
+
+public enum LibTVBrowserContract {
+    public static let messageKind = "libtvUsageObservation"
+    public static let sourceID = "libtv-browser-usage"
+    public static let schemaVersion = 1
+    public static let extractorSchemaVersion = 1
+    public static let sourceLayoutVersion = 1
+    /// LibTV spends the credits of the person's LiblibAI account, shown on
+    /// LiblibAI's credit-details page.
+    public static let officialOrigin = "https://www.liblib.art"
+    public static let officialUsagePath = "/calculation"
+    public static let officialUsageURL = URL(string: "\(officialOrigin)\(officialUsagePath)")!
+    public static let exactUsageHostPermission = "https://www.liblib.art/calculation*"
+    public static let maximumCredits: Double = 100_000_000
+    /// The page shows at most 50 rows at a time.
+    public static let maximumRows = 50
+    /// A message holds 4 KB: the projects that spent the most go by name,
+    /// the rest only in `projectCount`.
+    public static let maximumProjects = 10
+    public static let maximumProjectNameLength = 32
+    public static let allowedPlanLabels: Set<String> = ["standard", "plus", "advanced", "deluxe", "supreme", "team"]
+}
+
+/// One project's share of the spent rows the page showed.
+public struct LibTVBrowserProject: Codable, Equatable, Sendable {
+    /// As the page names it, cut to 32 characters; empty for work outside a project.
+    public let name: String
+    public let credits: Double
+    public let rowCount: Int
+
+    public init(name: String, credits: Double, rowCount: Int) {
+        self.name = name
+        self.credits = credits
+        self.rowCount = rowCount
+    }
+}
+
+/// What the spent tab showed: its rows added up, by project. Prompts, task
+/// IDs, task types and models are never read.
+public struct LibTVBrowserSpending: Codable, Equatable, Sendable {
+    public let rowCount: Int
+    public let credits: Double
+    public let firstAt: String
+    public let lastAt: String
+    /// "共 N 笔 合计消耗 X 积分" under the table, over every page.
+    public let allRowCount: Int?
+    public let allCredits: Double?
+    public let projectCount: Int
+    public let projects: [LibTVBrowserProject]
+
+    public init(
+        rowCount: Int, credits: Double, firstAt: String, lastAt: String,
+        allRowCount: Int? = nil, allCredits: Double? = nil,
+        projectCount: Int, projects: [LibTVBrowserProject]
+    ) {
+        self.rowCount = rowCount
+        self.credits = credits
+        self.firstAt = firstAt
+        self.lastAt = lastAt
+        self.allRowCount = allRowCount
+        self.allCredits = allCredits
+        self.projectCount = projectCount
+        self.projects = projects
+    }
+}
+
+public struct LibTVBrowserObservation: Codable, Equatable, Sendable {
+    public let totalCredits: Double
+    public let subscriptionCredits: Double
+    public let subscriptionResetAt: String?
+    public let rechargeCredits: Double
+    public let modelCardCredits: Double
+    public let freeCredits: Double
+    public let planLabel: String?
+    public let spending: LibTVBrowserSpending?
+    public let observedAt: String
+    public let extractorSchemaVersion: Int
+    public let sourceLayoutVersion: Int
+
+    public init(
+        totalCredits: Double,
+        subscriptionCredits: Double,
+        subscriptionResetAt: String? = nil,
+        rechargeCredits: Double = 0,
+        modelCardCredits: Double = 0,
+        freeCredits: Double = 0,
+        planLabel: String? = nil,
+        spending: LibTVBrowserSpending? = nil,
+        observedAt: String,
+        extractorSchemaVersion: Int = LibTVBrowserContract.extractorSchemaVersion,
+        sourceLayoutVersion: Int = LibTVBrowserContract.sourceLayoutVersion
+    ) {
+        self.totalCredits = totalCredits
+        self.subscriptionCredits = subscriptionCredits
+        self.subscriptionResetAt = subscriptionResetAt
+        self.rechargeCredits = rechargeCredits
+        self.modelCardCredits = modelCardCredits
+        self.freeCredits = freeCredits
+        self.planLabel = planLabel
+        self.spending = spending
+        self.observedAt = observedAt
+        self.extractorSchemaVersion = extractorSchemaVersion
+        self.sourceLayoutVersion = sourceLayoutVersion
+    }
+}
+
+public struct LibTVBrowserObservationEnvelope: Codable, Equatable, Sendable {
+    public let kind: String
+    public let schemaVersion: Int
+    public let sourceID: String
+    public let browserFamily: ClaudeBrowserFamily
+    public let routeState: ClaudeBrowserRouteState
+    public let requestID: String
+    public let observationID: String
+    public let observation: LibTVBrowserObservation
+
+    public init(
+        observation: LibTVBrowserObservation,
+        browserFamily: ClaudeBrowserFamily = .safari,
+        kind: String = LibTVBrowserContract.messageKind,
+        schemaVersion: Int = LibTVBrowserContract.schemaVersion,
+        sourceID: String = LibTVBrowserContract.sourceID,
         routeState: ClaudeBrowserRouteState = .verifiedUsage,
         requestID: String = UUID().uuidString.lowercased(),
         observationID: String = UUID().uuidString.lowercased()
@@ -597,6 +839,13 @@ public struct ClaudeBrowserTerminalPacket: Codable, Equatable, Sendable {
     /// Set instead of `observation` when the read was a Gemini read. Nil is
     /// never encoded, so a Claude packet is unchanged on the wire.
     public let geminiObservation: GeminiBrowserObservationEnvelope?
+    /// Set instead of `observation` when the read was a WorkBuddy read.
+    public let workbuddyObservation: WorkBuddyBrowserObservationEnvelope?
+    /// Set instead of `observation` when the read was a LibTV read.
+    public let libtvObservation: LibTVBrowserObservationEnvelope?
+    /// Set instead of `observation` when the read was a Grok or Jimeng read.
+    public let grokObservation: GrokBrowserObservationEnvelope?
+    public let jimengObservation: JimengBrowserObservationEnvelope?
     public let providerFailureReason: ClaudeBrowserProviderFailureReason?
 
     public init(
@@ -607,6 +856,10 @@ public struct ClaudeBrowserTerminalPacket: Codable, Equatable, Sendable {
         occurredAt: String,
         observation: ClaudeBrowserObservationEnvelope? = nil,
         geminiObservation: GeminiBrowserObservationEnvelope? = nil,
+        workbuddyObservation: WorkBuddyBrowserObservationEnvelope? = nil,
+        libtvObservation: LibTVBrowserObservationEnvelope? = nil,
+        grokObservation: GrokBrowserObservationEnvelope? = nil,
+        jimengObservation: JimengBrowserObservationEnvelope? = nil,
         providerFailureReason: ClaudeBrowserProviderFailureReason? = nil,
         kind: String = ClaudeBrowserBridgeContract.terminalMessageKind,
         schemaVersion: Int = ClaudeBrowserBridgeContract.schemaVersion,
@@ -624,6 +877,10 @@ public struct ClaudeBrowserTerminalPacket: Codable, Equatable, Sendable {
         self.occurredAt = occurredAt
         self.observation = observation
         self.geminiObservation = geminiObservation
+        self.workbuddyObservation = workbuddyObservation
+        self.libtvObservation = libtvObservation
+        self.grokObservation = grokObservation
+        self.jimengObservation = jimengObservation
         self.providerFailureReason = providerFailureReason
     }
 }

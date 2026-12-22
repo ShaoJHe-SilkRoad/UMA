@@ -49,7 +49,8 @@ struct TurnedOffAgentSettingsRows: View {
     }
 
     private func row(_ providerID: AgentConnectorID) -> some View {
-        let name = ProviderProductID(rawValue: providerID.rawValue)?.displayName
+        let name = ProviderProductID.allCases
+            .first(where: { $0.settingsProviderID == providerID.rawValue })?.displayName(in: language)
             ?? providerID.rawValue
         return HStack(spacing: 8) {
             DesktopAgentLogo(

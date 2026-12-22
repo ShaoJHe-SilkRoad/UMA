@@ -430,14 +430,298 @@ public enum ClaudeBrowserAutomationEventDecoder {
     }
 }
 
+/// Strict decoder for the allowlisted WorkBuddy credits observation. The only
+/// page-derived values it admits are two fixed bucket identifiers, bounded
+/// credit counts and percentages, an optional refresh timestamp, and an
+/// allowlisted plan word.
+public enum WorkBuddyBrowserMessageDecoder {
+    private static let envelopeKeys: Set<String> = [
+        "kind", "schemaVersion", "sourceID", "browserFamily", "routeState", "requestID", "observationID", "observation",
+    ]
+    private static let observationKeys: Set<String> = [
+        "buckets", "planLabel", "observedAt", "extractorSchemaVersion", "sourceLayoutVersion",
+    ]
+    private static let bucketKeys: Set<String> = [
+        "bucketID", "period", "usedPercentage", "remainingCredits", "totalCredits", "resetAt",
+    ]
+
+    public static func decode(_ data: Data) throws -> WorkBuddyBrowserObservationEnvelope {
+        guard !data.isEmpty else { throw ClaudeBrowserBridgeError.messageEmpty }
+        guard data.count <= ClaudeBrowserBridgeContract.maximumMessageBytes else {
+            throw ClaudeBrowserBridgeError.messageTooLarge
+        }
+        guard let raw = try? JSONSerialization.jsonObject(with: data, options: []) else {
+            throw ClaudeBrowserBridgeError.malformedJSON
+        }
+        guard let dictionary = raw as? [String: Any] else {
+            throw ClaudeBrowserBridgeError.invalidTopLevel
+        }
+        try requireExactKeys(dictionary, allowed: envelopeKeys, required: envelopeKeys)
+        guard let observation = dictionary["observation"] as? [String: Any] else {
+            throw ClaudeBrowserBridgeError.invalidTopLevel
+        }
+        try requireExactKeys(
+            observation,
+            allowed: observationKeys,
+            required: ["buckets", "observedAt", "extractorSchemaVersion", "sourceLayoutVersion"]
+        )
+        guard let buckets = observation["buckets"] as? [Any] else {
+            throw ClaudeBrowserBridgeError.invalidTopLevel
+        }
+        for bucket in buckets {
+            guard let bucket = bucket as? [String: Any] else {
+                throw ClaudeBrowserBridgeError.invalidTopLevel
+            }
+            try requireExactKeys(
+                bucket,
+                allowed: bucketKeys,
+                required: ["bucketID", "period", "usedPercentage", "remainingCredits", "totalCredits"]
+            )
+        }
+        let envelope: WorkBuddyBrowserObservationEnvelope
+        do {
+            envelope = try JSONDecoder().decode(WorkBuddyBrowserObservationEnvelope.self, from: data)
+        } catch {
+            throw ClaudeBrowserBridgeError.malformedJSON
+        }
+        try validate(envelope)
+        return envelope
+    }
+
+    public static func encode(_ envelope: WorkBuddyBrowserObservationEnvelope) throws -> Data {
+        try validate(envelope)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(envelope)
+        guard data.count <= ClaudeBrowserBridgeContract.maximumMessageBytes else {
+            throw ClaudeBrowserBridgeError.messageTooLarge
+        }
+        return data
+    }
+
+    public static func validate(_ envelope: WorkBuddyBrowserObservationEnvelope) throws {
+        let observation = envelope.observation
+        guard envelope.kind == WorkBuddyBrowserContract.messageKind,
+              envelope.schemaVersion == WorkBuddyBrowserContract.schemaVersion,
+              envelope.sourceID == WorkBuddyBrowserContract.sourceID,
+              envelope.browserFamily == .safari,
+              envelope.routeState == .verifiedUsage,
+              UUID(uuidString: envelope.requestID) != nil,
+              UUID(uuidString: envelope.observationID) != nil,
+              observation.extractorSchemaVersion == WorkBuddyBrowserContract.extractorSchemaVersion,
+              observation.sourceLayoutVersion == WorkBuddyBrowserContract.sourceLayoutVersion
+        else {
+            throw ClaudeBrowserBridgeError.invalidContract
+        }
+        guard !observation.buckets.isEmpty else { throw ClaudeBrowserBridgeError.noAccountWindow }
+        guard observation.buckets.count <= WorkBuddyBrowserContract.allowedBucketIDs.count,
+              Set(observation.buckets.map(\.bucketID)).count == observation.buckets.count,
+              observation.buckets.contains(where: { $0.bucketID == "total" })
+        else { throw ClaudeBrowserBridgeError.invalidContract }
+        for bucket in observation.buckets {
+            guard WorkBuddyBrowserContract.allowedBucketIDs.contains(bucket.bucketID),
+                  bucket.period == (bucket.bucketID == "monthly" ? .monthly : .unknown)
+            else { throw ClaudeBrowserBridgeError.invalidContract }
+            guard bucket.usedPercentage.isFinite, (0...100).contains(bucket.usedPercentage) else {
+                throw ClaudeBrowserBridgeError.invalidPercentage
+            }
+            let limit = WorkBuddyBrowserContract.maximumCredits
+            guard bucket.remainingCredits.isFinite, bucket.totalCredits.isFinite,
+                  (0...limit).contains(bucket.remainingCredits),
+                  bucket.totalCredits >= 0, bucket.totalCredits <= limit,
+                  bucket.remainingCredits <= bucket.totalCredits
+            else { throw ClaudeBrowserBridgeError.invalidContract }
+            if let reset = bucket.resetAt {
+                guard bucket.bucketID == "monthly", reset.utf8.count <= 64, parseTimestamp(reset) != nil else {
+                    throw ClaudeBrowserBridgeError.invalidReset
+                }
+            }
+        }
+        if let plan = observation.planLabel,
+           !WorkBuddyBrowserContract.allowedPlanLabels.contains(plan) {
+            throw ClaudeBrowserBridgeError.invalidContract
+        }
+        guard parseTimestamp(observation.observedAt) != nil else {
+            throw ClaudeBrowserBridgeError.invalidTimestamp
+        }
+    }
+
+    private static func parseTimestamp(_ value: String) -> Date? {
+        guard value.utf8.count <= 64 else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: value) { return date }
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        return standard.date(from: value)
+    }
+
+    private static func requireExactKeys(
+        _ dictionary: [String: Any],
+        allowed: Set<String>,
+        required: Set<String>
+    ) throws {
+        if let unexpected = Set(dictionary.keys).subtracting(allowed).sorted().first {
+            throw ClaudeBrowserBridgeError.unexpectedField(unexpected)
+        }
+        if let missing = required.subtracting(Set(dictionary.keys)).sorted().first {
+            throw ClaudeBrowserBridgeError.missingField(missing)
+        }
+    }
+}
+
+/// Strict decoder for the allowlisted LibTV credits observation: bounded
+/// credit counts, an optional reset time, an allowlisted plan word, and the
+/// spent rows added up by project name. No prompt or task identity crosses.
+public enum LibTVBrowserMessageDecoder {
+    private static let envelopeKeys: Set<String> = [
+        "kind", "schemaVersion", "sourceID", "browserFamily", "routeState", "requestID", "observationID", "observation",
+    ]
+    private static let observationKeys: Set<String> = [
+        "totalCredits", "subscriptionCredits", "subscriptionResetAt", "rechargeCredits", "modelCardCredits",
+        "freeCredits", "planLabel", "spending", "observedAt", "extractorSchemaVersion", "sourceLayoutVersion",
+    ]
+    private static let spendingKeys: Set<String> = [
+        "rowCount", "credits", "firstAt", "lastAt", "allRowCount", "allCredits", "projectCount", "projects",
+    ]
+    private static let projectKeys: Set<String> = ["name", "credits", "rowCount"]
+
+    public static func decode(_ data: Data) throws -> LibTVBrowserObservationEnvelope {
+        guard !data.isEmpty else { throw ClaudeBrowserBridgeError.messageEmpty }
+        guard data.count <= ClaudeBrowserBridgeContract.maximumMessageBytes else {
+            throw ClaudeBrowserBridgeError.messageTooLarge
+        }
+        guard let raw = try? JSONSerialization.jsonObject(with: data, options: []),
+              let dictionary = raw as? [String: Any]
+        else { throw ClaudeBrowserBridgeError.invalidTopLevel }
+        try requireExactKeys(dictionary, allowed: envelopeKeys, required: envelopeKeys)
+        guard let observation = dictionary["observation"] as? [String: Any] else {
+            throw ClaudeBrowserBridgeError.invalidTopLevel
+        }
+        try requireExactKeys(observation, allowed: observationKeys, required: [
+            "totalCredits", "subscriptionCredits", "rechargeCredits", "modelCardCredits", "freeCredits",
+            "observedAt", "extractorSchemaVersion", "sourceLayoutVersion",
+        ])
+        if let spending = observation["spending"] as? [String: Any] {
+            try requireExactKeys(spending, allowed: spendingKeys, required: [
+                "rowCount", "credits", "firstAt", "lastAt", "projectCount", "projects",
+            ])
+            guard let projects = spending["projects"] as? [Any] else { throw ClaudeBrowserBridgeError.invalidTopLevel }
+            for project in projects {
+                guard let project = project as? [String: Any] else { throw ClaudeBrowserBridgeError.invalidTopLevel }
+                try requireExactKeys(project, allowed: projectKeys, required: projectKeys)
+            }
+        } else if let spending = observation["spending"], !(spending is NSNull) {
+            throw ClaudeBrowserBridgeError.invalidTopLevel
+        }
+        let envelope: LibTVBrowserObservationEnvelope
+        do {
+            envelope = try JSONDecoder().decode(LibTVBrowserObservationEnvelope.self, from: data)
+        } catch {
+            throw ClaudeBrowserBridgeError.malformedJSON
+        }
+        try validate(envelope)
+        return envelope
+    }
+
+    public static func encode(_ envelope: LibTVBrowserObservationEnvelope) throws -> Data {
+        try validate(envelope)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(envelope)
+        guard data.count <= ClaudeBrowserBridgeContract.maximumMessageBytes else {
+            throw ClaudeBrowserBridgeError.messageTooLarge
+        }
+        return data
+    }
+
+    public static func validate(_ envelope: LibTVBrowserObservationEnvelope) throws {
+        let observation = envelope.observation
+        guard envelope.kind == LibTVBrowserContract.messageKind,
+              envelope.schemaVersion == LibTVBrowserContract.schemaVersion,
+              envelope.sourceID == LibTVBrowserContract.sourceID,
+              envelope.browserFamily == .safari,
+              envelope.routeState == .verifiedUsage,
+              UUID(uuidString: envelope.requestID) != nil,
+              UUID(uuidString: envelope.observationID) != nil,
+              observation.extractorSchemaVersion == LibTVBrowserContract.extractorSchemaVersion,
+              observation.sourceLayoutVersion == LibTVBrowserContract.sourceLayoutVersion
+        else { throw ClaudeBrowserBridgeError.invalidContract }
+        for credits in [
+            observation.totalCredits, observation.subscriptionCredits, observation.rechargeCredits,
+            observation.modelCardCredits, observation.freeCredits,
+        ] {
+            guard validCredits(credits) else { throw ClaudeBrowserBridgeError.invalidContract }
+        }
+        if let reset = observation.subscriptionResetAt, parseTimestamp(reset) == nil {
+            throw ClaudeBrowserBridgeError.invalidReset
+        }
+        if let plan = observation.planLabel, !LibTVBrowserContract.allowedPlanLabels.contains(plan) {
+            throw ClaudeBrowserBridgeError.invalidContract
+        }
+        if let spending = observation.spending { try validate(spending) }
+        guard parseTimestamp(observation.observedAt) != nil else {
+            throw ClaudeBrowserBridgeError.invalidTimestamp
+        }
+    }
+
+    private static func validate(_ spending: LibTVBrowserSpending) throws {
+        let projects = spending.projects
+        let rows = projects.reduce(0) { $0 + $1.rowCount }
+        guard (1...LibTVBrowserContract.maximumRows).contains(spending.rowCount),
+              validCredits(spending.credits),
+              parseTimestamp(spending.firstAt) != nil,
+              parseTimestamp(spending.lastAt) != nil,
+              spending.allRowCount.map({ $0 >= spending.rowCount }) ?? true,
+              spending.allCredits.map(validCredits) ?? true,
+              (1...spending.rowCount).contains(spending.projectCount),
+              projects.count == min(spending.projectCount, LibTVBrowserContract.maximumProjects),
+              projects.allSatisfy({
+                  $0.name.count <= LibTVBrowserContract.maximumProjectNameLength
+                      && validCredits($0.credits) && $0.rowCount >= 1
+              }),
+              projects.count == spending.projectCount ? rows == spending.rowCount : rows < spending.rowCount
+        else { throw ClaudeBrowserBridgeError.invalidContract }
+    }
+
+    private static func validCredits(_ value: Double) -> Bool {
+        value.isFinite && (0...LibTVBrowserContract.maximumCredits).contains(value)
+    }
+
+    private static func parseTimestamp(_ value: String) -> Date? {
+        guard value.utf8.count <= 64 else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: value) { return date }
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        return standard.date(from: value)
+    }
+
+    private static func requireExactKeys(
+        _ dictionary: [String: Any],
+        allowed: Set<String>,
+        required: Set<String>
+    ) throws {
+        if let unexpected = Set(dictionary.keys).subtracting(allowed).sorted().first {
+            throw ClaudeBrowserBridgeError.unexpectedField(unexpected)
+        }
+        if let missing = required.subtracting(Set(dictionary.keys)).sorted().first {
+            throw ClaudeBrowserBridgeError.missingField(missing)
+        }
+    }
+}
+
 public enum ClaudeBrowserTerminalPacketDecoder {
     private static let exactKeys: Set<String> = [
         "kind", "schemaVersion", "sourceID", "browserFamily", "requestID",
         "targetRequestID", "runtimeGenerationID", "status", "occurredAt",
-        "observation", "geminiObservation", "providerFailureReason",
+        "observation", "geminiObservation", "workbuddyObservation", "libtvObservation",
+        "grokObservation", "jimengObservation", "providerFailureReason",
     ]
     private static let requiredKeys = exactKeys.subtracting([
-        "targetRequestID", "observation", "geminiObservation", "providerFailureReason",
+        "targetRequestID", "observation", "geminiObservation", "workbuddyObservation", "libtvObservation",
+        "grokObservation", "jimengObservation", "providerFailureReason",
     ])
     private static let failureStatuses: Set<ClaudeBrowserAutomationStatus> = [
         .permissionRequired, .signInRequired, .routeRejected, .usageUnavailable,
@@ -495,26 +779,30 @@ public enum ClaudeBrowserTerminalPacketDecoder {
                   packet.providerFailureReason == nil
             else { throw ClaudeBrowserBridgeError.invalidContract }
             // Exactly one provider's observation completes a read.
-            switch (packet.observation, packet.geminiObservation) {
-            case let (observation?, nil):
-                guard observation.requestID.lowercased() == packet.requestID else {
-                    throw ClaudeBrowserBridgeError.invalidContract
-                }
-                try ClaudeBrowserMessageDecoder.validate(observation)
-            case let (nil, observation?):
-                guard observation.requestID.lowercased() == packet.requestID else {
-                    throw ClaudeBrowserBridgeError.invalidContract
-                }
-                try GeminiBrowserMessageDecoder.validate(observation)
-            default:
+            let requestIDs = [
+                packet.observation?.requestID, packet.geminiObservation?.requestID,
+                packet.workbuddyObservation?.requestID, packet.libtvObservation?.requestID,
+                packet.grokObservation?.requestID, packet.jimengObservation?.requestID,
+            ].compactMap { $0 }
+            guard requestIDs.count == 1, requestIDs[0].lowercased() == packet.requestID else {
                 throw ClaudeBrowserBridgeError.invalidContract
             }
+            try packet.observation.map(ClaudeBrowserMessageDecoder.validate)
+            try packet.geminiObservation.map(GeminiBrowserMessageDecoder.validate)
+            try packet.workbuddyObservation.map(WorkBuddyBrowserMessageDecoder.validate)
+            try packet.libtvObservation.map(LibTVBrowserMessageDecoder.validate)
+            try packet.grokObservation.map(BrowserPageMessageDecoder.validate)
+            try packet.jimengObservation.map(BrowserPageMessageDecoder.validate)
             return
         }
 
         guard failureStatuses.contains(packet.status),
               packet.observation == nil,
-              packet.geminiObservation == nil
+              packet.geminiObservation == nil,
+              packet.workbuddyObservation == nil,
+              packet.libtvObservation == nil,
+              packet.grokObservation == nil,
+              packet.jimengObservation == nil
         else {
             throw ClaudeBrowserBridgeError.invalidContract
         }

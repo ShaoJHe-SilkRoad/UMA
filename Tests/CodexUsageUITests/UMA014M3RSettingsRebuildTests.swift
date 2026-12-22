@@ -105,7 +105,9 @@ struct UMA014M3RSettingsRebuildTests {
         )
 
         #expect(settings.contains("HStack(spacing: 0)"))
-        #expect(settings.contains(".listStyle(.sidebar)"))
+        // One plain sidebar in every look, in groups.
+        #expect(settings.contains("GlobalSettingsLookSidebar("))
+        #expect(!settings.contains("GlobalSettingsPaneIcon"))
         #expect(settings.contains("uma.settings.surface"))
         #expect(settings.contains("uma.settings.detail.\\(navigation.pane.id)"))
         #expect(!settings.contains("NavigationSplitView"))

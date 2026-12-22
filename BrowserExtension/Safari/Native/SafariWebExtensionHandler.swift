@@ -200,8 +200,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         // Gemini observations travel only inside terminal packets; the one
         // content-free provider word lets the appex log tell the reads apart.
         // A failure packet carries no observation, so it names no provider.
-        let terminalProvider = terminalPacket?.geminiObservation != nil ? "gemini"
-            : terminalPacket?.observation != nil ? "claude" : "none"
+        let terminalProvider = terminalPacket?.observedProvider?.rawValue ?? "none"
         guard isObservation || isAutomationEvent || isTerminalPacket else { return }
 
         do {
