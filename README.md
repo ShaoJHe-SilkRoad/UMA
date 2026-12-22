@@ -6,16 +6,16 @@
 
 | Platform | Download | Requirements |
 | --- | --- | --- |
-| macOS | [Download for Mac — 1.0.3](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.dmg) | macOS 14+ · Apple silicon and Intel · Universal app · DMG · signed and notarized |
+| macOS | [Download for Mac — 1.0.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7/AUV_Mac_1.0.7_Universal.dmg) | macOS 14+ · Apple silicon and Intel · Universal app · DMG · signed and notarized |
 | Windows | [Download for Windows — 0.18.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v0.18.7-win/AUV_Win_0.18.7.zip) | Windows 11 · x64 · portable ZIP · **unsigned** |
 
-[Install or upgrade](docs/INSTALLATION.md) · [Mac release notes](docs/releases/AUV_Mac_1.0.3.md) · [Mac compatibility](docs/MAC_COMPATIBILITY.md) · [Watch the 56-second video](https://shaotinghe.com/auv/install/) · [中文](#中文)
+[Install or upgrade](docs/INSTALLATION.md) · [User manual](docs/USER_MANUAL.md) · [Mac release notes](docs/releases/AUV_Mac_1.0.7.md) · [Mac compatibility](docs/MAC_COMPATIBILITY.md) · [Watch the 56-second video](https://shaotinghe.com/auv/install/) · [中文](#中文)
 
 <p align="center"><img src="docs/images/auv-1.0/auv-en.png" width="720" alt="AUV 1.0 main window: Claude's usage card with 5-hour and 7-day levels"></p>
 
-## Source: 1.0.3S
+## Build from source
 
-The source here is **AUV for Mac 1.0.3S**, the same code as the 1.0.3 download above. [What changed since 1.0.2](docs/releases/AUV_Mac_1.0.3.md).
+The source here is **AUV for Mac 1.0.7**, the same code as the download above.
 
 To build and open it you need Xcode 27 or later:
 
@@ -23,7 +23,18 @@ To build and open it you need Xcode 27 or later:
 ./script/build_and_run.sh
 ```
 
-The script quits a running AUV and leaves the built app in `dist/CodexUsageMonitor.app`. It is signed for your own Mac only and does not contain the signed AUV Safari Bridge, so Claude's exact limits and Gemini are not available in it. For those, use the download.
+The script quits a running AUV and leaves the built app in `dist/CodexUsageMonitor.app`. It is signed for your own Mac only and does not contain the signed AUV Safari Bridge, so agents read through Safari (Claude's exact limits, Gemini, WorkBuddy, LibTV, Grok and Jimeng) are not available in it. For those, use the download.
+
+## New in 1.0.7
+
+- **Grok, LibTV and Jimeng.** Grok's included allowance, LibTV's credits with spending by project, and Jimeng's credits, each read from its own web page in Safari. All three are off until you turn them on in Settings → Agents → Web Usage.
+- **WorkBuddy credits** are read through Safari, with an estimated share for the bar and credits per hour.
+- **Ultra Small.** An option for the Desktop Assistant: one small dial per agent, two in a row. You can also cap how many agents it shows and keep the ones running low in view.
+- **Break reminders.** Off at first. AUV can remind you after 30 minutes to 2 hours of continuous use.
+- **The Safari Bridge looks after itself.** One notice covers every agent that reads through Safari, and AUV restores a missing Bridge.
+- **Sectorium checks encrypted volumes** after an unclean removal, before it loads them.
+
+[1.0.7 release notes](docs/releases/AUV_Mac_1.0.7.md)
 
 ## New in 1.0
 
@@ -51,11 +62,11 @@ Supports English and Chinese, light and dark appearance, three looks (Standard, 
 
 ## Get started on Mac
 
-1. [Download the DMG](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.dmg) and double-click it to open it.
-2. Drag **`AUV.app`** onto the **Applications** shortcut beside it, so it goes to Applications on your Mac's internal disk. A [ZIP](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.zip) is also available. An older `UMA.app` in Applications goes to the Trash when the new AUV first opens.
+1. [Download the DMG](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7/AUV_Mac_1.0.7_Universal.dmg) and double-click it to open it.
+2. Drag **`AUV.app`** onto the **Applications** shortcut beside it, so it goes to Applications on your Mac's internal disk. A [ZIP](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7/AUV_Mac_1.0.7_Universal.zip) is also available. An older `UMA.app` in Applications goes to the Trash when the new AUV first opens.
 3. Open AUV. To see Codex allowance, install and sign in to the official Codex app with your ChatGPT account, then allow the local connection in AUV and choose **Scan for Agents**, then **Refresh All**.
 
-Upgrading? Quit the old AUV before replacing it. Keep your saved settings. Version **1.0.3**, build **2026121502**, is Developer ID signed and Apple notarized.
+Upgrading? Quit the old AUV before replacing it. Keep your saved settings. Version **1.0.7**, build **2026122206**, is Developer ID signed and Apple notarized.
 
 The package includes Apple silicon and Intel versions. Package checks ran on macOS 27.2 on Apple silicon, including the Intel executable through Rosetta 2. Physical Intel Macs and macOS 14/15 have not yet been tested. [Compatibility details](docs/MAC_COMPATIBILITY.md).
 
@@ -105,16 +116,16 @@ Windows build **20261116.1** is released separately from the Mac app (tag `v0.18
 
 | 平台 | 下载 | 要求 |
 | --- | --- | --- |
-| macOS | [下载 Mac 版 · 1.0.3](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.dmg) | macOS 14 及以上 · Apple silicon 和 Intel · 通用包 · DMG · 已签名并通过公证 |
+| macOS | [下载 Mac 版 · 1.0.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7/AUV_Mac_1.0.7_Universal.dmg) | macOS 14 及以上 · Apple silicon 和 Intel · 通用包 · DMG · 已签名并通过公证 |
 | Windows | [下载 Windows 版 · 0.18.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v0.18.7-win/AUV_Win_0.18.7.zip) | Windows 11 · x64 · 便携 ZIP · **未签名** |
 
-[安装与升级](docs/INSTALLATION.md#中文安装指南) · [Mac 更新说明](docs/releases/AUV_Mac_1.0.3.md#中文) · [Mac 兼容性](docs/MAC_COMPATIBILITY.md#中文) · [看 56 秒介绍视频](https://shaotinghe.com/auv/install/#中文安装指南)
+[安装与升级](docs/INSTALLATION.md#中文安装指南) · [用户手册](docs/USER_MANUAL.md#中文) · [Mac 更新说明](docs/releases/AUV_Mac_1.0.7.md#中文) · [Mac 兼容性](docs/MAC_COMPATIBILITY.md#中文) · [看 56 秒介绍视频](https://shaotinghe.com/auv/install/#中文安装指南)
 
 <p align="center"><img src="docs/images/auv-1.0/auv-zh.png" width="720" alt="AUV 1.0 主窗口：Claude 的用量卡片，含 5 小时与 7 天额度"></p>
 
-### 源码：1.0.3S
+### 从源码构建
 
-这里的源码是 **AUV Mac 1.0.3S**，与上方可下载的 1.0.3 是同一份代码。[自 1.0.2 以来的变化](docs/releases/AUV_Mac_1.0.3.md#中文)。
+这里的源码是 **AUV Mac 1.0.7**，与上方可下载的版本是同一份代码。
 
 构建并打开需要 Xcode 27 或更高版本：
 
@@ -122,7 +133,18 @@ Windows build **20261116.1** is released separately from the Mac app (tag `v0.18
 ./script/build_and_run.sh
 ```
 
-脚本会先退出正在运行的 AUV，构建好的应用在 `dist/CodexUsageMonitor.app`。它只为你自己的 Mac 签名，不含已签名的 AUV Safari 助手，因此读不到 Claude 的精确额度和 Gemini 用量；需要这些请使用下载版。
+脚本会先退出正在运行的 AUV，构建好的应用在 `dist/CodexUsageMonitor.app`。它只为你自己的 Mac 签名，不含已签名的 AUV Safari 助手，因此读不到通过 Safari 读取的智能体（Claude 的精确额度、Gemini、WorkBuddy、LibTV、Grok 和即梦）；需要这些请使用下载版。
+
+### 1.0.7 新功能
+
+- **Grok、LibTV 和即梦。** Grok 的套餐自带额度、LibTV 的积分和按项目的消耗、即梦的积分，都从各自的网页通过 Safari 读取。默认关闭，在 设置 → 智能体 → 网页用量 里打开。
+- **WorkBuddy 积分**通过 Safari 读取，用量条显示估算比例，另有每小时积分用量。
+- **超小模式。** 桌面助手的一个选项：每个智能体一个小表盘，两个一排。还可以限制最多显示几个，并让快用完的始终显示。
+- **休息提醒。** 默认关闭。连续使用 30 分钟到 2 小时后提醒你歇一会儿。
+- **Safari 助手会自己恢复。** 所有通过 Safari 读取的智能体共用一条提示，助手缺失时 AUV 会装回。
+- **分区工会检查加密的开发卷：** 硬盘没有正常断开过时，先检查再装载。
+
+[1.0.7 更新说明](docs/releases/AUV_Mac_1.0.7.md#中文)
 
 ### 1.0 新功能
 
@@ -150,11 +172,11 @@ Windows build **20261116.1** is released separately from the Mac app (tag `v0.18
 
 ### Mac 快速开始
 
-1. [下载 DMG](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.dmg)，双击打开。
-2. 将 **`AUV.app`** 拖到旁边的 **Applications** 快捷方式上，即放入 Mac 内置盘的**“应用程序”**文件夹。也可下载 [ZIP](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.3/AUV_Mac_1.0.3_Universal.zip)。“应用程序”里旧的 `UMA.app` 会在新版第一次打开时移到废纸篓。
+1. [下载 DMG](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7/AUV_Mac_1.0.7_Universal.dmg)，双击打开。
+2. 将 **`AUV.app`** 拖到旁边的 **Applications** 快捷方式上，即放入 Mac 内置盘的**“应用程序”**文件夹。也可下载 [ZIP](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7/AUV_Mac_1.0.7_Universal.zip)。“应用程序”里旧的 `UMA.app` 会在新版第一次打开时移到废纸篓。
 3. 打开 AUV。查看 Codex 额度时，先安装官方 Codex 并用 ChatGPT 账户登录，再在 AUV 中允许本机连接，点击**“扫描智能体”**，再点**“全部刷新”**。
 
-升级前先正常退出旧版，再替换应用，保留已有设置。当前 Mac 版本为 **1.0.3**，构建号 **2026121502**，已完成 Developer ID 签名和 Apple 公证。
+升级前先正常退出旧版，再替换应用，保留已有设置。当前 Mac 版本为 **1.0.7**，构建号 **2026122206**，已完成 Developer ID 签名和 Apple 公证。
 
 通用包包含 Apple silicon 与 Intel 版本。包验证在 macOS 27.2 的 Apple silicon Mac 上进行，并通过 Rosetta 2 运行 Intel 程序。尚未在 Intel 实机或 macOS 14/15 上测试。[兼容性详情](docs/MAC_COMPATIBILITY.md#中文)。
 
