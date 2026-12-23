@@ -112,9 +112,9 @@ Windows build **20261116.1** is released separately from the Mac app (tag `v0.18
 
 ## Thanks
 
-Two people have helped build AUV:
+AUV owes thanks to two people:
 
-- **[@ower93](https://github.com/ower93)** wrote the first version, Codex Usage Monitor, in July 2026: the app itself, its cost estimates, and its English and Chinese interface.
+- **[@ower93](https://github.com/ower93)** contributed to the first version of a drop-down Codex usage monitor in July 2026, which inspired AUV.
 - **[@eros69991-beep](https://github.com/eros69991-beep)** (Kai) wrote the readers for Grok's and Jimeng's usage pages in December 2026, with tests that run without Xcode.
 
 ## 中文
@@ -227,7 +227,7 @@ Codex 只读用量已接入；WorkBuddy 同步为试验功能；Claude 的 5 小
 
 ## 致谢
 
-感谢两位一起做 AUV 的朋友：
+感谢两位朋友：
 
-- **[@ower93](https://github.com/ower93)**：2026 年 7 月写了最初的版本 Codex Usage Monitor，包括应用本身、费用估算和中英文界面。
+- **[@ower93](https://github.com/ower93)**：2026 年 7 月参与了一个下拉式 Codex 用量监视器的最初版本，给了 AUV 灵感。
 - **[@eros69991-beep](https://github.com/eros69991-beep)**（Kai）：2026 年 12 月写了读取 Grok 和即梦用量的部分，以及不用 Xcode 就能运行的测试。
