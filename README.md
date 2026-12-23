@@ -110,6 +110,13 @@ Windows build **20261116.1** is released separately from the Mac app (tag `v0.18
 
 ---
 
+## Thanks
+
+Two people have helped build AUV:
+
+- **[@ower93](https://github.com/ower93)** wrote the first version, Codex Usage Monitor, in July 2026: the app itself, its cost estimates, and its English and Chinese interface.
+- **[@eros69991-beep](https://github.com/eros69991-beep)** (Kai) wrote the readers for Grok's and Jimeng's usage pages in December 2026, with tests that run without Xcode.
+
 ## 中文
 
 **查看 AI 额度、生成开发团队指令，在 Mac 上管理开发卷。**
@@ -217,3 +224,10 @@ Claude 额度条在余量偏低时变红、充足时变绿。Claude 不报告订
 Codex 只读用量已接入；WorkBuddy 同步为试验功能；Claude 的 5 小时与每周额度由浏览器伴侣从 claude.ai 用量页读取（支持英文或中文界面），默认关闭，登录状态留在浏览器中；Claude Code 本地估算和 Antigravity 在 Windows 上没有读数。线程工可生成和复制，接收端与真实 Ultra 执行未验证。分区工**仅为界面，存储后台未实现，磁盘操作禁用**。详见[Windows 安装指南](docs/INSTALLATION.md#windows-中文安装指南)。
 
 [Windows 更新说明](docs/releases/AUV_Win_0.18.7.md#中文) · [浏览器伴侣使用说明](windows/docs/claude-browser-companion.md#中文) · [反馈问题](https://github.com/ShaoJHe-SilkRoad/UMA/issues)
+
+## 致谢
+
+感谢两位一起做 AUV 的朋友：
+
+- **[@ower93](https://github.com/ower93)**：2026 年 7 月写了最初的版本 Codex Usage Monitor，包括应用本身、费用估算和中英文界面。
+- **[@eros69991-beep](https://github.com/eros69991-beep)**（Kai）：2026 年 12 月写了读取 Grok 和即梦用量的部分，以及不用 Xcode 就能运行的测试。
