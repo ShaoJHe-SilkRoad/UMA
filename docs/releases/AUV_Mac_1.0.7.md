@@ -2,9 +2,18 @@
 
 **Universal · macOS 14+ · signed and notarized · [中文](#中文)**
 
-[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
+[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122319/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
 
-Version 1.0.7, build 2026122206, with the AUV Safari Bridge 0.15.8 inside. 1.0.7 follows 1.0.3.
+Version 1.0.7, build 2026122319, with the AUV Safari Bridge 0.15.8 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122319, came out on 22 December 2026.
+
+## New in build 2026122319 (23 December 2026)
+
+- **Google Chrome as well as Safari.** Settings → Browser chooses which one AUV reads through; it uses one, never both. The AUV Browser Companion extension comes inside AUV and is loaded by hand once, in Chrome's Developer mode. It is not in the Chrome Web Store. Microsoft Edge, Arc and Brave are not supported on the Mac. [How to set up Chrome](../USER_MANUAL.md#3-agents-read-through-your-browser)
+- **A failed read says so.** A refresh that brings no new figures is shown as failed, instead of leaving the old ones looking current.
+- **Up to three web pages are read at once** through Chrome.
+- **Reset times on Claude's usage page** are read in Chinese and English through Chrome.
+- **LibTV's bar counts bought credits.** It is all your credits over a month's credits, and full at a month's worth or more.
+- **Safari Bridge** is unchanged: 0.15.8. If you stay with Safari, there is nothing to set up again.
 
 ## What changed since 1.0.3
 
@@ -22,7 +31,7 @@ After the update, Safari may ask you to tick the AUV extension again, and to all
 
 ## Verification and limits
 
-The full test suite passes on macOS 27.2 on Apple silicon. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple.
+All 2,286 Mac tests pass on macOS 27.2 on Apple silicon. The Chrome extension's 35 checks pass too, and the same extension has read Claude, Gemini, WorkBuddy, LibTV, Grok and Jimeng on our Mac. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple.
 
 - **Jimeng:** its page gives no total and no reset time, so the card shows only what is left.
 - **Grok:** extra usage you buy is not counted.
@@ -34,9 +43,18 @@ The full test suite passes on macOS 27.2 on Apple silicon. AUV, the Safari Bridg
 
 **通用包 · macOS 14 及以上 · 已签名并通过公证**
 
-[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
+[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122319/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
 
-版本 1.0.7，构建号 2026122206，内含 AUV Safari 助手 0.15.8。上一个版本是 1.0.3。
+版本 1.0.7，构建号 2026122319，内含 AUV Safari 助手 0.15.8。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122319 于 2026 年 12 月 22 日发布。
+
+### 构建 2026122319 新增（2026 年 12 月 23 日）
+
+- **Safari 之外，也支持 Google Chrome。** 在 设置 → 浏览器 里选一个，AUV 只用这一个。扩展 AUV Browser Companion 随 AUV 附带，需要在 Chrome 的开发者模式下手动加载一次，没有上架 Chrome 应用商店。Mac 上不支持 Edge、Arc 和 Brave。[Chrome 设置方法](../USER_MANUAL.md#3-通过浏览器读取的智能体)
+- **读取失败会直接说明。** 刷新后没有拿到新数字，就显示失败，不再让旧数字看起来像新的。
+- **通过 Chrome 时最多同时读三个网页。**
+- **通过 Chrome 时，Claude 用量页的重置时间中英文都能读。**
+- **LibTV 的比例算上充值积分：** 全部积分除以每月积分，达到或超过就是满格。
+- **Safari 助手**没有变，仍是 0.15.8。继续用 Safari 的话，不用重新设置。
 
 ### 自 1.0.3 以来的变化
 
@@ -54,7 +72,7 @@ The full test suite passes on macOS 27.2 on Apple silicon. AUV, the Safari Bridg
 
 ### 验证与限制
 
-完整测试在 macOS 27.2 的 Apple silicon Mac 上通过。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。
+2,286 项 Mac 测试在 macOS 27.2 的 Apple silicon Mac 上全部通过。Chrome 扩展的 35 项检查也都通过，同一个扩展已在我们的 Mac 上读过 Claude、Gemini、WorkBuddy、LibTV、Grok 和即梦。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。
 
 - **即梦：** 网页不给总额和重置时间，卡片只显示剩余。
 - **Grok：** 另外购买的用量不算在内。

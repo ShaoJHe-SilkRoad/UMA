@@ -13,13 +13,13 @@ AUV shows how much of your AI agents' allowance is left. The same card appears i
 | Agent | What the card shows | Where it comes from |
 | --- | --- | --- |
 | Codex | 5-hour and 7-day allowance left | The Codex app on this Mac |
-| Claude Code | 5-hour and 7-day allowance left | claude.ai in Safari; Local Smart for estimates in between |
-| Gemini | Gemini App allowance left | gemini.google.com in Safari |
+| Claude Code | 5-hour and 7-day allowance left | claude.ai in your browser; Local Smart for estimates in between |
+| Gemini | Gemini App allowance left | gemini.google.com in your browser |
 | Antigravity | 5-hour and weekly allowance left, by model group | Google's official command-line tool |
-| WorkBuddy | Credits left | workbuddy.cn in Safari |
-| LibTV | Credits left, reset time, credits spent by project | The LiblibAI credit details page in Safari |
-| Grok | The included allowance of your plan left, weekly or monthly | grok.com in Safari |
-| Jimeng | Credits left | jimeng.jianying.com in Safari |
+| WorkBuddy | Credits left | workbuddy.cn in your browser |
+| LibTV | Credits left, reset time, credits spent by project | The LiblibAI credit details page in your browser |
+| Grok | The included allowance of your plan left, weekly or monthly | grok.com in your browser |
+| Jimeng | Credits left | jimeng.jianying.com in your browser |
 
 Percentages are always what is **left**. Green means more than half, yellow 20 to 50 percent, red less than 20 percent. Blue means no limit. Credits are shown as numbers: `12k` is 12,000 and `1M` is 1,000,000. A page that writes 1.2万 is read as 12,000.
 
@@ -30,27 +30,39 @@ Percentages are always what is **left**. Green means more than half, yellow 20 t
 3. For agents that live on a web page, open **Settings → Agents → Web Usage** and turn on the ones you use.
 4. Choose **Refresh All**.
 
-### 3. Agents read through Safari
+### 3. Agents read through your browser
 
-Claude, Gemini, WorkBuddy, LibTV, Grok and Jimeng are read through a small helper, **AUV Safari Bridge**. AUV installs it for you. Set it up once:
+Claude, Gemini, WorkBuddy, LibTV, Grok and Jimeng are read from their own web pages, through Safari or Google Chrome. Choose which in **Settings → Browser**; AUV uses one, never both. The same page shows whether the helper is connected and which sites need you to sign in.
+
+**Safari** uses a small helper, **AUV Safari Bridge**. AUV installs it for you. Set it up once:
 
 1. Sign in to the agent's website in Safari yourself.
 2. In Safari, open **Settings → Extensions** and tick the AUV extension.
 3. Allow it on the agent's website when Safari asks.
 4. In AUV, choose **Refresh All**.
 
-AUV opens the usage page in a temporary tab, reads only the figures, and closes the tab. It never reads passwords, cookies, conversations, prompts or your account name.
+**Chrome** uses the **AUV Browser Companion** extension. It is not in the Chrome Web Store, so you load it yourself, once:
+
+1. In AUV, open **Settings → Browser** and choose **Chrome**.
+2. Choose **Open Page and Folder**. Turn on **Developer mode** at the top right of Chrome's page, then drag the folder **AUV Browser Companion** onto it.
+3. Sign in to each agent's website in Chrome yourself.
+4. In AUV, choose **Read Usage Now**.
+
+Later versions of AUV update the extension by themselves. Its icon is blue while AUV reads through Chrome, brighter when Chrome is dark, and grey when AUV is closed, reads through Safari, or can't be reached. Microsoft Edge, Arc and Brave are not supported on the Mac.
+
+AUV opens the usage page in a background tab, reads only the figures, and closes the tab. It never reads your own tabs, passwords, cookies, conversations, prompts or your account name.
 
 If a page can't be read, one notice at the top of the main window names the agents affected and has the button that fixes it. **Still not working? Every step by hand** lists the rest. If Safari lists the extension as off after a restart, tick it again.
 
-**LibTV:** some plans come in more than one size. If AUV asks, pick your monthly credits, or leave it on Automatic.
+**LibTV:** some plans come in more than one size. If AUV asks, pick your monthly credits, or leave it on Automatic. The bar is all your credits, bought ones too, over a month's credits, and is full at a month's worth or more.
 **Grok:** extra usage you buy is not counted.
 **Jimeng:** the page gives no total and no reset time, so the card shows only what is left.
 
 ### 4. Refreshing
 
 - **Refresh All** reads every agent now. It is in the main window, the Quick Panel and the Desktop Assistant's right-click menu.
-- **Settings → Refresh → Refresh automatically** does it every 5 to 60 minutes, and after the Mac wakes if you like. Web pages are read only while Safari is open.
+- **Settings → Refresh → Refresh automatically** does it every 5 to 60 minutes, and after the Mac wakes if you like. Web pages are read only while the browser you chose is open.
+- A refresh that brings no new figures is shown as failed.
 
 ### 5. Desktop Assistant
 
@@ -91,9 +103,10 @@ AUV keeps only usage figures. It does not keep passwords, tokens, cookies or con
 | What you see | What to do |
 | --- | --- |
 | An agent is missing | Settings → Agents: look under Turned Off and Web Usage |
-| Sign in required | Sign in on that website in Safari, then Refresh All |
+| Sign in required | Settings → Browser: sign in on that website, then Refresh All |
 | Safari has not allowed the AUV extension | Safari → Settings → Extensions → AUV: allow the website |
-| Old figures | Turn on automatic refresh and keep Safari open |
+| Chrome does not respond | Settings → Browser → Open Extensions Page: check that AUV Browser Companion is on |
+| Old figures | Turn on automatic refresh and keep the browser you chose open |
 | Codex shows nothing | [First connection and troubleshooting](FIRST_INSTALL_TROUBLESHOOTING.md) |
 
 [Report a problem](https://github.com/ShaoJHe-SilkRoad/UMA/issues)
@@ -109,13 +122,13 @@ AUV 告诉你各个 AI 智能体的额度还剩多少。主窗口、菜单栏图
 | 智能体 | 卡片显示 | 数据来源 |
 | --- | --- | --- |
 | Codex | 5 小时和 7 天剩余额度 | 本机的 Codex 应用 |
-| Claude Code | 5 小时和 7 天剩余额度 | Safari 里的 claude.ai；两次读取之间由本地智能估算 |
-| Gemini | Gemini App 剩余额度 | Safari 里的 gemini.google.com |
+| Claude Code | 5 小时和 7 天剩余额度 | 浏览器里的 claude.ai；两次读取之间由本地智能估算 |
+| Gemini | Gemini App 剩余额度 | 浏览器里的 gemini.google.com |
 | Antigravity | 按模型组分的 5 小时和每周剩余额度 | Google 官方命令行工具 |
-| WorkBuddy | 剩余积分 | Safari 里的 workbuddy.cn |
-| LibTV | 剩余积分、重置时间、按项目的消耗 | Safari 里的 LiblibAI 积分明细页 |
-| Grok | 套餐自带额度的剩余，按周或按月 | Safari 里的 grok.com |
-| 即梦 | 剩余积分 | Safari 里的 jimeng.jianying.com |
+| WorkBuddy | 剩余积分 | 浏览器里的 workbuddy.cn |
+| LibTV | 剩余积分、重置时间、按项目的消耗 | 浏览器里的 LiblibAI 积分明细页 |
+| Grok | 套餐自带额度的剩余，按周或按月 | 浏览器里的 grok.com |
+| 即梦 | 剩余积分 | 浏览器里的 jimeng.jianying.com |
 
 百分比一律是**剩余**。绿色是一半以上，黄色是 20% 到 50%，红色是不到 20%，蓝色是没有上限。积分显示为数字：`12k` 是 12,000，`1M` 是 1,000,000；网页上写 1.2万 的，按 12,000 读取。
 
@@ -126,27 +139,39 @@ AUV 告诉你各个 AI 智能体的额度还剩多少。主窗口、菜单栏图
 3. 用量在网页上的智能体，到 **设置 → 智能体 → 网页用量** 里打开你在用的那几个。
 4. 点**“全部刷新”**。
 
-### 3. 通过 Safari 读取的智能体
+### 3. 通过浏览器读取的智能体
 
-Claude、Gemini、WorkBuddy、LibTV、Grok 和即梦通过一个小助手 **AUV Safari Bridge** 读取，AUV 会自动安装它。只需设置一次：
+Claude、Gemini、WorkBuddy、LibTV、Grok 和即梦从各自的网页读取，可以用 Safari，也可以用 Google Chrome。在 **设置 → 浏览器** 里选一个，AUV 只用这一个，不会两个都读。这一页还显示助手有没有连上、哪些网站需要登录。
+
+**用 Safari：** 通过一个小助手 **AUV Safari Bridge** 读取，AUV 会自动安装它。只需设置一次：
 
 1. 自己在 Safari 里登录该智能体的网站。
 2. 打开 Safari 的 **设置 → 扩展**，勾选 AUV 扩展。
 3. Safari 询问时，允许它访问该网站。
 4. 回到 AUV 点**“全部刷新”**。
 
-AUV 在临时标签页打开用量页，只读数字，读完就关。它不读密码、Cookie、对话、提示词和账号名。
+**用 Chrome：** 通过扩展 **AUV Browser Companion** 读取。它不在 Chrome 应用商店里，需要自己加载一次：
+
+1. 在 AUV 打开 **设置 → 浏览器**，选 **Chrome**。
+2. 点**“打开扩展页和文件夹”**。在 Chrome 扩展页右上角打开**“开发者模式”**，再把文件夹 **AUV Browser Companion** 拖进页面。
+3. 自己在 Chrome 里登录各个智能体的网站。
+4. 回到 AUV 点**“立即读取用量”**。
+
+以后更新 AUV，扩展会自己更新。AUV 用 Chrome 读取时图标是蓝色，Chrome 是深色时更亮；AUV 没开、改用 Safari 或连接断了时是灰色。Mac 上不支持 Edge、Arc 和 Brave。
+
+AUV 在后台标签页打开用量页，只读数字，读完就关。它不读你自己的标签页、密码、Cookie、对话、提示词和账号名。
 
 读不到时，主窗口顶部会有一条提示，写明受影响的智能体，并给出修复按钮；**“还是不行？手动修复步骤”**里有其余做法。Safari 重启后如果扩展变成未勾选，重新勾上即可。
 
-**LibTV：** 有的档位有几种积分数。AUV 问到时选一下，或保持“自动”。
+**LibTV：** 有的档位有几种积分数。AUV 问到时选一下，或保持“自动”。比例是全部积分（含充值）除以每月积分，达到或超过就是满格。
 **Grok：** 另外购买的用量不算在内。
 **即梦：** 网页不给总额和重置时间，所以卡片只显示剩余。
 
 ### 4. 刷新
 
 - **全部刷新** 立即读取所有智能体。主窗口、快速面板和桌面助手的右键菜单里都有。
-- **设置 → 刷新 → 自动刷新** 每 5 到 60 分钟读取一次，也可以在 Mac 唤醒后读取。网页类智能体只在 Safari 开着时读取。
+- **设置 → 刷新 → 自动刷新** 每 5 到 60 分钟读取一次，也可以在 Mac 唤醒后读取。网页类智能体只在你选的浏览器开着时读取。
+- 刷新后没有拿到新数字，就算失败，AUV 会显示出来。
 
 ### 5. 桌面助手
 
@@ -187,9 +212,10 @@ AUV 只保留用量数字，不保留密码、令牌、Cookie 或对话。**设�
 | 你看到的 | 怎么做 |
 | --- | --- |
 | 少了某个智能体 | 设置 → 智能体：看“已关闭”和“网页用量” |
-| 需要登录 | 在 Safari 登录该网站，再点“全部刷新” |
+| 需要登录 | 设置 → 浏览器：登录该网站，再点“全部刷新” |
 | Safari 还没有允许 AUV 扩展 | Safari → 设置 → 扩展 → AUV：允许该网站 |
-| 数字是旧的 | 打开自动刷新，并让 Safari 开着 |
+| Chrome 没有回应 | 设置 → 浏览器 → 打开扩展页：确认 AUV Browser Companion 开着 |
+| 数字是旧的 | 打开自动刷新，并让你选的浏览器开着 |
 | Codex 没有数字 | [首次连接与排错](FIRST_INSTALL_TROUBLESHOOTING.md#中文) |
 
 [反馈问题](https://github.com/ShaoJHe-SilkRoad/UMA/issues)
