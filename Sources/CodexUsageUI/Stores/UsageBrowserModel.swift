@@ -29,6 +29,8 @@ public final class UsageBrowserModel: ObservableObject {
         var connected = false
         /// It has answered AUV before, on this Mac.
         var connectedBefore = false
+        /// The release that last answered; one from the store may be ahead.
+        var extensionVersion: String?
         /// Chrome has been running for a while and the extension stays away.
         var silent = false
 
@@ -176,7 +178,8 @@ public final class UsageBrowserModel: ObservableObject {
         next.chromeRunning = chromeIsRunning()
         next.prepared = installer.isInstalled
         next.connected = installer.folder.isConnected
-        next.connectedBefore = installer.folder.lastSeenExtensionVersion != nil
+        next.extensionVersion = installer.folder.lastSeenExtensionVersion
+        next.connectedBefore = next.extensionVersion != nil
         if next.chromeRunning, !next.connected {
             let since = awaySince ?? now()
             awaySince = since
@@ -207,7 +210,16 @@ public final class UsageBrowserModel: ObservableObject {
 
     // MARK: The person's steps
 
-    /// Step 2: Chrome's extensions page in front, and the folder to drag onto
+    /// Step 2, once the extension is in the Chrome Web Store: its page there.
+    var storePage: URL? = ChromeBridgeContract.storeListingIsOpen
+        ? ChromeBridgeContract.storeExtensionIdentifier.flatMap(ChromeBridgeContract.storePage) : nil
+
+    func openStorePage() {
+        guard let storePage else { return }
+        UsageBrowser.chrome.open(storePage)
+    }
+
+    /// Step 2 by hand: Chrome's extensions page in front, and the folder to drag onto
     /// it shown in the Finder beside it.
     func openExtensionsPageAndFolder() {
         openExtensionsPage()
@@ -256,7 +268,8 @@ extension UsageBrowserModel {
 extension UsageBrowserModel {
     /// The isolated preview's sample: Chrome chosen, with the first steps
     /// done. Nothing is written, and nothing is asked of Chrome.
-    public func showPreview(extensionLoaded: Bool) {
+    public func showPreview(extensionLoaded: Bool, inStore: Bool = false) {
+        if inStore { storePage = ChromeBridgeContract.storePage(String(repeating: "a", count: 32)) }
         previewsChrome = true
         browser = .chrome
         chrome.prepared = true

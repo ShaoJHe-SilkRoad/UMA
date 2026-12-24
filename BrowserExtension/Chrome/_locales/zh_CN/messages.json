@@ -1,0 +1,5 @@
+{
+  "description": {
+    "message": "从各个 AI 服务自己的用量页读取剩余额度，交给 Mac 上的 AUV 显示。需要先安装免费的 AUV。"
+  }
+}

@@ -1,12 +1,13 @@
 // AUV Browser Companion for Google Chrome on the Mac.
 // `companionVersion` is the manifest's version, and AUV asks an extension of
-// another version to reload itself from its folder. `runtimeGenerationID` names
+// another version to load its new files: from its folder, or from the Chrome
+// Web Store if it came from there. `runtimeGenerationID` names
 // the message contract with AUVChromeBridge (Sources/ClaudeBrowserBridgeProtocol/
 // ChromeBridgeContract.swift); both are checked by tests.
 globalThis.UMA_BROWSER_CONFIG = Object.freeze({
   browserFamily: "chromium",
   nativeApplication: "com.silkrd.auv.chrome_bridge",
-  companionVersion: "1.2.0",
+  companionVersion: "1.3.0",
   runtimeGenerationID: "81626f7b-51a5-4f92-8282-1bfec8e40f62",
   providerHostPermissions: Object.freeze({
     claude: "https://claude.ai/new*",

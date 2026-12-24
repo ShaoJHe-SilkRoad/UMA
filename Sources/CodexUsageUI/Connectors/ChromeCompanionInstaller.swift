@@ -35,7 +35,7 @@ struct ChromeCompanionInstaller: Sendable {
                 "description": "AUV reads the usage shown on your agents' usage pages",
                 "path": bridgeProgram.path,
                 "type": "stdio",
-                "allowed_origins": [ChromeBridgeContract.extensionOrigin],
+                "allowed_origins": ChromeBridgeContract.extensionOrigins,
             ], options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         }
     }

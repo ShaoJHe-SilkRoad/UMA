@@ -52,7 +52,7 @@ struct ChromeCompanionInstallerTests {
         #expect(manifest["path"] as? String == installer.bridgeProgram.path)
         #expect(manifest["name"] as? String == "com.silkrd.auv.chrome_bridge")
         #expect(manifest["type"] as? String == "stdio")
-        #expect(manifest["allowed_origins"] as? [String] == [ChromeBridgeContract.extensionOrigin])
+        #expect(manifest["allowed_origins"] as? [String] == ChromeBridgeContract.extensionOrigins)
 
         // The Finder's own file, there once the person has opened the folder.
         try Data("finder".utf8).write(to: installer.folder.extensionFolder.appendingPathComponent(".DS_Store"))
@@ -113,6 +113,37 @@ struct ChromeCompanionInstallerTests {
                 == Data(contentsOf: repository.appendingPathComponent("BrowserExtension/Shared/\(name)")))
         }
         #expect(shared.count == 9)
+    }
+
+    @Test("The store's package is the same extension without its key, and always the same bytes")
+    func storePackage() throws {
+        let root = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        func run(_ program: String, _ arguments: [String]) throws -> Data {
+            let process = Process(), output = Pipe()
+            process.executableURL = URL(fileURLWithPath: program)
+            process.arguments = arguments
+            process.standardOutput = output
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0)
+            return data
+        }
+        let script = repository.appendingPathComponent("script/chrome_extension.py").path
+        let packages = ["one.zip", "two.zip"].map { root.appendingPathComponent($0) }
+        for package in packages { _ = try run("/usr/bin/python3", ["-B", script, "--store", repository.path, package.path]) }
+        #expect(try Data(contentsOf: packages[0]) == Data(contentsOf: packages[1]))
+        let manifest = try #require(JSONSerialization.jsonObject(
+            with: run("/usr/bin/unzip", ["-p", packages[0].path, "manifest.json"])) as? [String: Any])
+        #expect(manifest["key"] == nil && manifest["version"] as? String == ChromeBridgeContract.companionVersion)
+        // The store's own limit for the summary.
+        for language in ["en", "zh_CN"] {
+            let messages = try #require(JSONSerialization.jsonObject(
+                with: run("/usr/bin/unzip", ["-p", packages[0].path, "_locales/\(language)/messages.json"])) as? [String: [String: String]])
+            let summary = try #require(messages["description"]?["message"])
+            #expect(!summary.isEmpty && summary.count <= 132)
+        }
     }
 }
 

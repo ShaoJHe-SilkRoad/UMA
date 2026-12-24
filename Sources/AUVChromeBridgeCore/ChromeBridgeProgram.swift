@@ -21,11 +21,11 @@ public final class ChromeBridgeProgram: @unchecked Sendable {
     private var server: ClaudeSafariHostIPCRequestServer?
     private var updateCheck: DispatchSourceTimer?
 
-    public init(folder: ChromeBridgeFolder = .standard()) {
+    public init(source: ChromeBridgeContract.Source, folder: ChromeBridgeFolder = .standard()) {
         self.folder = folder
         endpoint = ClaudeSafariHostIPCEndpoint(rootDirectoryPath: folder.mailbox.path)
         let responder = ClaudeSafariHostIPCResponder(endpoint: endpoint)
-        session = ChromeBridgeSession(output: .init(
+        session = ChromeBridgeSession(source: source, output: .init(
             toExtension: { payload in
                 guard let frame = try? ClaudeBrowserNativeMessagingFrame.encode(payload) else { return }
                 try? FileHandle.standardOutput.write(contentsOf: frame)

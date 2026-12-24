@@ -19,8 +19,8 @@ private final class Harness {
     var installed: String? = ChromeBridgeContract.companionVersion
     private(set) var session: ChromeBridgeSession!
 
-    init(connected: Bool = true) {
-        session = ChromeBridgeSession(output: .init(
+    init(connected: Bool = true, source: ChromeBridgeContract.Source = .folder) {
+        session = ChromeBridgeSession(source: source, output: .init(
             toExtension: { [unowned self] in commands.append((try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] ?? [:]) },
             toAUV: { [unowned self] in answers.append($0) },
             extensionAccepted: { [unowned self] in accepted += 1 },
@@ -149,6 +149,40 @@ struct ChromeBridgeTests {
         let current = Harness()
         current.hello(ChromeBridgeContract.companionVersion)
         #expect(current.accepted == 1)
+    }
+
+    @Test("The store's copy may be ahead of AUV, never behind, and is asked to update by itself")
+    func storeCopy() throws {
+        let ahead = Harness(connected: false, source: .store)
+        ahead.hello("99.0.10")
+        #expect(ahead.accepted == 1 && ahead.commands.isEmpty)
+        let id = ahead.ask(.verifyCompanion)
+        ahead.say(["kind": "auvCompanionReady", "schemaVersion": 1, "requestID": id,
+                   "companionVersion": "99.0.10", "runtimeGenerationID": generation])
+        #expect(ahead.answers.last?.outcome == .companionVerified)
+
+        let behind = Harness(connected: false, source: .store)
+        behind.installed = nil
+        behind.hello("1.2.9")
+        #expect(behind.accepted == 0)
+        #expect(behind.commands.last?["command"] as? String == "umaClaudeReloadCompanion")
+
+        // AUV's own folder holds exactly AUV's release.
+        let folder = Harness(connected: false)
+        folder.hello("99.0.10")
+        #expect(folder.accepted == 0)
+
+        typealias Contract = ChromeBridgeContract
+        let store = String(repeating: "a", count: 32)
+        #expect(Contract.source(ofOrigin: Contract.extensionOrigin, store: store) == .folder)
+        #expect(Contract.source(ofOrigin: "chrome-extension://\(store)/", store: store) == .store)
+        #expect(Contract.source(ofOrigin: "chrome-extension://\(store)/", store: nil) == nil)
+        #expect(Contract.source(ofOrigin: nil, store: store) == nil)
+        // Chrome's IDs are 32 letters from a to p.
+        let storeID = try #require(Contract.storeExtensionIdentifier)
+        #expect(storeID.count == 32 && storeID.allSatisfy { ("a"..."p").contains($0) } && storeID != Contract.extensionIdentifier)
+        #expect(Contract.extensionOrigins == [Contract.extensionOrigin, "chrome-extension://\(storeID)/"])
+        #expect(Contract.source(ofOrigin: "chrome-extension://\(storeID)/") == .store)
     }
 
     @Test("A check is answered with a descriptor AUV accepts, and fails when the extension is silent")

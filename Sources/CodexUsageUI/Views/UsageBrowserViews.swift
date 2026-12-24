@@ -10,10 +10,12 @@ struct ChromeSetupCopy {
         language == .simplifiedChinese ? chinese : english
     }
 
-    func title(_ step: UsageBrowserModel.ChromeStep) -> String {
+    func title(_ step: UsageBrowserModel.ChromeStep, inStore: Bool = false) -> String {
         switch step {
         case .connect: t("1. Connect AUV to Chrome", "1. 连接 AUV 和 Chrome")
-        case .loadExtension: t("2. Load the extension in Chrome", "2. 在 Chrome 里加载扩展")
+        case .loadExtension:
+            inStore ? t("2. Add the extension to Chrome", "2. 把扩展添加到 Chrome")
+                : t("2. Load the extension in Chrome", "2. 在 Chrome 里加载扩展")
         case .signIn: t("3. Sign in to the sites in Chrome", "3. 在 Chrome 里登录网站")
         }
     }
@@ -32,6 +34,17 @@ struct ChromeSetupCopy {
         }
     }
 
+    func addMessage(_ setup: UsageBrowserModel.ChromeSetup) -> String {
+        guard setup.connectedBefore else {
+            return t("The button opens its page in the Chrome Web Store. Choose “Add to Chrome” there. You can also load the copy that came with AUV by hand.",
+                     "点按钮会打开 Chrome 应用商店里的页面，在那里点“添加至 Chrome”。也可以手动加载 AUV 自带的扩展。")
+        }
+        return t(
+            "The extension isn't answering. On Chrome's extensions page, check that it is switched on. If it is gone, add it again.",
+            "扩展没有回应。请在 Chrome 的扩展页确认它的开关是打开的；如果不见了，就再添加一次。"
+        )
+    }
+
     func loadMessage(_ setup: UsageBrowserModel.ChromeSetup) -> String {
         let name = ChromeBridgeContract.extensionFolderName
         guard setup.connectedBefore else {
@@ -47,6 +60,7 @@ struct ChromeSetupCopy {
     }
 
     var openBoth: String { t("Open Page and Folder", "打开扩展页和文件夹") }
+    var openStore: String { t("Open Chrome Web Store", "打开 Chrome 应用商店") }
     var tryAgain: String { t("Try Again", "再试一次") }
 }
 
@@ -68,10 +82,20 @@ struct ChromeSetupChecklist: View {
                 }
             }
             row(.loadExtension, next: next) {
-                Text(copy.loadMessage(model.chrome)).modifier(Explanation())
-                Button(copy.openBoth) { model.openExtensionsPageAndFolder() }
-                    .controlSize(.small)
-                    .accessibilityIdentifier("auv.browser.chrome.open-extensions")
+                if model.storePage != nil {
+                    Text(copy.addMessage(model.chrome)).modifier(Explanation())
+                } else {
+                    Text(copy.loadMessage(model.chrome)).modifier(Explanation())
+                }
+                HStack(spacing: 8) {
+                    if model.storePage != nil {
+                        Button(copy.openStore) { model.openStorePage() }
+                            .accessibilityIdentifier("auv.browser.chrome.open-store")
+                    }
+                    Button(copy.openBoth) { model.openExtensionsPageAndFolder() }
+                        .accessibilityIdentifier("auv.browser.chrome.open-extensions")
+                }
+                .controlSize(.small)
             }
             row(.signIn, next: next) { EmptyView() }
         }
@@ -101,7 +125,7 @@ struct ChromeSetupChecklist: View {
                 .foregroundStyle(done ? Color.green : (isNext ? Color.accentColor : Color.secondary))
                 .accessibilityLabel(done ? copy.t("Done", "已完成") : copy.t("Not done", "未完成"))
             VStack(alignment: .leading, spacing: 6) {
-                Text(copy.title(step))
+                Text(copy.title(step, inStore: model.storePage != nil))
                     .font(AUVType.label)
                     .foregroundStyle(done || isNext ? .primary : .secondary)
                 if isNext { detail() }
@@ -190,7 +214,8 @@ struct UsageBrowserPane: View {
                 }
             }
             .accessibilityIdentifier("uma.settings.browser.status")
-            LabeledContent(copy.t("Extension \(ChromeBridgeContract.companionVersion)", "扩展 \(ChromeBridgeContract.companionVersion)")) {
+            let version = model.chrome.extensionVersion ?? ChromeBridgeContract.companionVersion
+            LabeledContent(copy.t("Extension \(version)", "扩展 \(version)")) {
                 HStack(spacing: 8) {
                     Button(copy.t("Show Folder", "显示文件夹"), action: model.revealExtensionFolder)
                     Button(copy.t("Open Extensions Page", "打开扩展页"), action: model.openExtensionsPage)

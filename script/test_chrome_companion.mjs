@@ -35,10 +35,10 @@ class World {
   constructor(previous = null) {
     Object.assign(this, {
       now: Date.parse("2026-12-22T09:00:00Z"), timers: new Map(), nextTimer: 1, hostAvailable: true, allowed: () => true,
-      ports: [], tabs: previous?.tabs ?? new Map(), windows: previous?.windows ?? new Map([[1, { id: 1, state: "normal", incognito: false, focused: true }]]),
+      fromStore: previous?.fromStore ?? false, updateChecks: 0, ports: [], tabs: previous?.tabs ?? new Map(), windows: previous?.windows ?? new Map([[1, { id: 1, state: "normal", incognito: false, focused: true }]]),
       session: previous?.session ?? {}, local: previous?.local ?? {}, created: [], closed: [], reloads: 0, icons: [], titles: [], offscreen: previous?.offscreen ?? [], nextID: previous?.nextID ?? 100, dragging: 0,
     });
-    this.events = Object.fromEntries(["onConnect", "onMessage", "onStartup", "onInstalled", "onUpdated", "onRemoved", "onAlarm"].map((name) => [name, listeners()]));
+    this.events = Object.fromEntries(["onConnect", "onMessage", "onStartup", "onInstalled", "onUpdated", "onRemoved", "onAlarm", "onUpdateAvailable"].map((name) => [name, listeners()]));
     this.start();
   }
   storage(values) {
@@ -56,6 +56,8 @@ class World {
     return {
       runtime: {
         id: extensionID, lastError: undefined, ...e, getURL: (path) => `chrome-extension://${extensionID}/${path}`, reload: () => { world.reloads += 1; },
+        getManifest: () => (world.fromStore ? { ...manifest, update_url: "https://clients2.google.com/service/update2/crx" } : manifest),
+        requestUpdateCheck: async () => { world.updateChecks += 1; return { status: "no_update" }; },
         connectNative(name) {
           if (name !== "com.silkrd.auv.chrome_bridge") throw new Error("unknown host");
           const port = { inbox: [], open: true, onMessage: listeners(), onDisconnect: listeners() };
@@ -504,6 +506,33 @@ await check("AUV's update reloads it once, never during a read", async () => {
   await world.advance(31_000);
   world.command("umaClaudeReloadCompanion"); await flush(); world.command("umaClaudeReloadCompanion"); await flush();
   return (during === 0 && world.reloads === 1) || { during, reloads: world.reloads };
+});
+
+await check("the store's copy asks Chrome for its update instead, and takes it only between reads", async () => {
+  const before = new World(); before.fromStore = true;
+  const world = new World(before); world.read(); await flush();
+  world.events.onUpdateAvailable.fire({ version: "9.0" }); await flush();
+  const during = world.reloads;
+  await world.advance(31_000);
+  world.command("umaClaudeReloadCompanion"); await flush();
+  const asked = [world.updateChecks, world.reloads];
+  world.events.onAlarm.fire({ name: "auvLiveness" }); await flush();
+  const plain = new World(); plain.events.onUpdateAvailable.fire({ version: "9.0" }); await flush();
+  return (during === 0 && asked[0] === 1 && asked[1] === 0 && world.reloads === 1 && plain.reloads === 1) || { during, asked, reloads: world.reloads };
+});
+
+await check("the popup is told how things stand, and nobody else is", async () => {
+  const world = new World(); await flush();
+  const ask = (url = `chrome-extension://${extensionID}/popup.html`) => {
+    let answer; world.events.onMessage.fire({ type: "auvStatusV1" }, { id: extensionID, url }, (value) => { answer = value?.status; }); return answer;
+  };
+  const fresh = ask();
+  const use = (inUse) => world.host.onMessage.fire({ kind: "auvCompanionUse", schemaVersion: 1, inUse });
+  use(false); const idle = ask(); use(true); const inUse = ask();
+  const page = ask("https://claude.ai/new");
+  const { host } = world; world.hostAvailable = false; host.open = false; host.onDisconnect.fire(); await flush();
+  const gone = ask();
+  return (fresh === "noApp" && idle === "idle" && inUse === "inUse" && page === undefined && gone === "noApp") || { fresh, idle, inUse, page, gone };
 });
 
 if (failures.length) { console.error(`${failures.length} of ${count} failed\n- ${failures.join("\n- ")}`); process.exit(1); }

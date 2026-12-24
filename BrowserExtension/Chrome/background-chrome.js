@@ -95,6 +95,7 @@
   // reached.
 
   const appearancePage = "appearance.html";
+  const popupPage = "popup.html";
   const darkKey = "auvDark";
   let inUse = false;
   let dark = false;
@@ -136,6 +137,8 @@
 
   let hostPort = null;
   let hostMessages = 0;
+  // The bridge at the other end of this very port has said something.
+  let hostSpoke = false;
   let reconnectAttempt = 0;
   let reconnectTimer = null;
   let pingPending = false;
@@ -151,9 +154,11 @@
     let port;
     try { port = api.runtime.connectNative(config.nativeApplication); } catch (_) { reconnectLater(); return; }
     hostPort = port;
+    hostSpoke = false;
     port.onMessage.addListener((message) => {
       if (hostPort !== port) return;
       hostMessages += 1;
+      hostSpoke = true;
       reconnectAttempt = 0;
       handleHostMessage(message);
     });
@@ -177,6 +182,7 @@
   // Once a minute; the alarm also wakes a worker Chrome stopped. A host that no
   // longer answers is replaced. A read in progress is never interrupted.
   async function checkHost() {
+    takeStoreUpdate();
     if (!hostPort) { connectHost(); return; }
     if (reads.size || pingPending) return;
     const port = hostPort;
@@ -191,14 +197,25 @@
     try { port.disconnect(); } catch (_) {}
     connectHost();
   }
-  // AUV has put another release of this extension into its folder. Spaced out so
-  // that a folder that stays old cannot keep restarting it.
+  // The copy from the Chrome Web Store is the one with an update address.
+  const fromStore = Boolean(api.runtime.getManifest().update_url);
+  let updateWaiting = false;
+  // Chrome has the store's next release ready. The open port keeps this worker
+  // running, so Chrome would not swap it by itself; between reads, it is.
+  function takeStoreUpdate() {
+    if (updateWaiting && !reads.size) api.runtime.reload();
+  }
+
+  // AUV wants another release of this extension: it has put it into the folder,
+  // or asks the store's copy to look for it. Spaced out so that a release that
+  // does not come cannot keep restarting it.
   async function reloadForUpdate() {
     if (reads.size) return;
     const last = Number((await api.storage.local.get(updateReloadKey))?.[updateReloadKey]);
     if (reads.size || (last > 0 && Math.abs(Date.now() - last) < updateReloadSpacing)) return;
     await api.storage.local.set({ [updateReloadKey]: Date.now() });
-    api.runtime.reload();
+    if (fromStore) await api.runtime.requestUpdateCheck();
+    else api.runtime.reload();
   }
 
   // ---- What is sent to AUV (the Safari companion's schema) ----
@@ -531,7 +548,14 @@
   });
   // The sign-in page script says where it is. It is believed only for the tab
   // the read opened.
-  api.runtime.onMessage.addListener((message, sender) => {
+  api.runtime.onMessage.addListener((message, sender, respond) => {
+    if (message?.type === "auvStatusV1" && sender?.id === api.runtime.id
+        && sender.url === api.runtime.getURL(popupPage)) {
+      // The person looks: a bridge that was not there a moment ago may be now.
+      if (!hostPort) connectHost();
+      respond({ status: inUse ? "inUse" : (hostPort && hostSpoke ? "idle" : "noApp") });
+      return;
+    }
     if (message?.type === "auvAppearanceV1" && typeof message.dark === "boolean" && sender?.id === api.runtime.id
         && sender.url === api.runtime.getURL(appearancePage)) {
       setDark(message.dark);
@@ -553,6 +577,7 @@
     }
   });
   api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === livenessAlarm) void checkHost(); });
+  api.runtime.onUpdateAvailable.addListener(() => { updateWaiting = true; takeStoreUpdate(); });
   api.runtime.onStartup.addListener(connectHost);
   api.runtime.onInstalled.addListener(connectHost);
 

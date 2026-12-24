@@ -55,6 +55,7 @@ public final class ChromeBridgeSession {
         let cancelTimer: Cancel
     }
 
+    private let source: ChromeBridgeContract.Source
     private let output: Output
     private var companionVersion: String?
     private var accepted = false
@@ -71,7 +72,10 @@ public final class ChromeBridgeSession {
     /// closed wait for that.
     private var waiting: [ClaudeSafariHostIPCRequest] = []
 
-    public init(output: Output) { self.output = output }
+    public init(source: ChromeBridgeContract.Source = .folder, output: Output) {
+        self.source = source
+        self.output = output
+    }
 
     public var isIdle: Bool { active.isEmpty && closing.isEmpty && waiting.isEmpty }
 
@@ -203,7 +207,7 @@ public final class ChromeBridgeSession {
               version.allSatisfy({ $0.isNumber || $0 == "." }) else { return }
         companionVersion = version
         output.extensionSeen(version)
-        guard version == ChromeBridgeContract.companionVersion,
+        guard ChromeBridgeContract.accepts(version: version, from: source),
               message["runtimeGenerationID"] as? String == ChromeBridgeContract.runtimeGenerationID
         else {
             reloadIfOutdated()
@@ -215,17 +219,20 @@ public final class ChromeBridgeSession {
     }
 
     /// AUV has put its release into the extension's folder and Chrome still
-    /// runs another one: have it load the folder again.
+    /// runs another one: have it load the folder again. A copy from the store is
+    /// asked to have Chrome look for its update there.
     private func reloadIfOutdated() {
-        guard let companionVersion, companionVersion != ChromeBridgeContract.companionVersion,
-              output.installedExtensionVersion() == ChromeBridgeContract.companionVersion else { return }
+        guard let companionVersion, !ChromeBridgeContract.accepts(version: companionVersion, from: source),
+              source == .store || output.installedExtensionVersion() == ChromeBridgeContract.companionVersion
+        else { return }
         command("umaClaudeReloadCompanion", UUID().uuidString.lowercased())
     }
 
     private func ready(_ message: [String: Any]) {
         guard let requestID = message["requestID"] as? String,
               let request = active[requestID]?.request, request.operation == .verifyCompanion,
-              message["companionVersion"] as? String == ChromeBridgeContract.companionVersion,
+              let version = message["companionVersion"] as? String,
+              ChromeBridgeContract.accepts(version: version, from: source),
               message["runtimeGenerationID"] as? String == ChromeBridgeContract.runtimeGenerationID
         else { return }
         finish(.init(

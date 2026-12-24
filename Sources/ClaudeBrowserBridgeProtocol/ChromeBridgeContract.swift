@@ -8,14 +8,48 @@ public enum ChromeBridgeContract {
     public static let browserBundleIdentifier = "com.google.Chrome"
     /// Fixed by the public key in the extension's manifest.
     public static let extensionIdentifier = "cgjmcfncmcdflkonmiccjkbicckmllgp"
-    public static let extensionOrigin = "chrome-extension://\(extensionIdentifier)/"
+    public static let extensionOrigin = origin(extensionIdentifier)
+    /// The copy in the Chrome Web Store has an ID of its own, which the store
+    /// gives it.
+    public static let storeExtensionIdentifier: String? = "llhcfcljhkdgdemmagjnehpkmlfjlhmm"
+    /// Whether anyone can install it there yet. Until then its page does not
+    /// open, and AUV goes on explaining how to load its own folder.
+    public static let storeListingIsOpen = false
+    /// The copies of the extension Chrome lets talk to AUV.
+    public static var extensionOrigins: [String] {
+        [extensionOrigin] + (storeExtensionIdentifier.map { [origin($0)] } ?? [])
+    }
+    private static func origin(_ identifier: String) -> String { "chrome-extension://\(identifier)/" }
+
+    /// Where a copy of the extension came from, which decides who updates it.
+    public enum Source: Sendable {
+        /// AUV's own folder: AUV puts its release there, so only that one will do.
+        case folder
+        /// The Chrome Web Store: Chrome updates it by itself, so it may be ahead
+        /// of AUV. `runtimeGenerationID` says whether the two still fit.
+        case store
+    }
+    public static func source(ofOrigin origin: String?, store: String? = storeExtensionIdentifier) -> Source? {
+        guard let origin else { return nil }
+        if origin == extensionOrigin { return .folder }
+        return store.map(Self.origin) == origin ? .store : nil
+    }
+    public static func accepts(version: String, from source: Source) -> Bool {
+        switch source {
+        case .folder: version == companionVersion
+        case .store: version.compare(companionVersion, options: .numeric) != .orderedAscending
+        }
+    }
+    public static func storePage(_ identifier: String) -> URL? {
+        URL(string: "https://chromewebstore.google.com/detail/\(identifier)")
+    }
     public static let nativeHostName = "com.silkrd.auv.chrome_bridge"
     public static let executableName = "AUVChromeBridge"
     public static let hostApplicationIdentifier = "com.silkrd.uma.AUVChromeBridge"
     /// The release of the extension this AUV carries. Raise it, and the same
     /// number in the manifest and the loader, with every change to the
     /// extension or to a shared script it uses: Chrome then reloads it.
-    public static let companionVersion = "1.2.0"
+    public static let companionVersion = "1.3.0"
     /// How many pages the extension reads at a time, each of another site.
     public static let maximumConcurrentReads = 3
     public static let hostBuild = "1"

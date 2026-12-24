@@ -23,9 +23,10 @@ import HESectoriumRuntime
             preferences.set("60", for: UMAApplicationPreferenceKeys.breakEvery)
             preferences.set(true, for: UMAApplicationPreferenceKeys.automaticBackgroundRefresh)
         }
-        // --preview-chrome=load|signin: reading through Chrome, at that step.
+        // --preview-chrome=load|signin: reading through Chrome, at that step;
+        // --preview-store: as once the extension is in the Chrome Web Store.
         if let step = CommandLine.arguments.first(where: { $0.hasPrefix("--preview-chrome=") }) {
-            UsageBrowserModel.shared.showPreview(extensionLoaded: step.hasSuffix("signin"))
+            UsageBrowserModel.shared.showPreview(extensionLoaded: step.hasSuffix("signin"), inStore: CommandLine.arguments.contains("--preview-store"))
         }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("auv-release-preview-" + UUID().uuidString)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
