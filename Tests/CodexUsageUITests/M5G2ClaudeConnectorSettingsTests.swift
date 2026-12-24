@@ -157,8 +157,8 @@ struct M5G2ClaudeConnectorSettingsTests {
 
         let snapshot = await connector.currentSnapshot()
         #expect(snapshot.hasValidData)
-        #expect(snapshot.freshness == .fresh)
-        #expect(snapshot.safeFailure == nil)
+        #expect(snapshot.freshness == .cached)
+        #expect(snapshot.lastReadFailed)
         #expect(LocalProviderEligibilityScanner.admission(
             for: snapshot,
             descriptor: connector.descriptor

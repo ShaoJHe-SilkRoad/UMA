@@ -16,6 +16,11 @@ import sys
 import tarfile
 import uuid
 
+# The snapshot's bytes must not change while it is packaged.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import chrome_extension
+
 ROOT = Path(__file__).resolve().parent.parent
 ESTATE = Path('/Volumes/HE/DEV')
 PACKAGES = ESTATE / 'UMA/Packages'
@@ -403,7 +408,7 @@ def release_executable_report(path, expected_sdk, expected_minimum):
 # These are all inputs for the macOS Swift package, its tests and canonical
 # packaging steps. Installed apps, outputs, caches, signing material, Windows
 # sources and unrelated Desktop files never enter a snapshot.
-SNAPSHOT_DIRECTORIES = ('Assets', 'Configuration', 'Sources', 'Tests', 'script')
+SNAPSHOT_DIRECTORIES = ('Assets', 'BrowserExtension', 'Configuration', 'Sources', 'Tests', 'script')
 SNAPSHOT_FILES = ('Package.swift', 'Package.resolved')
 SNAPSHOT_IGNORED_NAMES = ('.DS_Store', '__pycache__')
 
@@ -619,6 +624,8 @@ def main():
         write_json(output / 'snapshot-input.json', snapshot)
     else:
         extract_source(root, args.commit, source)
+    # Refused now rather than after ten minutes of compiling.
+    require((source / 'BrowserExtension/Chrome/manifest.json').is_file(), 'CHROME_EXTENSION_MISSING')
     source_manifest = manifest(source)
     write_json(output / 'source-manifest.json', source_manifest)
     for name in ('tmp', 'cache/clang', 'cache/swiftpm', 'config', 'security'):
@@ -640,7 +647,7 @@ def main():
                '-Xswiftc', '-D', '-Xswiftc', 'UMA_PRODUCTION_RELEASE',
                '--scratch-path', build / 'swift', '--configuration', 'release']
     commands = []
-    for product in ('CodexUsageMonitor', 'ClaudeStatusLineRelay', 'HESectoriumControl'):
+    for product in ('CodexUsageMonitor', 'ClaudeStatusLineRelay', 'HESectoriumControl', 'AUVChromeBridge'):
         command = [swift, 'build', *options, '--product', product]
         commands.append([str(x) for x in command])
         with (output / f'build-{product}.log').open('wb') as log:
@@ -654,12 +661,15 @@ def main():
         (app / subpath).mkdir(parents=True, exist_ok=True)
     executables = {'main': app / 'Contents/MacOS/CodexUsageMonitor',
                    'relay': app / 'Contents/Helpers/ClaudeStatusLineRelay',
-                   'hesectorium_control': app / 'Contents/Helpers/HESectoriumControl'}
+                   'hesectorium_control': app / 'Contents/Helpers/HESectoriumControl',
+                   'chrome_bridge': app / 'Contents/Helpers/AUVChromeBridge'}
     for target in executables.values():
         shutil.copyfile(bin_path / target.name, target)
         target.chmod(0o755)
     swiftpm_resources = copy_swiftpm_resource_bundle(bin_path, app / 'Contents/Resources', source)
     hesectorium = copy_hesectorium_assets(bin_path, app, source)
+    chrome_companion = app / 'Contents/Resources/ChromeCompanion' / chrome_extension.FOLDER_NAME
+    chrome_extension.assemble(source, chrome_companion)
     shutil.copyfile(source / 'Assets/AppIcon.icns', app / 'Contents/Resources/AppIcon.icns')
     (app / 'Contents/Resources/AppIcon.icns').chmod(0o644)
     logos = app / 'Contents/Resources/AgentLogos'
@@ -717,6 +727,8 @@ def main():
               'main_executable_sha256': sha(executables['main']),
               'relay_sha256': sha(executables['relay']),
               'hesectorium_control_sha256': sha(executables['hesectorium_control']),
+              'chrome_bridge_sha256': sha(executables['chrome_bridge']),
+              'chrome_companion': manifest(chrome_companion),
               'hesectorium': hesectorium, 'signing': 'NO_SIGNING_COMMAND',
               'notarization': 'NOT_RUN', 'runtime_development_dependency': 'NONE',
               'host_compatibility': {'state': 'METADATA_ONLY_LIVE_GATE',

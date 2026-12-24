@@ -888,55 +888,92 @@ private struct SettingsQuotaBar: View {
     }
 }
 
-/// The Safari Bridge that Claude and Gemini read their web usage through: its
-/// state, and, only while it is not the version this AUV needs, a forced
-/// reinstall and a forced removal for when an update did not take.
-struct SafariBridgeSettingsSection: View {
+/// The Safari Bridge's state, with the forced actions while it needs them.
+struct SafariBridgeStatusRows: View {
     @ObservedObject var model: ClaudeBrowserSettingsModel
     let language: AppLanguage
 
     private var zh: Bool { language == .simplifiedChinese }
 
     var body: some View {
-        if model.managesSafariBridge {
-            VStack(alignment: .leading, spacing: 6) {
-                ClaudeSettingsGroupTitle(text: zh ? "Safari 助手" : "Safari Bridge")
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(Self.statusText(
-                        model.safariBridgeStatus,
-                        bundled: model.safariBridgeVersions.bundled,
-                        installed: model.safariBridgeVersions.installed,
-                        language: language
-                    ))
-                    .font(AUVType.secondary)
-                    .foregroundStyle(model.safariBridgeStatus == .ready ? Color.secondary : Color.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("safari-bridge.status")
+        VStack(alignment: .leading, spacing: 8) {
+            Text(SafariBridgeSettingsSection.statusText(
+                model.safariBridgeStatus,
+                bundled: model.safariBridgeVersions.bundled,
+                installed: model.safariBridgeVersions.installed,
+                language: language
+            ))
+            .font(AUVType.secondary)
+            .foregroundStyle(model.safariBridgeStatus == .ready ? Color.secondary : Color.orange)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("safari-bridge.status")
 
-                    if Self.showsForceActions(model.safariBridgeStatus) {
-                        HStack(spacing: 8) {
-                            Button(zh ? "强制重装" : "Force Reinstall", action: model.forceReinstallSafariBridge)
-                                .buttonStyle(.borderedProminent)
-                                .accessibilityIdentifier("safari-bridge.force-reinstall")
-                            if !model.safariBridgeVersions.installed.isEmpty {
-                                Button(zh ? "强制卸载" : "Force Uninstall", action: model.forceUninstallSafariBridge)
-                                    .buttonStyle(.bordered)
-                                    .accessibilityIdentifier("safari-bridge.force-uninstall")
-                            }
-                        }
-                        .disabled(model.actionInProgress)
-                        Text(zh
-                            ? "强制重装会先把所有旧的 Safari 助手移到废纸篓，再装上 AUV 自带的这一版。"
-                            : "Force Reinstall moves every old Safari Bridge to the Trash, then installs the one AUV carries.")
-                            .font(AUVType.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+            if SafariBridgeSettingsSection.showsForceActions(model.safariBridgeStatus) {
+                HStack(spacing: 8) {
+                    Button(zh ? "强制重装" : "Force Reinstall", action: model.forceReinstallSafariBridge)
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("safari-bridge.force-reinstall")
+                    if !model.safariBridgeVersions.installed.isEmpty {
+                        Button(zh ? "强制卸载" : "Force Uninstall", action: model.forceUninstallSafariBridge)
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("safari-bridge.force-uninstall")
                     }
                 }
+                .disabled(model.actionInProgress)
+                Text(zh
+                    ? "强制重装会先把所有旧的 Safari 助手移到废纸篓，再装上 AUV 自带的这一版。"
+                    : "Force Reinstall moves every old Safari Bridge to the Trash, then installs the one AUV carries.")
+                    .font(AUVType.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// The Safari Bridge that Claude and Gemini read their web usage through: its
+/// state, and, only while it is not the version this AUV needs, a forced
+/// reinstall and a forced removal for when an update did not take.
+struct SafariBridgeSettingsSection: View {
+    @ObservedObject var model: ClaudeBrowserSettingsModel
+    @ObservedObject var chrome: UsageBrowserModel = .shared
+    let language: AppLanguage
+
+    private var zh: Bool { language == .simplifiedChinese }
+
+    var body: some View {
+        if model.browser == .chrome {
+            chromeSection
+        } else if model.managesSafariBridge {
+            VStack(alignment: .leading, spacing: 6) {
+                ClaudeSettingsGroupTitle(text: zh ? "Safari 助手" : "Safari Bridge")
+                SafariBridgeStatusRows(model: model, language: language)
                 .modifier(ClaudeSettingsCardSurface())
             }
             .accessibilityIdentifier("safari-bridge.section")
         }
+    }
+
+    private var chromeSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ClaudeSettingsGroupTitle(text: zh ? "Chrome 扩展" : "Chrome Extension")
+            Text(Self.chromeStatusText(chrome.chrome, language: language))
+                .font(AUVType.secondary)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .modifier(ClaudeSettingsCardSurface())
+        }
+        .accessibilityIdentifier("chrome-extension.section")
+    }
+
+    static func chromeStatusText(_ setup: UsageBrowserModel.ChromeSetup, language: AppLanguage) -> String {
+        let zh = language == .simplifiedChinese
+        if setup.connected { return zh ? "已连接" : "Connected" }
+        if setup.chromeRunning, setup.isSetUp { return zh ? "正在连接…" : "Connecting…" }
+        if setup.extensionLoaded {
+            return zh ? "Chrome 没有打开，打开后会自动连接" : "Chrome isn't open; it connects by itself once it is"
+        }
+        return zh ? "还没有连接。步骤在“设置 › 浏览器”里。" : "Not connected yet. The steps are in Settings › Browser."
     }
 
     /// Hidden while the Bridge is the version this AUV needs.
@@ -974,6 +1011,8 @@ struct SafariBridgeSettingsSection: View {
 }
 
 private struct GeminiSettingsSection: View {
+    /// Its texts name the browser AUV reads with.
+    @ObservedObject private var usageBrowser = UsageBrowserModel.shared
     @ObservedObject var model: GeminiSettingsModel
     let language: AppLanguage
 
@@ -1029,6 +1068,8 @@ private struct GeminiSettingsSection: View {
 }
 
 private struct WorkBuddyWebSettingsSection: View {
+    /// Its texts name the browser AUV reads with.
+    @ObservedObject private var usageBrowser = UsageBrowserModel.shared
     @ObservedObject var model: WorkBuddyWebSettingsModel
     let language: AppLanguage
 
@@ -1447,8 +1488,8 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
                 .disabled(model.actionInProgress)
                 ClaudeSettingsActionButton(
                     title: language == .simplifiedChinese
-                        ? "重试 Safari 网站访问权限"
-                        : "Retry Safari Site Access",
+                        ? "重试 \(UsageBrowser.current.name) 网站访问权限"
+                        : "Retry \(UsageBrowser.current.name) Site Access",
                     identifier: "claude.browser.retry-site-access",
                     role: .link,
                     action: model.retrySafariSiteAccess
@@ -1458,8 +1499,8 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
                 if model.state != .signInRequired {
                     ClaudeSettingsActionButton(
                         title: language == .simplifiedChinese
-                            ? "在 Safari 登录 Claude"
-                            : "Sign In to Claude in Safari",
+                            ? "在 \(UsageBrowser.current.name) 登录 Claude"
+                            : "Sign In to Claude in \(UsageBrowser.current.name)",
                         identifier: "claude.browser.sign-in-link",
                         role: .link,
                         action: model.signInToClaudeInSafari
@@ -1498,7 +1539,7 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
             )
         case .websiteAccessRequired:
             ClaudeSettingsActionButton(
-                title: language == .simplifiedChinese ? "请求 Safari 网站访问权限" : "Request Safari Site Access",
+                title: language == .simplifiedChinese ? "请求 \(UsageBrowser.current.name) 网站访问权限" : "Request \(UsageBrowser.current.name) Site Access",
                 identifier: "claude.browser.request-site-access",
                 role: .primary,
                 isEnabled: !model.actionInProgress,
@@ -1506,7 +1547,7 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
             )
         case .signInRequired:
             ClaudeSettingsActionButton(
-                title: language == .simplifiedChinese ? "在 Safari 登录 Claude" : "Sign In to Claude in Safari",
+                title: language == .simplifiedChinese ? "在 \(UsageBrowser.current.name) 登录 Claude" : "Sign In to Claude in \(UsageBrowser.current.name)",
                 identifier: "claude.browser.sign-in",
                 role: .primary,
                 isEnabled: !model.actionInProgress,
@@ -1561,8 +1602,8 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
                     detailHeading(language == .simplifiedChinese ? "Claude 本地智能模式" : "Claude Local Smart Mode")
                     detailText(
                         language == .simplifiedChinese
-                            ? "Claude Code 正常使用时由官方状态栏字段自动更新；Claude Desktop 的版本锁定计划缓存仅提供以 ≈ 标记、无重置时间的估算值。Safari 仅由精确同步临时使用，精确同步随“全部刷新”及自动刷新运行。"
-                            : "Updates from Claude Code's official status-line fields during normal use. Claude Desktop's version-pinned plan cache provides only ≈-labeled estimates without reset times. Safari is used only, and only briefly, by Accuracy Sync, which runs with Refresh All and automatic refresh."
+                            ? "Claude Code 正常使用时由官方状态栏字段自动更新；Claude Desktop 的版本锁定计划缓存仅提供以 ≈ 标记、无重置时间的估算值。\(UsageBrowser.current.name) 仅由精确同步临时使用，精确同步随“全部刷新”及自动刷新运行。"
+                            : "Updates from Claude Code's official status-line fields during normal use. Claude Desktop's version-pinned plan cache provides only ≈-labeled estimates without reset times. \(UsageBrowser.current.name) is used only, and only briefly, by Accuracy Sync, which runs with Refresh All and automatic refresh."
                     )
                     detailText(
                         language == .simplifiedChinese
@@ -1573,7 +1614,7 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
                     Divider().opacity(0.5)
                     detailHeading(language.claudeSourceTransparency)
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(language == .simplifiedChinese ? "来源：Claude 官方本地状态栏；版本锁定的桌面端计划缓存估算；按需 Safari 精确同步" : "Sources: Claude official local status line; version-pinned Desktop plan-cache estimate; on-demand Safari Accuracy Sync")
+                        Text(language == .simplifiedChinese ? "来源：Claude 官方本地状态栏；版本锁定的桌面端计划缓存估算；按需 \(UsageBrowser.current.name) 精确同步" : "Sources: Claude official local status line; version-pinned Desktop plan-cache estimate; on-demand \(UsageBrowser.current.name) Accuracy Sync")
                         Text(language == .simplifiedChinese ? "估算：仅保留当前 5 小时/7 天剩余量与时间戳，以 ≈ 标记且不推测重置时间" : "Desktop estimate: Current five-hour/seven-day remaining values and timestamp only, labeled ≈ with no inferred reset")
                         Text(language == .simplifiedChinese ? "本地活动估算：一次处理一条有界 JSONL 记录；立即丢弃提示、回复与会话内容，仅保留允许的用量计数、模型系列和活动时间戳；结果以 ≈ 标记，不是官方精确配额" : "Local-activity estimate: One bounded JSONL record is processed at a time; prompts, responses, and session content are discarded immediately; only allowlisted usage counts, model family, and activity timestamp are retained; ≈ is not official exact quota")
                         Text(language.claudeEstimateConfidence(model.estimateConfidence))

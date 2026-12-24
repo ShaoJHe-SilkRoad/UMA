@@ -18,6 +18,9 @@ typealias LibTVBrowserInboundEvent = SafariBridgeInboundEvent<LibTVBrowserObserv
 /// therefore take turns here, in AUV, instead of a second read being refused
 /// by the Host as `requestInFlight` and reported as a failure.
 ///
+/// Chrome's extension reads several sites at a time; there a read waits only
+/// while that many are under way.
+///
 /// A read of the provider already reading is still refused at once, exactly
 /// as before Gemini: two reads of one page in a row would only race.
 struct SafariBridgeReadQueue: Sendable {
@@ -41,8 +44,13 @@ struct SafariBridgeReadQueue: Sendable {
     static func admission(
         for provider: BrowserUsageProvider,
         activeProviders: [BrowserUsageProvider],
-        claudeCheckInFlight: Bool = false
+        claudeCheckInFlight: Bool = false,
+        concurrentReads: Int = 1
     ) -> Admission {
+        if concurrentReads > 1 {
+            if activeProviders.contains(provider) { return .refuse }
+            return activeProviders.count < concurrentReads ? .start : .wait
+        }
         if activeProviders.isEmpty {
             return claudeCheckInFlight && provider != .claude ? .wait : .start
         }
@@ -70,7 +78,7 @@ struct SafariBridgeReadQueue: Sendable {
         return true
     }
 
-    /// The next read to start once the Bridge is idle. Claude goes first: its
+    /// The next read to start once the Bridge has room. Claude goes first: its
     /// exact reading anchors the Smart estimate, and its sync was there first.
     mutating func next() -> Ticket? {
         let index = waiting.firstIndex(where: { $0.provider == .claude }) ?? waiting.indices.first

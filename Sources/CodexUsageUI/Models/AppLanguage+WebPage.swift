@@ -12,7 +12,7 @@ extension AppLanguage {
     }
 
     func webPageSourceLabel(_ agent: WebPageAgent) -> String {
-        "\(webPageSourceName(agent)) · Safari Bridge"
+        "\(webPageSourceName(agent)) · \(browserHelperName)"
     }
 
     func webPageQuotaScope(_ agent: WebPageAgent) -> String {
@@ -30,16 +30,16 @@ extension AppLanguage {
         let page = "\(agent.site)\(agent.pageURL.path())"
         return switch agent {
         case .grok:
-            t("Safari opens \(page) in a temporary tab and closes it after reading. Only the used percentage, whether it is weekly or monthly, and the reset time leave the page. Conversations and your account name are never read.",
-              "Safari 会在临时标签页打开 \(page)，读完即关闭。只带出已用百分比、按周还是按月、重置时间；对话和账号名都不读。")
+            t("\(UsageBrowser.current.name) opens \(page) in a temporary tab and closes it after reading. Only the used percentage, whether it is weekly or monthly, and the reset time leave the page. Conversations and your account name are never read.",
+              "\(UsageBrowser.current.name) 会在临时标签页打开 \(page)，读完即关闭。只带出已用百分比、按周还是按月、重置时间；对话和账号名都不读。")
         case .jimeng:
-            t("Safari opens \(page) in a temporary tab and closes it after reading. Only the credits left, and whether the account is on the free plan, leave the page. Your works, prompts and account name are never read.",
-              "Safari 会在临时标签页打开 \(page)，读完即关闭。只带出剩余积分，以及是不是免费用户；作品、提示词和账号名都不读。")
+            t("\(UsageBrowser.current.name) opens \(page) in a temporary tab and closes it after reading. Only the credits left, and whether the account is on the free plan, leave the page. Your works, prompts and account name are never read.",
+              "\(UsageBrowser.current.name) 会在临时标签页打开 \(page)，读完即关闭。只带出剩余积分，以及是不是免费用户；作品、提示词和账号名都不读。")
         }
     }
 
     func webPageOpen(_ agent: WebPageAgent) -> String {
-        t("Open \(agent.site) in Safari", "在 Safari 打开 \(agent.site)")
+        t("Open \(agent.site) in \(UsageBrowser.current.name)", "在 \(UsageBrowser.current.name) 打开 \(agent.site)")
     }
 
     func webPageState(_ state: GeminiSettingsState, _ agent: WebPageAgent) -> String {
@@ -48,9 +48,9 @@ extension AppLanguage {
         case .off: t("Off. Turn on monitoring to read \(name).", "已关闭。打开监控后才会读取\(spaced(name))。")
         case .reading: t("Reading the \(page)…", "正在读取\(spaced(page))…")
         case .needsSiteAccess:
-            t("Safari has not allowed the AUV extension on \(site).", "Safari 还没有允许 AUV 扩展访问 \(site)。")
+            t("\(UsageBrowser.current.name) has not allowed the AUV extension on \(site).", "\(UsageBrowser.current.name) 还没有允许 AUV 扩展访问 \(site)。")
         case .needsSignIn:
-            t("Sign in at \(site) in Safari, then sync again.", "请先在 Safari 登录 \(site)，再同步一次。")
+            t("Sign in at \(site) in \(UsageBrowser.current.name), then sync again.", "请先在 \(UsageBrowser.current.name) 登录 \(site)，再同步一次。")
         case .pageUnreadable:
             t("The \(page) opened, but its usage could not be read.", "\(page)打开了，但读不出用量。")
         default: geminiState(state)

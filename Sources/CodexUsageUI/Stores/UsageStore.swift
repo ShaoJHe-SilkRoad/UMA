@@ -1130,7 +1130,9 @@ public final class UsageStore: ObservableObject {
                 isVisibleInDesktopAssistant: card.isVisibleInDesktopAssistant,
                 severity: card.severity,
                 isRetainingLastValidValue: card.isRetainingLastValidValue,
-                capturedAt: card.capturedAt
+                capturedAt: card.capturedAt,
+                lastReadFailed: card.lastReadFailed,
+                readAt: card.readAt
             )
         }
     }

@@ -179,16 +179,18 @@ public final class LibTVCreditSettings: @unchecked Sendable {
         return nil
     }
 
-    /// The share of the month's subscription credits left, for the bar.
+    /// Every credit that can be spent, bought ones too, over a month's grant,
+    /// for the bar: full once there are as many as a month gives, or more.
     public func estimate() -> WorkBuddyCreditEstimate? {
-        guard let (scale, source) = fullScale(), let subscription else { return nil }
-        let share = NSDecimalNumber(decimal: subscription).doubleValue / NSDecimalNumber(decimal: scale).doubleValue
+        guard let (scale, source) = fullScale(), let left = total ?? subscription else { return nil }
+        let share = NSDecimalNumber(decimal: left).doubleValue / NSDecimalNumber(decimal: scale).doubleValue
         guard share.isFinite else { return nil }
         return WorkBuddyCreditEstimate(
             fraction: min(max(share, 0), 1),
             fullScale: scale,
             source: source == .chosen ? .custom : source == .peak ? .page : .plan,
-            exceedsFullScale: subscription > scale
+            exceedsFullScale: left > scale,
+            extraWasBought: true
         )
     }
 

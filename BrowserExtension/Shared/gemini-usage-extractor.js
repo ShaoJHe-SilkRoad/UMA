@@ -50,7 +50,9 @@
     extractionValidationFailed: "EXTRACTION_VALIDATION_FAILED",
   });
 
-  const HEADING_PATTERN = /^usage limits$/i;
+  // The rows are found by the page's own test IDs in any language; the heading
+  // also gives the plan.
+  const HEADING_PATTERN = /^(?:usage limits|(?:用量|使用量?|使用)(?:限额|上限|限制))$/i;
 
   // Each row maps to one fixed bucket and its period. The page names no
   // period for "Current usage", but its data is the GXU_FIVE_HOURLY pool.
@@ -213,7 +215,8 @@
     if (typeof raw !== "string" || raw.length > 24) return null;
     // "4% used" is the used share. "96% left" is not read, so a remaining
     // share is never taken as used.
-    const match = raw.trim().match(/^(100(?:\.0+)?|\d{1,2}(?:\.\d+)?)\s*(?:%(?:\s+used)?)?$/i);
+    // The same in Chinese: "已使用 4%", "已用 4%".
+    const match = raw.trim().replace(/^已(?:使)?用\s*|\s*已(?:使)?用$/g, "").match(/^(100(?:\.0+)?|\d{1,2}(?:\.\d+)?)\s*(?:%(?:\s+used)?)?$/i);
     if (!match) return null;
     const parsed = Number(match[1]);
     return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100 ? parsed : null;
@@ -295,9 +298,8 @@
     if (values.length === 0) {
       for (const candidate of Array.from(row.querySelectorAll("span, p, div, time"))
         .slice(0, CONTRACT.maximumCandidateCount)) {
-        if (candidate.childElementCount > 0) continue;
         const text = boundedOwnText(candidate, 64);
-        if (!text || !/^resets\s/i.test(text)) continue;
+        if (!text || !root.UMAClaudeUsageExtractor?.speaksOfReset(text)) continue;
         const date = textResetDate(text, now);
         if (!date || !Number.isFinite(date.getTime())) continue;
         values.push(date.toISOString());

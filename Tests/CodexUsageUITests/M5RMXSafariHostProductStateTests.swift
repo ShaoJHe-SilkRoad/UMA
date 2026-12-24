@@ -259,7 +259,7 @@ struct M5RMXSafariHostProductStateTests {
 
         #expect(adapter.contains("let commandID = UUID().uuidString.lowercased()"))
         #expect(adapter.contains("targetRequestID: requestID"))
-        #expect(adapter.contains("activeWorkRequestIDs.isEmpty"))
+        #expect(adapter.contains("activeWorkRequestIDs.count < connection.concurrentReads"))
         #expect(adapter.contains("activeWorkRequestIDs.contains(response.requestID)"))
         let activeRegistration = try #require(adapter.range(
             of: "activeWorkRequestIDs.insert(normalizedRequestID)"

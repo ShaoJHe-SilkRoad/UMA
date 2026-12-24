@@ -19,7 +19,7 @@ struct LibTVCreditsTests {
     func fixedPlan() throws {
         let (settings, defaults, suite) = try settings()
         defer { defaults.removePersistentDomain(forName: suite) }
-        settings.record(plan: .deluxe, subscription: 16_400, total: 20_000, resetAt: reset, at: reset - 86_400)
+        settings.record(plan: .deluxe, subscription: 12_400, total: 16_400, resetAt: reset, at: reset - 86_400)
         #expect(settings.fullScale()! == (32_800, .plan))
         #expect(settings.needsChoice == false)
         #expect(abs(settings.estimate()!.fraction - 0.5) < 0.0001)
@@ -59,6 +59,26 @@ struct LibTVCreditsTests {
         #expect(settings.estimate()!.source == .custom)
         settings.choose(nil)
         #expect(settings.fullScale()! == (11_700, .detected))
+    }
+
+    @Test("Bought credits count towards the bar: full once there are a month's worth, then falling again")
+    func boughtCredits() throws {
+        let (settings, defaults, suite) = try settings()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func share(_ subscription: Decimal, _ total: Decimal) throws -> WorkBuddyCreditEstimate {
+            settings.record(plan: .advanced, subscription: subscription, total: total, resetAt: reset, at: reset - 86_400)
+            settings.choose(11_700)
+            return try #require(settings.estimate())
+        }
+        let before = try share(1_656, 1_656)
+        #expect(before.percent == 14 && !before.exceedsFullScale)
+        // 11,250 bought: the subscription's own share is no longer the point.
+        let after = try share(1_656, 12_906)
+        #expect(after.fraction == 1 && after.exceedsFullScale && after.fullScale == 11_700)
+        #expect(after.label(language: .simplifiedChinese) == "≈100%（含充值积分）")
+        #expect(after.label(language: .english) == "≈100% (with bought credits)")
+        let later = try share(0, 5_850)
+        #expect(later.percent == 50 && !later.exceedsFullScale)
     }
 
     @Test("A choice made for one plan is set aside when the plan changes")

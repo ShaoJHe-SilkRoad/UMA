@@ -150,6 +150,8 @@ enum AgentGlanceStatus: Equatable, Sendable {
     case reconnecting
     case stale
     case cached
+    /// The last read failed; the figures shown are older.
+    case readFailed
     case needsAttention
     case authenticationRequired
     case disconnected
@@ -164,6 +166,9 @@ enum AgentGlancePresentationPolicy {
         }
         if provider.health == .needsAttention {
             return .needsAttention
+        }
+        if provider.lastReadFailed {
+            return .readFailed
         }
         if provider.freshness == .stale {
             return .stale
@@ -504,6 +509,7 @@ public struct AgentGlanceRow: View {
         case .reconnecting: localized("Reconnecting", "正在重新连接")
         case .stale: localized("Stale", "数据已过期")
         case .cached: localized("Cached", "缓存数据")
+        case .readFailed: localized("Couldn't read", "读取失败")
         case .needsAttention: localized("Needs attention", "需要处理")
         case .authenticationRequired:
             provider.id == .claude
@@ -523,7 +529,7 @@ public struct AgentGlanceRow: View {
         case .reconnecting, .stale, .cached, .needsAttention,
              .authenticationRequired: .orange
         case .disconnected, .unavailable: .secondary
-        case .error: .red
+        case .error, .readFailed: .red
         }
     }
 
@@ -1504,7 +1510,7 @@ public struct AgentWorkspaceSurface: View {
         switch AgentGlancePresentationPolicy.status(for: provider) {
         case .connected: return AgentConnectionIndicatorPalette.connected(isDark: colorScheme == .dark)
         case .reconnecting, .stale, .cached, .needsAttention, .authenticationRequired: return .orange
-        case .error: return .red
+        case .error, .readFailed: return .red
         case .disconnected, .unavailable: return .secondary
         }
     }
@@ -1715,7 +1721,9 @@ public struct AgentWorkspaceSurface: View {
                 HStack(spacing: 6) {
                     Circle().fill(workspaceLogoColor).frame(width: 7, height: 7)
                         .accessibilityHidden(true)
-                    factRow(localized("Status", "状态"), connectionLabel)
+                    // The line under the name already says since when.
+                    factRow(localized("Status", "状态"), provider?.lastReadFailed == true
+                        ? localized("Couldn't read", "读取失败") : connectionLabel)
                 }
                 factRow(localized("Source", "来源"), sourceLabel)
                 // Only when the reading is not current: "current" says nothing.
@@ -1748,8 +1756,8 @@ public struct AgentWorkspaceSurface: View {
                     Divider().padding(.vertical, 2).accessibilityHidden(true)
                     // The one place this page says how Claude syncs.
                     Text(localized(
-                        "Exact figures sync when you choose Refresh All, and on schedule with automatic refresh while Safari is open. Only usage figures are kept; prompts, responses and credentials never enter AUV.",
-                        "点“全部刷新”时同步精确读数；开启自动刷新后，Safari 开着时也会定时同步。只保留用量数据，提示、回复和凭据不会进入 AUV。"
+                        "Exact figures sync when you choose Refresh All, and on schedule with automatic refresh while \(UsageBrowser.current.name) is open. Only usage figures are kept; prompts, responses and credentials never enter AUV.",
+                        "点“全部刷新”时同步精确读数；开启自动刷新后，\(UsageBrowser.current.name) 开着时也会定时同步。只保留用量数据，提示、回复和凭据不会进入 AUV。"
                     ))
                     .font(AUVType.caption)
                     .foregroundStyle(.secondary)
@@ -1777,8 +1785,8 @@ public struct AgentWorkspaceSurface: View {
                 .accessibilityIdentifier("uma.agent.claude.account-switched")
         case .claudeCodeOtherAccount:
             callout(systemImage: "person.2", tint: .orange, message: localized(
-                "Claude Code seems to be signed in to a different account than claude.ai in Safari. This card follows Safari's account; Claude Code's usage isn't counted.",
-                "Claude Code 登录的似乎和 Safari 里的 claude.ai 不是同一个账号。这张卡片跟随 Safari 的账号，Claude Code 的用量没有算进来。")) { EmptyView() }
+                "Claude Code seems to be signed in to a different account than claude.ai in \(UsageBrowser.current.name). This card follows \(UsageBrowser.current.name)'s account; Claude Code's usage isn't counted.",
+                "Claude Code 登录的似乎和 \(UsageBrowser.current.name) 里的 claude.ai 不是同一个账号。这张卡片跟随 \(UsageBrowser.current.name) 的账号，Claude Code 的用量没有算进来。")) { EmptyView() }
                 .accessibilityIdentifier("uma.agent.claude.claude-code-other-account")
         case nil:
             EmptyView()
@@ -1927,6 +1935,14 @@ public struct AgentWorkspaceSurface: View {
 
     private var connectionLabel: String {
         guard let provider else { return localized("Unavailable", "不可用") }
+        if AgentGlancePresentationPolicy.status(for: provider) == .readFailed {
+            let what = localized("Couldn't read new figures", "没有读到新数据")
+            guard let readAt = provider.capturedAt else { return what }
+            let time = UsageGaugeText.time(readAt, language: store.language)
+            let day = Calendar.current.isDate(readAt, inSameDayAs: displayNow)
+                ? "" : UsageGaugeText.day(readAt, language: store.language) + " "
+            return what + localized("; these are from \(day)\(time)", "，现在显示的是 \(day)\(time) 的")
+        }
         return switch provider.connection {
         case .connected: localized("Connected", "已连接")
         case .transitional: localized("Reconnecting", "正在重新连接")
@@ -2632,6 +2648,8 @@ public enum GlobalSettingsPane: String, CaseIterable, Identifiable, Sendable {
     // to, and since Claude's exact sync follows it, it says what it covers.
     case refresh = "Refresh"
     case agents = "Agents"
+    // The browser AUV reads web agents through, its helper and the sites.
+    case browser = "Browser"
     case menuBar = "Menu Bar"
     case desktopWizard = "Desktop Wizard"
     case privacy = "Privacy & Data"
@@ -2654,6 +2672,7 @@ public struct GlobalSettingsSurface: View {
     @ObservedObject private var navigation: GlobalSettingsNavigationState
     @StateObject private var model: GlobalSettingsViewModel
     @ObservedObject private var notifications = AUVBreakNotifications.shared
+    @ObservedObject private var usageBrowser = UsageBrowserModel.shared
     private let store: UsageStore
     private let geminiSettings: GeminiSettingsModel?
     private let agentReconnection: (any AgentReconnecting)?
@@ -2692,7 +2711,7 @@ public struct GlobalSettingsSurface: View {
                     title: paneTitle,
                     symbol: symbol,
                     groups: [
-                        (localized("This Mac", "这台 Mac"), [.refresh, .menuBar, .desktopWizard]),
+                        (localized("This Mac", "这台 Mac"), [.refresh, .browser, .menuBar, .desktopWizard]),
                         (localized("Universal Settings", "通用设置"), [.general, .agents]),
                         (localized("About", "关于"), [.privacy]),
                     ]
@@ -2855,8 +2874,11 @@ public struct GlobalSettingsSurface: View {
                 settingsSection(
                     localized("Schedule", "定时"),
                     footer: localized(
-                        "Covers every agent, Claude Code included: its exact figures sync at the same interval while Safari is open. If Safari is closed or stops responding, AUV asks before opening or restarting it.",
-                        "涵盖所有智能体，包括 Claude Code：Safari 已打开时，其精确读数按同一间隔同步。Safari 未运行或停止响应时，AUV 会先询问，再打开或重启它。"
+                        "Covers every agent, Claude Code included: its exact figures sync at the same interval while \(UsageBrowser.current.name) is open. " + (UsageBrowser.current == .safari
+                            ? "If Safari is closed or stops responding, AUV asks before opening or restarting it."
+                            : "If Chrome is closed, AUV asks before opening it."),
+                        "涵盖所有智能体，包括 Claude Code：\(UsageBrowser.current.name) 已打开时，其精确读数按同一间隔同步。" + (UsageBrowser.current == .safari
+                            ? "Safari 未运行或停止响应时，AUV 会先询问，再打开或重启它。" : "Chrome 未运行时，AUV 会先询问，再打开它。")
                     )
                 ) {
                     Toggle(
@@ -2927,13 +2949,13 @@ public struct GlobalSettingsSurface: View {
                 }
                 // Web-only agents have no app on this Mac for Scan Agents to
                 // find, so this switch is the only way to add one. Turning it
-                // on is the person's consent to the Safari read.
+                // on is the person's consent to the browser read.
                 if let coordinator = store.agentSettings, let geminiSettings {
                     settingsSection(
                         localized("Web Usage", "网页用量"),
                         footer: localized(
-                            "These agents have no app on this Mac, so Scan Agents cannot find them. Turning one on lets AUV open its usage page in Safari in a temporary tab, read only the usage, and close the tab. Its other settings then open from its page.",
-                            "这些智能体在本机没有应用，“扫描智能体”找不到它们。打开后，AUV 会在 Safari 的临时标签页打开它的用量页，只读取用量，读完即关闭。其他设置随后在它的页面中打开。"
+                            "These agents have no app on this Mac, so Scan Agents cannot find them. Turning one on lets AUV open its usage page in \(UsageBrowser.current.name) in a temporary tab, read only the usage, and close the tab. Its other settings then open from its page.",
+                            "这些智能体在本机没有应用，“扫描智能体”找不到它们。打开后，AUV 会在 \(UsageBrowser.current.name) 的临时标签页打开它的用量页，只读取用量，读完即关闭。其他设置随后在它的页面中打开。"
                         )
                     ) {
                         WebUsageAgentSettingsRows(
@@ -2943,6 +2965,8 @@ public struct GlobalSettingsSurface: View {
                         )
                     }
                 }
+            case .browser:
+                UsageBrowserPane(model: usageBrowser, language: model.language)
             case .menuBar:
                 settingsSection(localized("Menu Bar Item", "菜单栏项目")) {
                     Toggle(
@@ -3213,6 +3237,7 @@ public struct GlobalSettingsSurface: View {
         case .general: "gearshape.fill"
         case .refresh: "arrow.clockwise"
         case .agents: "square.stack.3d.up.fill"
+        case .browser: "globe"
         case .menuBar: "menubar.rectangle"
         case .desktopWizard: "capsule.fill"
         case .privacy: "hand.raised.fill"
@@ -3224,6 +3249,7 @@ public struct GlobalSettingsSurface: View {
         case .general: localized("General", "通用")
         case .refresh: localized("Refresh", "刷新")
         case .agents: localized("Agents", "智能体")
+        case .browser: localized("Browser", "浏览器")
         case .menuBar: localized("Menu Bar", "菜单栏")
         case .desktopWizard: localized("Desktop Assistant", "桌面助手")
         case .privacy: localized("Privacy & Data", "隐私与数据")

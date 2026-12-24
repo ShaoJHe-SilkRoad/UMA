@@ -3,8 +3,8 @@ import Foundation
 extension AppLanguage {
     var geminiSourceLabel: String {
         self == .english
-            ? "Gemini web Usage page · Safari Bridge"
-            : "Gemini 网页用量页 · Safari Bridge"
+            ? "Gemini web Usage page · \(browserHelperName)"
+            : "Gemini 网页用量页 · \(browserHelperName)"
     }
 
     /// What the numbers are, and what they are not.
@@ -19,7 +19,7 @@ extension AppLanguage {
     }
 
     var geminiOpenUsagePage: String {
-        self == .english ? "Open Usage Page in Safari" : "在 Safari 打开用量页"
+        self == .english ? "Open Usage Page in \(UsageBrowser.current.name)" : "在 \(UsageBrowser.current.name) 打开用量页"
     }
 
     var geminiDisable: String {
@@ -32,8 +32,8 @@ extension AppLanguage {
 
     var geminiPrivacySummary: String {
         self == .english
-            ? "Safari opens gemini.google.com/usage in a temporary tab and closes it after reading. Only the two usage percentages, their reset times and the plan word leave the page. Conversations, their titles and your account name are never read."
-            : "Safari 会在临时标签页打开 gemini.google.com/usage，读完即关闭。只带出两项用量百分比、各自的重置时间和套餐名；不读取任何对话、对话标题或账号名。"
+            ? "\(UsageBrowser.current.name) opens gemini.google.com/usage in a temporary tab and closes it after reading. Only the two usage percentages, their reset times and the plan word leave the page. Conversations, their titles and your account name are never read."
+            : "\(UsageBrowser.current.name) 会在临时标签页打开 gemini.google.com/usage，读完即关闭。只带出两项用量百分比、各自的重置时间和套餐名；不读取任何对话、对话标题或账号名。"
     }
 
 
@@ -49,14 +49,14 @@ extension AppLanguage {
         case let (_, .cached(date)): "上次读取于 \(Self.geminiTime(date, english: false))；最近一次读取失败"
         case let (.english, .stale(date)): "Out of date · last read \(Self.geminiTime(date, english: true))"
         case let (_, .stale(date)): "已过期 · 上次读取于 \(Self.geminiTime(date, english: false))"
-        case (.english, .needsSiteAccess): "Safari has not allowed the AUV extension on gemini.google.com."
-        case (_, .needsSiteAccess): "Safari 还没有允许 AUV 扩展访问 gemini.google.com。"
-        case (.english, .needsSignIn): "Sign in to Gemini in Safari, then sync again."
-        case (_, .needsSignIn): "请先在 Safari 登录 Gemini，再同步一次。"
-        case (.english, .bridgeUnavailable): "The AUV extension in Safari is not answering. The fix is at the top of this window."
-        case (_, .bridgeUnavailable): "Safari 里的 AUV 扩展没有回应，修复方法在窗口顶部。"
-        case (.english, .versionMismatch): "The AUV extension in Safari is an older release. The fix is at the top of this window."
-        case (_, .versionMismatch): "Safari 里的 AUV 扩展是旧版本，修复方法在窗口顶部。"
+        case (.english, .needsSiteAccess): "\(UsageBrowser.current.name) has not allowed the AUV extension on gemini.google.com."
+        case (_, .needsSiteAccess): "\(UsageBrowser.current.name) 还没有允许 AUV 扩展访问 gemini.google.com。"
+        case (.english, .needsSignIn): "Sign in to Gemini in \(UsageBrowser.current.name), then sync again."
+        case (_, .needsSignIn): "请先在 \(UsageBrowser.current.name) 登录 Gemini，再同步一次。"
+        case (.english, .bridgeUnavailable): "The AUV extension in \(UsageBrowser.current.name) is not answering. The fix is at the top of this window."
+        case (_, .bridgeUnavailable): "\(UsageBrowser.current.name) 里的 AUV 扩展没有回应，修复方法在窗口顶部。"
+        case (.english, .versionMismatch): "The AUV extension in \(UsageBrowser.current.name) is an older release. The fix is at the top of this window."
+        case (_, .versionMismatch): "\(UsageBrowser.current.name) 里的 AUV 扩展是旧版本，修复方法在窗口顶部。"
         case (.english, .pageUnreadable): "The Usage page opened, but its usage could not be read."
         case (_, .pageUnreadable): "用量页打开了，但读不出用量。"
         case (.english, .failed): "The last read did not finish. AUV will try again."

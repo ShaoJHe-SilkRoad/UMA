@@ -109,12 +109,15 @@ struct ClaudeSafariRecovery {
 }
 
 extension ClaudeSafariRecovery {
-    static func live(language: @escaping @MainActor () -> AppLanguage) -> Self {
+    static func live(
+        language: @escaping @MainActor () -> AppLanguage,
+        browser: @escaping @MainActor () -> UsageBrowser = { .safari }
+    ) -> Self {
         Self(
             ask: { prompt, trigger in
-                ClaudeSafariPromptAlert.run(prompt, trigger: trigger, language: language())
+                ClaudeSafariPromptAlert.run(prompt, trigger: trigger, language: language(), browser: browser())
             },
-            launch: { await ClaudeSafariProcess.launchInBackground() },
+            launch: { await ClaudeSafariProcess.launchInBackground(browser()) },
             restart: {
                 let restarted = await ClaudeSafariProcess.restart()
                 if !restarted { ClaudeSafariPromptAlert.showRestartFailed(language: language()) }
@@ -134,8 +137,28 @@ enum ClaudeSafariPromptCopy {
         let stopAsking: String
     }
 
-    static func text(for prompt: ClaudeSafariPrompt, language: AppLanguage) -> Text {
+    static func text(
+        for prompt: ClaudeSafariPrompt,
+        language: AppLanguage,
+        browser: UsageBrowser = .safari
+    ) -> Text {
         switch (prompt, language) {
+        case (.launch, .simplifiedChinese) where browser == .chrome:
+            Text(
+                title: "打开 Chrome 以更新 Claude 用量？",
+                body: "AUV 通过 Chrome 读取 Claude 的精确用量，但 Chrome 现在没有运行。Chrome 会在后台打开，用一个后台标签页读取用量页，读完后关闭这个标签页。",
+                accept: "打开 Chrome",
+                decline: "暂不",
+                stopAsking: "自动刷新时不再询问"
+            )
+        case (.launch, _) where browser == .chrome:
+            Text(
+                title: "Open Chrome to update Claude's usage?",
+                body: "AUV reads Claude's exact usage through Chrome, and Chrome isn't running. It will open in the background and read the Usage page in a background tab that closes afterwards.",
+                accept: "Open Chrome",
+                decline: "Not Now",
+                stopAsking: "Don't ask during automatic refresh"
+            )
         case (.launch, .simplifiedChinese):
             Text(
                 title: "打开 Safari 以更新 Claude 用量？",
@@ -195,9 +218,10 @@ private enum ClaudeSafariPromptAlert {
     static func run(
         _ prompt: ClaudeSafariPrompt,
         trigger: ClaudeSafariPromptTrigger,
-        language: AppLanguage
+        language: AppLanguage,
+        browser: UsageBrowser
     ) -> ClaudeSafariPromptAnswer {
-        let copy = ClaudeSafariPromptCopy.text(for: prompt, language: language)
+        let copy = ClaudeSafariPromptCopy.text(for: prompt, language: language, browser: browser)
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = copy.title
@@ -256,18 +280,17 @@ private enum ClaudeSafariProcess {
     private static let quitDeadline: Duration = .seconds(30)
     private static let pollInterval: Duration = .milliseconds(250)
 
-    private static var running: [NSRunningApplication] {
-        NSRunningApplication.runningApplications(
-            withBundleIdentifier: SafariWindowVisibility.bundleIdentifier
-        ).filter { !$0.isTerminated }
+    private static func running(_ browser: UsageBrowser) -> [NSRunningApplication] {
+        NSRunningApplication.runningApplications(withBundleIdentifier: browser.bundleIdentifier)
+            .filter { !$0.isTerminated }
     }
 
-    /// Opens Safari without taking the front. The opened app is ready once it
+    /// Opens the browser without taking the front. The opened app is ready once it
     /// has finished launching, the same boundary the Bridge host uses.
-    static func launchInBackground() async -> Bool {
-        if running.contains(where: \.isFinishedLaunching) { return true }
+    static func launchInBackground(_ browser: UsageBrowser) async -> Bool {
+        if running(browser).contains(where: \.isFinishedLaunching) { return true }
         guard let url = NSWorkspace.shared.urlForApplication(
-            withBundleIdentifier: SafariWindowVisibility.bundleIdentifier
+            withBundleIdentifier: browser.bundleIdentifier
         ) else { return false }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
@@ -275,15 +298,15 @@ private enum ClaudeSafariProcess {
         configuration.promptsUserIfNeeded = false
         guard (try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration)) != nil
         else { return false }
-        return await waitUntil(launchDeadline) { running.contains(where: \.isFinishedLaunching) }
+        return await waitUntil(launchDeadline) { running(browser).contains(where: \.isFinishedLaunching) }
     }
 
     /// Asks Safari to quit the ordinary way, so it can save its windows or ask
     /// about unsent forms, and never forces it.
     static func restart() async -> Bool {
-        for application in running { application.terminate() }
-        guard await waitUntil(quitDeadline, { running.isEmpty }) else { return false }
-        return await launchInBackground()
+        for application in running(.safari) { application.terminate() }
+        guard await waitUntil(quitDeadline, { running(.safari).isEmpty }) else { return false }
+        return await launchInBackground(.safari)
     }
 
     private static func waitUntil(_ deadline: Duration, _ condition: () -> Bool) async -> Bool {

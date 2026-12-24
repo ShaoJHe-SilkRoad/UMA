@@ -376,6 +376,11 @@ public struct SharedUsageCardPresentation: Codable, Equatable, Identifiable, Sen
     public let severity: SharedUsageSeverity
     public let isRetainingLastValidValue: Bool
     public let capturedAt: Date
+    /// True when the last read failed and the figures are from the one before.
+    public let lastReadFailed: Bool?
+    /// When the figures themselves were read; `capturedAt` also moves when a
+    /// read fails. Nil when the source doesn't say.
+    public let readAt: Date?
 
     public init(
         id: String,
@@ -394,8 +399,12 @@ public struct SharedUsageCardPresentation: Codable, Equatable, Identifiable, Sen
         isVisibleInDesktopAssistant: Bool = true,
         severity: SharedUsageSeverity,
         isRetainingLastValidValue: Bool = false,
-        capturedAt: Date = Date()
+        capturedAt: Date = Date(),
+        lastReadFailed: Bool? = nil,
+        readAt: Date? = nil
     ) {
+        self.lastReadFailed = lastReadFailed
+        self.readAt = readAt
         self.id = id
         self.providerName = providerName
         self.planLabel = planLabel
@@ -431,7 +440,9 @@ public struct SharedUsageCardPresentation: Codable, Equatable, Identifiable, Sen
             isVisibleInDesktopAssistant: isVisibleInDesktopAssistant,
             severity: severity,
             isRetainingLastValidValue: isRetainingLastValidValue,
-            capturedAt: capturedAt
+            capturedAt: capturedAt,
+            lastReadFailed: lastReadFailed,
+            readAt: readAt
         )
     }
 
@@ -868,7 +879,9 @@ public enum SharedUsagePresentationPolicy {
             ),
             severity: sourceIsRetained ? .neutral : severity(for: remaining),
             isRetainingLastValidValue: retained || sourceIsRetained,
-            capturedAt: snapshot.capturedAt
+            capturedAt: snapshot.capturedAt,
+            lastReadFailed: snapshot.lastReadFailed ? true : nil,
+            readAt: accountChannel?.capturedAt ?? snapshot.lastSuccessfulAt
         )
     }
 

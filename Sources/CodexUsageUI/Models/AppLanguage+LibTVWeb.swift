@@ -3,8 +3,8 @@ import Foundation
 extension AppLanguage {
     var libTVWebSourceLabel: String {
         self == .english
-            ? "LiblibAI credit details page · Safari Bridge"
-            : "LiblibAI 积分明细页 · Safari Bridge"
+            ? "LiblibAI credit details page · \(browserHelperName)"
+            : "LiblibAI 积分明细页 · \(browserHelperName)"
     }
 
     var libTVWebQuotaScope: String {
@@ -15,12 +15,12 @@ extension AppLanguage {
 
     var libTVWebPrivacySummary: String {
         self == .english
-            ? "Safari opens www.liblib.art/calculation in a temporary tab and closes it after reading. Only the credit counts, the reset time, the plan word, and on the Spent tab each project's name and credits leave the page. Prompts, task IDs, models and your account name are never read."
-            : "Safari 会在临时标签页打开 www.liblib.art/calculation，读完即关闭。只带出积分数、重置时间、档位名，以及“已消耗”页上每个项目的名称和积分；提示词、任务 ID、模型和账号名都不读。"
+            ? "\(UsageBrowser.current.name) opens www.liblib.art/calculation in a temporary tab and closes it after reading. Only the credit counts, the reset time, the plan word, and on the Spent tab each project's name and credits leave the page. Prompts, task IDs, models and your account name are never read."
+            : "\(UsageBrowser.current.name) 会在临时标签页打开 www.liblib.art/calculation，读完即关闭。只带出积分数、重置时间、档位名，以及“已消耗”页上每个项目的名称和积分；提示词、任务 ID、模型和账号名都不读。"
     }
 
     var libTVWebOpenPage: String {
-        self == .english ? "Open Credit Details in Safari" : "在 Safari 打开积分明细"
+        self == .english ? "Open Credit Details in \(UsageBrowser.current.name)" : "在 \(UsageBrowser.current.name) 打开积分明细"
     }
 
     func libTVWebState(_ state: GeminiSettingsState) -> String {
@@ -29,10 +29,10 @@ extension AppLanguage {
         case (_, .off): "已关闭。打开监控后才会读取 LibTV 积分。"
         case (.english, .reading): "Reading the LiblibAI credit details page…"
         case (_, .reading): "正在读取 LiblibAI 积分明细页…"
-        case (.english, .needsSiteAccess): "Safari has not allowed the AUV extension on www.liblib.art."
-        case (_, .needsSiteAccess): "Safari 还没有允许 AUV 扩展访问 www.liblib.art。"
-        case (.english, .needsSignIn): "Sign in at www.liblib.art in Safari, then sync again."
-        case (_, .needsSignIn): "请先在 Safari 登录 www.liblib.art，再同步一次。"
+        case (.english, .needsSiteAccess): "\(UsageBrowser.current.name) has not allowed the AUV extension on www.liblib.art."
+        case (_, .needsSiteAccess): "\(UsageBrowser.current.name) 还没有允许 AUV 扩展访问 www.liblib.art。"
+        case (.english, .needsSignIn): "Sign in at www.liblib.art in \(UsageBrowser.current.name), then sync again."
+        case (_, .needsSignIn): "请先在 \(UsageBrowser.current.name) 登录 www.liblib.art，再同步一次。"
         case (.english, .pageUnreadable): "The credit details page opened, but its credits could not be read."
         case (_, .pageUnreadable): "积分明细页打开了，但读不出积分。"
         default: geminiState(state)

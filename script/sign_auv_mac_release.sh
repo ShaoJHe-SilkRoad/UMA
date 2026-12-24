@@ -14,12 +14,15 @@
 #   script/sign_auv_mac_release.sh --rc <uma-0.18-rc-… folder> --version 0.18.6 --build 2026111501 \
 #       --bridge <uma-safari-host-…-production-… folder> --profile ~/Downloads/UMA_Developer_ID.provisionprofile \
 #       --entitlements <signing-entitlements.plist>
+#
+# --test signs a copy for this team's own Macs and stops there: nothing is sent
+# to Apple's notary, and no DMG or ZIP is made.
 set -euo pipefail
 
 IDENTITY="Developer ID Application: SHAOTING HE (C6TUZVJ6SJ)"
 NOTARY_PROFILE="UMA-notary"
 PACKAGES="/Volumes/HE/DEV/UMA/Packages"
-rc= version= build= bridge_dir= profile= entitlements=
+rc= version= build= bridge_dir= profile= entitlements= test_only=
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --rc) rc="$2"; shift 2;;
@@ -28,6 +31,7 @@ while [[ $# -gt 0 ]]; do
     --bridge) bridge_dir="$2"; shift 2;;
     --profile) profile="$2"; shift 2;;
     --entitlements) entitlements="$2"; shift 2;;
+    --test) test_only=1; shift;;
     *) echo "unknown argument $1" >&2; exit 2;;
   esac
 done
@@ -38,7 +42,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 dmg_background="$repo/Configuration/DMG/background.tiff"
 [[ -f "$dmg_background" ]] || { echo "missing $dmg_background (script/make_dmg_background.swift)" >&2; exit 2; }
 plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1"; }
-out="$PACKAGES/auv-mac-$version-$build-signed"
+out="$PACKAGES/auv-mac-$version-$build-${test_only:+test-}signed"
 [[ ! -e "$out" ]] || { echo "$out already exists" >&2; exit 1; }
 app="$out/AUV.app"
 bridge_src="$bridge_dir/AUV Safari Bridge.app"
@@ -70,13 +74,14 @@ mkdir -p "$app/Contents/Library/SafariBridge"
 ditto "$bridge_src" "$app/Contents/Library/SafariBridge/AUV Safari Bridge.app"
 codesign --verify --deep --strict "$app/Contents/Library/SafariBridge/AUV Safari Bridge.app"
 
-for helper in ClaudeStatusLineRelay HESectoriumControl; do
+for helper in ClaudeStatusLineRelay HESectoriumControl AUVChromeBridge; do
   codesign --force --options runtime --timestamp --sign "$IDENTITY" --identifier "$helper" "$app/Contents/Helpers/$helper"
 done
 codesign --force --options runtime --timestamp --sign "$IDENTITY" --identifier com.silkrd.uma \
   --entitlements "$out/signing-entitlements.plist" "$app"
 codesign --verify --deep --strict "$app"
 echo "signed $app"
+[[ -z "$test_only" ]] || exit 0
 
 cd "$out"
 ditto -c -k --keepParent AUV.app notary.zip

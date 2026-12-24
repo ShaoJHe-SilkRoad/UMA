@@ -79,6 +79,28 @@ struct ClaudeUsageExtractorFixtureTests {
         #expect(outcome.weekly == nil)
     }
 
+    /// Claude marks its rows during an offer, such as doubled usage. Neither a
+    /// badge, nor other words in the name, nor another scale may hide a row.
+    @Test("An offer shown on the page never hides the usage", arguments: [
+        "offer-badge-in-label", "offer-words-in-label", "offer-doubled-scale", "unknown-row-names", "chinese",
+    ])
+    func offerKeepsBothRows(fixture: String) async throws {
+        let outcome = try await extract(fixture: fixture)
+        #expect(outcome == Outcome(
+            status: "success",
+            fiveHour: 8,
+            weekly: 14,
+            fiveHourReset: Self.sessionReset,
+            weeklyReset: Self.weeklyReset,
+            plan: "max"
+        ))
+    }
+
+    @Test("Rows that cannot be told apart are not guessed")
+    func unknownRowsAreNotGuessed() async throws {
+        #expect(try await extract(fixture: "negative-unknown-names-third-meter").status == "usageUnavailable")
+    }
+
     @Test("Two plan badges, or none, read as no plan, and the quota still reads")
     func ambiguousOrMissingPlanIsNil() async throws {
         let two = try await extract(fixture: "negative-two-plan-badges")
@@ -120,6 +142,24 @@ struct ClaudeUsageExtractorFixtureTests {
             ("Resets soon", nil),
             ("Resets Aug 5", nil),
             ("Resets at 13:00 PM", nil),
+            ("周三03:40 重置", Self.localDate(day: 28, hour: 3, minute: 40)),
+            ("星期六06:00 重置", Self.localDate(day: 31, hour: 6)),
+            ("週六 09:00 重設", Self.localDate(day: 31, hour: 9)),
+            ("将于周日下午6:40重置", Self.localDate(month: 11, day: 1, hour: 18, minute: 40)),
+            ("星期二 14:00 重置", Self.localDate(month: 11, day: 3, hour: 14)),
+            ("18:40 重置", Self.localDate(day: 27, hour: 18, minute: 40)),
+            ("今天下午6:40 重置", Self.localDate(day: 27, hour: 18, minute: 40)),
+            ("明天凌晨12:05 重置", Self.localDate(day: 28, hour: 0, minute: 5)),
+            ("明天中午12点重置", Self.localDate(day: 28, hour: 12)),
+            ("11月2日 09:00 重置", Self.localDate(month: 11, day: 2, hour: 9)),
+            ("2026年11月2日 上午9点30分重置", Self.localDate(month: 11, day: 2, hour: 9, minute: 30)),
+            ("重置时间：周三 03:40", Self.localDate(day: 28, hour: 3, minute: 40)),
+            ("2 小时 5 分钟后重置", nil),
+            ("免费重置", nil),
+            ("限额重置", nil),
+            ("周六 25:00 重置", nil),
+            ("于 12月25日 GMT-4 03:59 到期", nil),
+            ("1月3日 结束", nil),
         ]
         for (text, expected) in cases {
             let read = try await readResetText(text)

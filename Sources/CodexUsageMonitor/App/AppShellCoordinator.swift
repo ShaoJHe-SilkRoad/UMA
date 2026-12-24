@@ -259,6 +259,7 @@ final class AppShellCoordinator {
     func attach(runtime: UsageMonitorRuntime) {
         guard self.runtime == nil, !isTornDown else { return }
         self.runtime = runtime
+        UsageBrowserModel.shared.refreshAll = { [weak self] in self?.refreshAllProviders() }
         assistantController.bind(preferences: runtime.preferences)
         let quickActions = QuickPanelActions(
             openMain: { [weak self] in self?.showMainWindow() },

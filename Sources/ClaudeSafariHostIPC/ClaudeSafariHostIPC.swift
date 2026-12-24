@@ -33,6 +33,10 @@ public enum ClaudeSafariHostIPCContract {
         hostApplicationIdentifier: String,
         extensionIdentifier: String
     ) -> Bool {
+        // AUV's bridge to Google Chrome answers in the same form.
+        if hostApplicationIdentifier == ChromeBridgeContract.hostApplicationIdentifier {
+            return extensionIdentifier == ChromeBridgeContract.extensionIdentifier
+        }
         guard let profile = ClaudeSafariHostRuntimeProfile
             .matchingHostApplicationIdentifier(hostApplicationIdentifier)
         else { return false }
@@ -393,6 +397,16 @@ public struct ClaudeSafariHostIPCResponse: Codable, Equatable, Sendable {
             .workbuddy: workbuddyObservation?.requestID, .libtv: libtvObservation?.requestID,
             .grok: grokObservation?.requestID, .jimeng: jimengObservation?.requestID,
         ].compactMapValues { $0 }
+    }
+
+    /// The browser each observation and event in this answer says it is from.
+    public var browserFamilies: Set<ClaudeBrowserFamily> {
+        Set([
+            observation?.browserFamily, geminiObservation?.browserFamily,
+            workbuddyObservation?.browserFamily, libtvObservation?.browserFamily,
+            grokObservation?.browserFamily, jimengObservation?.browserFamily,
+            automationEvent?.browserFamily,
+        ].compactMap { $0 })
     }
 
     public init(

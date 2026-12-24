@@ -240,8 +240,10 @@ actor WebPageUsageConnector<Observation: WebPageObservation>: WebPageConnecting 
             replace(next)
         case let .failure(error):
             // Held off by another read of the Safari Bridge: the page itself
-            // is fine, so the card keeps what it just read, as current.
-            if error == .busy, lastGood != nil {
+            // is fine, so the card keeps what it just read, as current. An older
+            // figure is no answer to a refresh, and the card says so.
+            if error == .busy, let readAt = lastGood?.lastSuccessfulAt,
+               now().timeIntervalSince(readAt) <= Self.freshnessInterval {
                 refreshAge()
                 return
             }

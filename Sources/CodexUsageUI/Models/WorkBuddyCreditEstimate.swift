@@ -23,6 +23,8 @@ public struct WorkBuddyCreditEstimate: Equatable, Sendable {
     /// More credits are left than the full scale (bonus credits): the bar is
     /// full and says so.
     public let exceedsFullScale: Bool
+    /// What is over the full scale was bought, as on LibTV, not a bonus.
+    public var extraWasBought = false
 
     public var percent: Int { Int((fraction * 100).rounded()) }
 
@@ -57,6 +59,7 @@ extension WorkBuddyCreditEstimate {
     /// "≈62% (estimate)", for AUV's own window only.
     func label(language: AppLanguage) -> String {
         let zh = language == .simplifiedChinese
+        if exceedsFullScale, extraWasBought { return zh ? "≈100%（含充值积分）" : "≈100% (with bought credits)" }
         if exceedsFullScale { return zh ? "≈100%（含奖励积分）" : "≈100% (with bonus credits)" }
         return zh ? "≈\(percent)%（估算）" : "≈\(percent)% (estimate)"
     }

@@ -201,7 +201,7 @@ struct SafariHelperHealthTests {
         #expect(GeminiBrowserReadError.companionUnavailable.helperOutcome == .issue(.extensionSilent))
         #expect(GeminiBrowserReadError.protocolMismatch.helperOutcome == .issue(.oldExtension))
         #expect(WorkBuddyBrowserReadError.permissionRequired.helperOutcome == .issue(.siteAccess))
-        #expect(WorkBuddyBrowserReadError.signInRequired.helperOutcome == .worked)
+        #expect(WorkBuddyBrowserReadError.signInRequired.helperOutcome == .signedOut)
         #expect(GeminiBrowserReadError.timedOut.helperOutcome == .unknown)
         #expect(GeminiBrowserReadError.browserUnavailable.helperOutcome == .unknown)
     }

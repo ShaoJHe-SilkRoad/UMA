@@ -36,6 +36,8 @@ struct WebPageAgentSettingsRow: View {
 
 /// The section on Grok's or Jimeng's own settings page.
 struct WebPageSettingsSection: View {
+    /// Its texts name the browser AUV reads with.
+    @ObservedObject private var usageBrowser = UsageBrowserModel.shared
     @ObservedObject var model: WebPageSettingsModel
     let language: AppLanguage
 

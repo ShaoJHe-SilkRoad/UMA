@@ -351,7 +351,7 @@ struct M5RMXSAFARIG1ProductionExtensionTests {
         #expect(adapter.contains("try client.submit(request)"))
         #expect(adapter.contains("case .extensionBackgroundAcknowledged"))
         #expect(adapter.contains("case .nativeQualificationReceived"))
-        #expect(adapter.contains("activeWorkRequestIDs.isEmpty"))
+        #expect(adapter.contains("activeWorkRequestIDs.count < connection.concurrentReads"))
     }
 
     @Test

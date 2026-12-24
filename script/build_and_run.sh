@@ -56,7 +56,7 @@ export SDKROOT="${SDKROOT:-$SDK_PATH}"
 export CLANG_MODULE_CACHE_PATH="$CACHE_DIR/clang"
 export SWIFTPM_MODULECACHE_OVERRIDE="$CACHE_DIR/swiftpm"
 
-for product in "$APP_NAME" ClaudeStatusLineRelay HESectoriumControl; do
+for product in "$APP_NAME" ClaudeStatusLineRelay HESectoriumControl AUVChromeBridge; do
   "$SWIFT_BIN" build --disable-sandbox --scratch-path "$BUILD_DIR" --product "$product"
 done
 BIN_DIR="$("$SWIFT_BIN" build --disable-sandbox --scratch-path "$BUILD_DIR" --show-bin-path)"
@@ -68,7 +68,8 @@ APP_HELPERS="$APP_CONTENTS/Helpers"
 SECTORIUM_SOURCE="$ROOT_DIR/Configuration/HESectorium"
 mkdir -p "$APP_MACOS" "$APP_HELPERS" "$APP_RESOURCES/AgentLogos" "$APP_RESOURCES/HESectorium"
 install -m 755 "$BIN_DIR/$APP_NAME" "$APP_BINARY"
-install -m 755 "$BIN_DIR/ClaudeStatusLineRelay" "$BIN_DIR/HESectoriumControl" "$APP_HELPERS/"
+install -m 755 "$BIN_DIR/ClaudeStatusLineRelay" "$BIN_DIR/HESectoriumControl" "$BIN_DIR/AUVChromeBridge" "$APP_HELPERS/"
+python3 "$ROOT_DIR/script/chrome_extension.py" "$ROOT_DIR" "$APP_RESOURCES/ChromeCompanion/AUV Browser Companion" >/dev/null
 install -m 644 "$APP_ICON_SOURCE" "$APP_RESOURCES/AppIcon.icns"
 install -m 644 "$ROOT_DIR"/Assets/AgentLogos/{codex,claude-code,workbuddy,antigravity,gemini,libtv,grok,jimeng}.svg \
   "$APP_RESOURCES/AgentLogos/"

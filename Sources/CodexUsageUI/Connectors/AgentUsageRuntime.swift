@@ -84,6 +84,36 @@ public struct UsageMonitorRuntime {
         self.claudeAutomaticSyncObservation = claudeAutomaticSyncObservation
     }
 
+    /// Ties the choice of browser to what follows it: the connection every web
+    /// agent reads through, and Claude's own state. Only the running app calls
+    /// this; it is also what puts AUV's part for Chrome in place.
+    public func startUsageBrowser() {
+        let model = UsageBrowserModel.shared
+        let claudeSettings = claudeSettings
+        let chromeState: @MainActor () -> (running: Bool, setUp: Bool) = {
+            model.refresh()
+            return (model.chrome.chromeRunning, model.chrome.canRead)
+        }
+        model.sites = { [weak store] in
+            UsageBrowserModel.sites(claude: claudeSettings, agentSettings: store?.agentSettings)
+        }
+        // Claude's page also starts AUV looking for the sign-in by itself.
+        model.openSite = { site in
+            if site.agent == .claude {
+                claudeSettings.signInToClaudeInSafari()
+            } else {
+                model.browser.open(site.page)
+            }
+        }
+        model.browserChanged = { browser in
+            claudeSettings.use(browser, chromeState: chromeState)
+            await SafariBridgeSharedClient.current?.use(browser)
+        }
+        claudeSettings.use(model.browser, startsWith: true, chromeState: chromeState)
+        model.follow(claudeSettings)
+        model.start(.live())
+    }
+
     /// The Accuracy Sync interval automatic refresh asks of Claude, or `nil`
     /// while automatic refresh is off.
     static func claudeAutomaticSyncInterval(

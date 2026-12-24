@@ -56,8 +56,10 @@ struct M5DBGThreeProviderAcceptanceTests {
             language: .english,
             now: fixture.clock.now()
         )
-        #expect(card.freshness == .fresh)
-        #expect(!card.isRetainingLastValidValue)
+        // The figures stay, but never as what the failed read brought.
+        #expect(card.freshness == .cached)
+        #expect(card.lastReadFailed == true)
+        #expect(card.isRetainingLastValidValue)
         #expect(card.windows.map(\.remaining) == [.finite(56), .finite(29)])
     }
 }

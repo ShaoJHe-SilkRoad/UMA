@@ -167,6 +167,8 @@ struct LibTVWebAgentSettingsRow: View {
 
 /// LibTV's section on its agent settings page.
 struct LibTVWebSettingsSection: View {
+    /// Its texts name the browser AUV reads with.
+    @ObservedObject private var usageBrowser = UsageBrowserModel.shared
     @ObservedObject var model: LibTVWebSettingsModel
     @StateObject private var live = LibTVLiveData()
     let language: AppLanguage

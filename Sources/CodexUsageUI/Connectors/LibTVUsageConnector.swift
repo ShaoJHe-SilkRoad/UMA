@@ -6,8 +6,8 @@ import Foundation
 /// credits of the LiblibAI account, so the card is that account's balance.
 ///
 /// The card is the credits the account can spend now, a count rather than a
-/// share of a window, with the subscription's next reset. The bar is the
-/// subscription credits left of a month's grant (see `LibTVCreditSettings`).
+/// share of a window, with the subscription's next reset. The bar is that
+/// count over a month's grant, full at most (see `LibTVCreditSettings`).
 actor LibTVUsageConnector: AgentUsageConnector {
     typealias UsageReader = @Sendable () async throws -> LibTVBrowserObservation
     typealias PreferenceReader = @Sendable () async -> Bool
@@ -262,8 +262,10 @@ actor LibTVUsageConnector: AgentUsageConnector {
             replace(next)
         case let .failure(error):
             // Held off by another read of the Safari Bridge: the page itself
-            // is fine, so the card keeps what it just read, as current.
-            if error == .busy, lastGood != nil {
+            // is fine, so the card keeps what it just read, as current. An older
+            // figure is no answer to a refresh, and the card says so.
+            if error == .busy, let readAt = lastGood?.lastSuccessfulAt,
+               now().timeIntervalSince(readAt) <= Self.freshnessInterval {
                 refreshAge()
                 return
             }

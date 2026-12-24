@@ -653,10 +653,10 @@ enum ClaudeSafariSetupCopy {
                 button: zh ? "打开 Safari 设置" : "Open Safari Settings", symbol: "lock.open", urgent: false)
         case .signIn:
             return Step(
-                title: zh ? "3. 在 Safari 登录 Claude" : "3. Sign in to Claude in Safari",
-                message: zh ? "Safari 里的 claude.ai 没有登录，AUV 读不到 Claude 的精确用量。点下面的按钮，在 Safari 打开的页面里登录；登录后不用再回来操作，AUV 会自动读取。"
-                    : "claude.ai isn't signed in in Safari, so AUV can't read Claude's exact usage. Choose the button below and sign in on the page Safari opens. There's nothing more to do here: AUV reads the figures by itself once you're signed in.",
-                button: zh ? "在 Safari 登录 Claude" : "Sign In to Claude in Safari", symbol: "person.crop.circle", urgent: true)
+                title: zh ? "3. 在 \(UsageBrowser.current.name) 登录 Claude" : "3. Sign in to Claude in \(UsageBrowser.current.name)",
+                message: zh ? "\(UsageBrowser.current.name) 里的 claude.ai 没有登录，AUV 读不到 Claude 的精确用量。点下面的按钮，在 \(UsageBrowser.current.name) 打开的页面里登录；登录后不用再回来操作，AUV 会自动读取。"
+                    : "claude.ai isn't signed in in \(UsageBrowser.current.name), so AUV can't read Claude's exact usage. Choose the button below and sign in on the page \(UsageBrowser.current.name) opens. There's nothing more to do here: AUV reads the figures by itself once you're signed in.",
+                button: zh ? "在 \(UsageBrowser.current.name) 登录 Claude" : "Sign In to Claude in \(UsageBrowser.current.name)", symbol: "person.crop.circle", urgent: true)
         case .syncOnce:
             return Step(
                 title: zh ? "4. 同步一次" : "4. Sync once",

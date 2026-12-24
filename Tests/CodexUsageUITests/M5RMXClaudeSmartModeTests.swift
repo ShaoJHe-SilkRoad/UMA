@@ -1684,8 +1684,8 @@ struct M5RMXClaudeSmartModeTests {
             ),
             encoding: .utf8
         )
-        #expect(settingsSource.contains("Request Safari Site Access"))
-        #expect(settingsSource.contains("Retry Safari Site Access"))
+        #expect(settingsSource.contains(#"Request \(UsageBrowser.current.name) Site Access"#))
+        #expect(settingsSource.contains(#"Retry \(UsageBrowser.current.name) Site Access"#))
         #expect(!settingsSource.contains("Open Safari Access Settings"))
     }
 

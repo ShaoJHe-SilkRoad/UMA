@@ -46,10 +46,10 @@ struct M5AUTOG1ClaudeAutomaticRefreshTests {
         #expect(integration.contains("startListening: { handler in _ = await runtime.start(handler) }"))
         #expect(integration.contains("await runtime.submit(requestID: requestID, oneShot: allowSafariLaunch)"))
         #expect(adapter.contains("guard listen() else"))
-        #expect(adapter.contains("guard await wakeHost() else"))
+        #expect(adapter.contains("let readiness = await connection.ready()"))
         #expect(adapter.contains("waiters[request.requestID] = continuation"))
         #expect(adapter.contains("try client.submit(request)"))
-        #expect(adapter.contains("activeWorkRequestIDs.isEmpty"))
+        #expect(adapter.contains("activeWorkRequestIDs.count < connection.concurrentReads"))
         #expect(adapter.contains("activeWorkRequestIDs.insert(normalizedRequestID)"))
         #expect(!integration.contains("SFSafariApplication.dispatchMessage"))
 
@@ -509,7 +509,7 @@ struct M5AUTOG1ClaudeAutomaticRefreshTests {
             #expect(settings.contains(required))
         }
         for required in [
-            "needs access to claude.ai", "Sign in to Claude in Safari",
+            "needs access to claude.ai", #"Sign in to Claude in \(UsageBrowser.current.name)"#,
             "Accuracy Sync is running",
         ] {
             #expect(language.contains(required))

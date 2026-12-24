@@ -453,6 +453,8 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
     private var automaticTimeoutTask: Task<Void, Never>?
     private var automaticRequestID: String?
     private var automaticRefreshInFlight = false
+    /// The last read through the browser brought no figures, or could not start.
+    private var browserReadFailed = false
     private var acceptedObservationCount = 0
     private var acceptedObservationIDs: Set<String> = []
     private var acceptedObservationIDOrder: [String] = []
@@ -780,6 +782,7 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
         localSmartReadError = false
         claudeCodeAccountDiffers = false
         accountSwitchDetectedAt = nil
+        browserReadFailed = false
         if clearStoredConsent { await clearConsent() }
         transitionToDisconnected()
     }
@@ -951,7 +954,20 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
         await finishAccuracySync()
     }
 
-    private func finishAccuracySync() async {
+    /// Someone asked for a new reading and there is no browser to read it
+    /// through. An account that was never read in a browser is left alone.
+    func noteBrowserReadUnavailable() async {
+        guard !browserReadFailed, !automaticRefreshInFlight, !actionInFlight,
+              anchors.contains(where: { $0.source == .exactSafariAccuracy }),
+              await hasConsent()
+        else { return }
+        browserReadFailed = true
+        await publishSmartSnapshot()
+    }
+
+    /// Only a reading that arrived ends a sync well. Every other end leaves
+    /// the figures as they were, so the card has to say that it failed.
+    private func finishAccuracySync(readFailed: Bool = true) async {
         automaticTimeoutTask?.cancel()
         automaticTimeoutTask = nil
         automaticRequestID = nil
@@ -959,7 +975,13 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
         // Settings reloads diagnostics when a snapshot is published. Every
         // one-shot terminal path must notify it without changing retained
         // provider data or its original successful-update timestamp.
-        replace(snapshot)
+        if readFailed, !browserReadFailed, !anchors.isEmpty {
+            browserReadFailed = true
+            await publishSmartSnapshot()
+        } else {
+            browserReadFailed = readFailed
+            replace(snapshot)
+        }
     }
 
     private func runCoalescedAction(openUsagePage: Bool, repairing: Bool) async {
@@ -1066,11 +1088,12 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
                 else {
                     throw ClaudeBrowserBridgeError.invalidTimestamp
                 }
+                browserReadFailed = false
                 try await acceptSafariAccuracy(envelope, observedAt: observedAt)
                 acceptedObservationCount += 1
                 setBrowserAccuracyStage(.accuracyExactReceived)
                 browserAccuracyState = .exactAnchorAvailable(observedAt)
-                await finishAccuracySync()
+                await finishAccuracySync(readFailed: false)
             } catch {
                 rejectedObservationCount += 1
                 if browserAccuracyStage != .accuracyRequestMismatch {
@@ -1749,7 +1772,13 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
             $0.source == .exactLocalStatusLine || $0.source == .exactSafariAccuracy
         }
         let containsOnlyStale = values.allSatisfy { $0.source == .staleExact }
-        let freshness: AgentConnectorFreshness = containsCurrentExact
+        // The last browser read brought nothing. Figures from Claude Code's own
+        // status line don't depend on it; any other is only the last one known.
+        let readFailed = browserReadFailed
+            && !values.contains { $0.source == .exactLocalStatusLine }
+        let freshness: AgentConnectorFreshness = readFailed
+            ? .cached
+            : containsCurrentExact
             ? .fresh
             : (containsOnlyStale ? .stale : .cached)
         let estimatedValues = values.filter(\.isEstimated)
@@ -1806,7 +1835,7 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
             },
             accountMetrics: detectedPlanMetrics,
             localActivityMetrics: nil,
-            safeFailure: freshness == .stale ? .unavailable : nil
+            safeFailure: readFailed || freshness == .stale ? .unavailable : nil
         )
         var channels = [account]
         if let activity = latestActivity {
@@ -1821,7 +1850,7 @@ actor ClaudeCodeUsageConnector: AgentUsageConnector {
             freshness: freshness,
             channels: channels,
             capabilities: Self.capabilities,
-            safeFailure: freshness == .stale ? .unavailable : nil
+            safeFailure: readFailed || freshness == .stale ? .unavailable : nil
         )
         lastGood = next
         lifecycle = freshness == .fresh

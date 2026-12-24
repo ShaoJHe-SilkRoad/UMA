@@ -44,7 +44,6 @@ public enum BrowserPageMessageDecoder {
         guard envelope.kind == Observation.messageKind,
               envelope.schemaVersion == 1,
               envelope.sourceID == Observation.sourceID,
-              envelope.browserFamily == .safari,
               envelope.routeState == .verifiedUsage,
               UUID(uuidString: envelope.requestID) != nil,
               UUID(uuidString: envelope.observationID) != nil,

@@ -12,6 +12,7 @@ let package = Package(
         .executable(name: "ClaudeStatusLineRelay", targets: ["ClaudeStatusLineRelay"]),
         .executable(name: "ClaudeBrowserNativeHost", targets: ["ClaudeBrowserNativeHost"]),
         .executable(name: "UMASafariBridgeHost", targets: ["UMASafariBridgeHost"]),
+        .executable(name: "AUVChromeBridge", targets: ["AUVChromeBridge"]),
         .executable(name: "PreviewRendererTool", targets: ["PreviewRendererTool"]),
         .executable(name: "HESectoriumControl", targets: ["HESectoriumControl"])
     ],
@@ -73,6 +74,25 @@ let package = Package(
             ],
             path: "Sources/UMASafariBridgeHost"
         ),
+        // The program Google Chrome starts for AUV's extension
+        // (BrowserExtension/Chrome). It answers AUV as the Safari Bridge does.
+        .target(
+            name: "AUVChromeBridgeCore",
+            dependencies: [
+                "ClaudeBrowserBridgeProtocol",
+                "ClaudeBrowserNativeHostCore",
+                "ClaudeSafariHostIPC",
+            ],
+            path: "Sources/AUVChromeBridgeCore"
+        ),
+        .executableTarget(
+            name: "AUVChromeBridge",
+            dependencies: [
+                "AUVChromeBridgeCore",
+                "ClaudeBrowserBridgeProtocol",
+            ],
+            path: "Sources/AUVChromeBridge"
+        ),
         .executableTarget(
             name: "ClaudeBrowserNativeHost",
             dependencies: [
@@ -124,6 +144,7 @@ let package = Package(
         .testTarget(
             name: "ClaudeBrowserBridgeCoreTests",
             dependencies: [
+                "AUVChromeBridgeCore",
                 "ClaudeBrowserBridgeProtocol",
                 "ClaudeBrowserNativeHostCore",
                 "ClaudeSafariHostIPC",

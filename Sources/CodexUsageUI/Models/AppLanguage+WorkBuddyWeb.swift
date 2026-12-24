@@ -3,8 +3,8 @@ import Foundation
 extension AppLanguage {
     var workBuddyWebSourceLabel: String {
         self == .english
-            ? "WorkBuddy plans and credits page · Safari Bridge"
-            : "WorkBuddy 套餐与积分页 · Safari Bridge"
+            ? "WorkBuddy plans and credits page · \(browserHelperName)"
+            : "WorkBuddy 套餐与积分页 · \(browserHelperName)"
     }
 
     /// What the two bands are.
@@ -16,8 +16,8 @@ extension AppLanguage {
 
     var workBuddyWebPrivacySummary: String {
         self == .english
-            ? "Safari opens www.workbuddy.cn/profile/plans-usage in a temporary tab and closes it after reading. Only the credit counts, their percentages, the monthly refresh time and the plan word leave the page. Your account name, tasks, orders and reward titles are never read."
-            : "Safari 会在临时标签页打开 www.workbuddy.cn/profile/plans-usage，读完即关闭。只带出积分数、对应百分比、每月刷新时间和套餐名；不读取账号名、任务、订单或奖励积分的名称。"
+            ? "\(UsageBrowser.current.name) opens www.workbuddy.cn/profile/plans-usage in a temporary tab and closes it after reading. Only the credit counts, their percentages, the monthly refresh time and the plan word leave the page. Your account name, tasks, orders and reward titles are never read."
+            : "\(UsageBrowser.current.name) 会在临时标签页打开 www.workbuddy.cn/profile/plans-usage，读完即关闭。只带出积分数、对应百分比、每月刷新时间和套餐名；不读取账号名、任务、订单或奖励积分的名称。"
     }
 
 
@@ -27,7 +27,7 @@ extension AppLanguage {
     }
 
     var workBuddyWebOpenPage: String {
-        self == .english ? "Open Credits Page in Safari" : "在 Safari 打开积分页"
+        self == .english ? "Open Credits Page in \(UsageBrowser.current.name)" : "在 \(UsageBrowser.current.name) 打开积分页"
     }
 
     func workBuddyWebState(_ state: GeminiSettingsState) -> String {
@@ -36,10 +36,10 @@ extension AppLanguage {
         case (_, .off): "已关闭。打开监控后才会读取 WorkBuddy 积分。"
         case (.english, .reading): "Reading the WorkBuddy credits page…"
         case (_, .reading): "正在读取 WorkBuddy 积分页…"
-        case (.english, .needsSiteAccess): "Safari has not allowed the AUV extension on www.workbuddy.cn."
-        case (_, .needsSiteAccess): "Safari 还没有允许 AUV 扩展访问 www.workbuddy.cn。"
-        case (.english, .needsSignIn): "Sign in to WorkBuddy at www.workbuddy.cn in Safari, then sync again."
-        case (_, .needsSignIn): "请先在 Safari 登录 www.workbuddy.cn，再同步一次。"
+        case (.english, .needsSiteAccess): "\(UsageBrowser.current.name) has not allowed the AUV extension on www.workbuddy.cn."
+        case (_, .needsSiteAccess): "\(UsageBrowser.current.name) 还没有允许 AUV 扩展访问 www.workbuddy.cn。"
+        case (.english, .needsSignIn): "Sign in to WorkBuddy at www.workbuddy.cn in \(UsageBrowser.current.name), then sync again."
+        case (_, .needsSignIn): "请先在 \(UsageBrowser.current.name) 登录 www.workbuddy.cn，再同步一次。"
         case (.english, .pageUnreadable): "The credits page opened, but its credits could not be read."
         case (_, .pageUnreadable): "积分页打开了，但读不出积分。"
         default: geminiState(state)

@@ -23,6 +23,10 @@ import HESectoriumRuntime
             preferences.set("60", for: UMAApplicationPreferenceKeys.breakEvery)
             preferences.set(true, for: UMAApplicationPreferenceKeys.automaticBackgroundRefresh)
         }
+        // --preview-chrome=load|signin: reading through Chrome, at that step.
+        if let step = CommandLine.arguments.first(where: { $0.hasPrefix("--preview-chrome=") }) {
+            UsageBrowserModel.shared.showPreview(extensionLoaded: step.hasSuffix("signin"))
+        }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("auv-release-preview-" + UUID().uuidString)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let paths = HESectoriumPaths(root: root.appendingPathComponent("storage"))
@@ -90,6 +94,7 @@ import HESectoriumRuntime
                 // --preview-pane=agents opens Settings on Agents.
                 navigation: GlobalSettingsNavigationState(
                     pane: CommandLine.arguments.contains("--preview-pane=agents") ? .agents
+                        : CommandLine.arguments.contains("--preview-pane=browser") ? .browser
                         : CommandLine.arguments.contains("--preview-pane=assistant") ? .desktopWizard
                         : (CommandLine.arguments.contains("--preview-pane=refresh") ? .refresh : .general)),
                 // Isolated: a throwaway support folder and home, never the user's.
@@ -173,13 +178,16 @@ extension ReleasePreview {
         }
         func card(_ id: String, _ name: String, _ plan: String, _ five: Double, _ seven: Double,
                   _ source: String) -> SharedUsageCardPresentation {
+            // --preview-read-failed: Claude's last read brought nothing.
+            let failed = id == "claude.browserSync" && CommandLine.arguments.contains("--preview-read-failed")
             let fiveHour = window(id + "-five-hour", .fiveHour, five, in: 9_000, "Resets in 2 hr", "2 小时后重置")
             let sevenDay = window(id + "-seven-day", .sevenDay, seven, in: 280_000, "Resets in 3 days", "3 天后重置")
             return SharedUsageCardPresentation(
                 id: id, providerName: name, planLabel: plan, connectionStatus: .connected, freshness: .fresh,
                 windows: [fiveHour, sevenDay], selectedWindowID: fiveHour.id, remaining: fiveHour.remaining,
                 sourceDescription: source, severity: SharedUsagePresentationPolicy.severity(for: fiveHour.remaining),
-                isRetainingLastValidValue: false, capturedAt: now)
+                isRetainingLastValidValue: false, capturedAt: now,
+                lastReadFailed: failed ? true : nil, readAt: failed ? now.addingTimeInterval(-7_200) : now)
         }
         // --preview-web-pages adds Grok, monthly, and Jimeng.
         let webPages = CommandLine.arguments.contains("--preview-web-pages") ? WebPageAgent.sampleCards(language: language, now: now) : []

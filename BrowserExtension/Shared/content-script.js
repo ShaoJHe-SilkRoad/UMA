@@ -368,6 +368,7 @@
       state.routeListenersInstalled = true;
       state.readinessTimeoutID = setTimeout(() => {
         noteProgress("deadlineFired");
+        try { if (extractor.failureShape) noteProgress(extractor.failureShape(document)); } catch (_) {}
         state.evaluationSource = "deadline";
         evaluateGuarded(true);
       }, readinessTimeoutMilliseconds);

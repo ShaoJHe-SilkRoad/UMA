@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 runtime.claudeSettings.enableSafariPrompts { [weak store = runtime.store] in
                     store?.language ?? .systemMatch()
                 }
+                runtime.startUsageBrowser()
                 return runtime
             },
             wakeNotificationCenter: NSWorkspace.shared.notificationCenter,

@@ -1,0 +1,126 @@
+{
+  "manifest_version": 3,
+  "name": "AUV Browser Companion",
+  "version": "1.2.0",
+  "description": "Reads the usage figures shown on the official usage pages of the AI services you follow in AUV, for AUV on this Mac. Nothing else is read.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnjL+6ZOcUKF10Ydnm04FiCl1AWSJC2+/JBwxqZ4Lk+yzh860Hf5UPBmrYKtZdQPMb3QBquD/y/P0lmgoT8aMwIUZSZY4ALXZ6h+cfp2asy5h6XTe0jPhB9d4cbenV0os4Dnrt+vm7V+dYRBUop+Wq5+S4ncY4SW4r2873R2HxyTeTWCXmF2qVoJ9BTfpfG5eaZ1s+/TBpKzItNP0mGG86IBddNNBJ+JUTYSktRbcj92vGVJSaos19+t4Y8gJSRSYgUeFhkSeurhSWymkn7g1k+3NKUFTieBrTdShc8FEzhw9G9JeG5IZVjGNKrfAAPvEKWoAW4zJi49imbPki/L5uwIDAQAB",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "alarms",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "https://claude.ai/new*",
+    "https://claude.ai/login*",
+    "https://gemini.google.com/usage*",
+    "https://www.workbuddy.cn/profile/plans-usage*",
+    "https://www.workbuddy.cn/login*",
+    "https://www.liblib.art/calculation*",
+    "https://grok.com/dashboard/usage*",
+    "https://jimeng.jianying.com/ai-tool/home*"
+  ],
+  "background": {
+    "service_worker": "background-loader.js"
+  },
+  "action": {
+    "default_title": "AUV",
+    "default_icon": {
+      "16": "icons/off-16.png",
+      "32": "icons/off-32.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://claude.ai/new*"
+      ],
+      "js": [
+        "Shared/claude-usage-extractor.js",
+        "Shared/provider-ownership-v2.js",
+        "Shared/content-script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://claude.ai/login*",
+        "https://www.workbuddy.cn/login*"
+      ],
+      "js": [
+        "Shared/sign-in-page.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://gemini.google.com/usage*"
+      ],
+      "js": [
+        "Shared/claude-usage-extractor.js",
+        "Shared/gemini-usage-extractor.js",
+        "Shared/provider-ownership-v2.js",
+        "Shared/content-script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://www.workbuddy.cn/profile/plans-usage*"
+      ],
+      "js": [
+        "Shared/workbuddy-usage-extractor.js",
+        "Shared/provider-ownership-v2.js",
+        "Shared/content-script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://www.liblib.art/calculation*"
+      ],
+      "js": [
+        "Shared/libtv-usage-extractor.js",
+        "Shared/provider-ownership-v2.js",
+        "Shared/content-script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://grok.com/dashboard/usage*"
+      ],
+      "js": [
+        "Shared/grok-usage-extractor.js",
+        "Shared/provider-ownership-v2.js",
+        "Shared/content-script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://jimeng.jianying.com/ai-tool/home*"
+      ],
+      "js": [
+        "Shared/jimeng-usage-extractor.js",
+        "Shared/provider-ownership-v2.js",
+        "Shared/content-script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ],
+  "icons": {
+    "16": "icons/light-16.png",
+    "32": "icons/light-32.png",
+    "48": "icons/extension-48.png",
+    "128": "icons/extension-128.png"
+  }
+}

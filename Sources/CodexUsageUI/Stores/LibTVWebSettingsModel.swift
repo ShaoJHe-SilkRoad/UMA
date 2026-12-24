@@ -72,21 +72,10 @@ public final class LibTVWebSettingsModel: ObservableObject {
         }
     }
 
-    /// Opens the credit-details page in Safari for the person to sign in or allow the
-    /// site. AUV does nothing in Safari beyond asking it to open this page.
+    /// Opens the credit-details page in the chosen browser for the person to sign in or allow the
+    /// site. AUV does nothing there beyond asking it to open this page.
     public func openUsagePageInSafari() {
-        let workspace = NSWorkspace.shared
-        guard let safari = workspace.urlForApplication(
-            withBundleIdentifier: SafariWindowVisibility.bundleIdentifier
-        ) else {
-            workspace.open(Self.usagePageURL)
-            return
-        }
-        workspace.open(
-            [Self.usagePageURL],
-            withApplicationAt: safari,
-            configuration: NSWorkspace.OpenConfiguration()
-        )
+        UsageBrowser.current.open(Self.usagePageURL)
     }
 
     private func observe() {

@@ -226,6 +226,8 @@ public struct ProviderProductState: Equatable, Identifiable, Sendable {
     public let inventory: ProviderProductInventoryDisposition
     public let isActive: Bool
     public let capturedAt: Date?
+    /// The last read failed; the figures are from the one before.
+    public let lastReadFailed: Bool
 
     init(
         id: ProviderProductID,
@@ -243,8 +245,10 @@ public struct ProviderProductState: Equatable, Identifiable, Sendable {
         diagnosticReason: ProviderProductDiagnosticReason? = nil,
         inventory: ProviderProductInventoryDisposition,
         isActive: Bool,
-        capturedAt: Date? = nil
+        capturedAt: Date? = nil,
+        lastReadFailed: Bool = false
     ) {
+        self.lastReadFailed = lastReadFailed
         self.id = id
         self.displayName = id.displayName
         self.planLabel = planLabel
@@ -513,7 +517,8 @@ enum ProviderProductStatePolicy {
                     agentWorkspace: isSupported
                 ),
                 isActive: isQuickEligible,
-                capturedAt: card.capturedAt
+                capturedAt: card.lastReadFailed == true ? card.readAt : card.capturedAt,
+                lastReadFailed: card.lastReadFailed == true
             )
         })
     }
@@ -715,7 +720,8 @@ enum ProviderProductStatePolicy {
             // A publication can contain retained account data or a local-only
             // update. The product labels this date Last successful update.
             capturedAt: snapshot?.channels.first(where: { $0.id == .account })?.capturedAt
-                ?? snapshot?.lastSuccessfulAt
+                ?? snapshot?.lastSuccessfulAt,
+            lastReadFailed: snapshot?.lastReadFailed == true
         )
     }
 

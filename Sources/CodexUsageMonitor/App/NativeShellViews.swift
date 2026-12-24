@@ -204,6 +204,7 @@ struct MainWindowRootView: View {
             barRule
             if let claudeSettings {
                 SafariBridgeNoticeView(model: claudeSettings, language: store.language, refreshAll: refreshAll)
+                ChromeNoticeView(language: store.language)
             }
             Group {
             switch navigation.destination {

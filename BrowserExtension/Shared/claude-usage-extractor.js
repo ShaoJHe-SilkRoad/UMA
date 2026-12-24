@@ -45,8 +45,8 @@
   });
 
   const HEADING_PATTERNS = Object.freeze({
-    fiveHour: [/^current session$/i, /^5[- ]hour limit$/i, /^five[- ]hour limit$/i],
-    weeklyAllModels: [/^all models$/i, /^weekly limit(?:s)?$/i, /^7[- ]day limit$/i, /^this week$/i],
+    fiveHour: [/^current session$/i, /^5[- ]hour limit$/i, /^five[- ]hour limit$/i, /^(?:当前|本次)会话$/, /^5 ?小时(?:限额|额度)$/],
+    weeklyAllModels: [/^all models$/i, /^weekly limit(?:s)?$/i, /^7[- ]day limit$/i, /^this week$/i, /^本周$/, /^每周(?:限额|额度)$/, /^所有模型$/],
   });
 
   // Labels that mark a different quota row. They are never read as quota; they
@@ -102,16 +102,26 @@
     return heading.closest('article, section, [data-testid*="usage"], [data-testid*="limit"], [role="group"]');
   }
 
+  // An offer Claude hangs on a row, such as "2x usage", is not part of its name.
+  const OFFER_SUFFIX = /[\s·•|:(（–—-]*(?:\d+(?:\.\d+)?\s?[x×](?![a-z])|[x×]\s?\d|\d+(?:\.\d+)?\s?倍|双倍|double\b).*$/i;
+  // Words that make a row about something narrower than the whole quota.
+  const NARROWER_ROW = /\b(?:sonnet|opus|haiku|fable|mythos|claude|models?|code|cowork|design|routines?)\b|模型/i;
+  const MAXIMUM_BADGE_LENGTH = 40;
+
+  function withoutOffer(text) {
+    return text.replace(OFFER_SUFFIX, "").trim();
+  }
+
   // Claude renders "This week" as the text of a toggle button that also holds
-  // an icon-font glyph in an aria-hidden span and, since December 2026, an
-  // empty span before it. Such a control counts as a label only when every
-  // child element is hidden from assistive technology or holds no text, and
-  // only its own text nodes are read, so neither the glyph nor a container of
-  // visible text ever becomes part of a label.
+  // an icon-font glyph in an aria-hidden span, an empty span and, at times, a
+  // badge such as "2x usage". The label is the element's own text. A badge may
+  // sit beside it, whatever it says, as long as it is short and does not name a
+  // model or a product: "This week" with "Sonnet" in it is a different row.
   function iconLabelText(element) {
     for (const child of Array.from(element.children || [])) {
       if (child.getAttribute("aria-hidden") === "true") continue;
-      if (String(child.textContent || "").trim() !== "") return null;
+      const badge = String(child.textContent || "").replace(/\s+/g, " ").trim();
+      if (badge.length > MAXIMUM_BADGE_LENGTH || NARROWER_ROW.test(badge)) return null;
     }
     let own = "";
     for (const node of Array.from(element.childNodes || [])) {
@@ -123,7 +133,8 @@
 
   function labelText(element) {
     if (!element) return null;
-    return element.childElementCount > 0 ? iconLabelText(element) : boundedOwnText(element, 80);
+    const text = element.childElementCount > 0 ? iconLabelText(element) : boundedOwnText(element, 80);
+    return text ? withoutOffer(text) || null : null;
   }
 
   function labelKind(element) {
@@ -156,7 +167,7 @@
   // closed rather than pick one.
   function rowForLabel(label, kind) {
     const card = cardForHeading(label);
-    if (card && percentageValues(card).length === 1
+    if (card && percentageIn(card).state === "one"
         && labelKindsWithin(card).every((other) => other === kind)) {
       return card;
     }
@@ -164,9 +175,9 @@
     let node = label.parentElement;
     for (let depth = 0; node && depth < MAXIMUM_ROW_DEPTH; depth += 1) {
       if (labelKindsWithin(node).length > 1) break;
-      const values = percentageValues(node);
-      if (values.length > 1) break;
-      if (values.length === 1) row = node;
+      const { state } = percentageIn(node);
+      if (state === "several") break;
+      if (state === "one") row = node;
       node = node.parentElement;
     }
     return row;
@@ -187,7 +198,7 @@
       // toggle's own text, not as semantic headings. Match only exact
       // allowlisted text; no unrelated page copy is retained or allowed
       // across the boundary.
-      const text = label.childElementCount > 0 ? iconLabelText(label) : boundedOwnText(label, 80);
+      const text = labelText(label);
       if (!text || !patterns.some((pattern) => pattern.test(text))) continue;
       // A label whose row cannot be isolated, such as a section heading above
       // several rows, has no percentage of its own and is not a candidate.
@@ -203,7 +214,33 @@
     if (explicit.length === 1) return explicit[0];
     if (explicit.length > 1) return null;
     const labelled = matchingLabelCards(documentLike, HEADING_PATTERNS[kind], kind);
-    return labelled.length === 1 ? labelled[0] : null;
+    if (labelled.length > 0) return labelled.length === 1 ? labelled[0] : null;
+    return cardByPlace(documentLike, kind);
+  }
+
+  // With a name this reader does not know, the page's own marking still tells
+  // the rows apart: the weekly row carries `pace-week`, and the session's meter
+  // is the only other one in its section and comes before it.
+  function cardByPlace(documentLike, kind) {
+    const weeks = Array.from(documentLike.querySelectorAll('[data-testid="pace-week"]'));
+    if (weeks.length !== 1 || metersWithin(weeks[0]).length !== 1) return null;
+    const week = weeks[0];
+    const section = week.closest("section");
+    const meters = section ? metersWithin(section) : [];
+    if (meters.length !== 2 || !week.contains(meters[1])) return null;
+    if (kind === "weeklyAllModels") return labelKindsWithin(week).includes("modelSpecific") ? null : week;
+    if (kind !== "fiveHour") return null;
+    let row = null;
+    for (let node = meters[0].parentElement; node && !node.contains(week); node = node.parentElement) {
+      const { state } = percentageIn(node);
+      if (state === "several") break;
+      if (state === "one") row = node;
+    }
+    return row && labelKindsWithin(row).every((other) => other === "fiveHour") ? row : null;
+  }
+
+  function metersWithin(scope) {
+    return Array.from(scope.querySelectorAll('[role="meter"], [role="progressbar"], [aria-valuenow]'));
   }
 
   function finitePercentage(raw) {
@@ -211,43 +248,86 @@
       return Number.isFinite(raw) && raw >= 0 && raw <= 100 ? raw : null;
     }
     if (typeof raw !== "string" || raw.length > 16) return null;
-    // "8%" and "8% used" are the used share. Anything else, including
-    // "8% left", is not read, so a remaining share is never taken as used.
-    const match = raw.trim().match(/^(100(?:\.0+)?|\d{1,2}(?:\.\d+)?)\s*(?:%(?:\s+used)?)?$/i);
+    // "8%", "8% used" and "已使用 8%" are the used share. Anything else,
+    // including "8% left", is not read, so a remaining share is never taken as
+    // used.
+    const match = raw.trim().replace(/^已(?:使)?用\s*|\s*已(?:使)?用$/g, "")
+      .match(/^(100(?:\.0+)?|\d{1,2}(?:\.\d+)?)\s*(?:%(?:\s+used)?)?$/i);
     if (!match) return null;
     const parsed = Number(match[1]);
     return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100 ? parsed : null;
   }
 
   function readPercentage(card) {
-    const unique = percentageValues(card);
-    return unique.length === 1 ? unique[0] : null;
+    const reading = percentageIn(card);
+    return reading.state === "one" ? reading.value : null;
   }
 
-  function percentageValues(card) {
-    const values = [];
+  // A meter's share of its own scale: with a doubled limit the scale may run
+  // to 200.
+  function meterValue(meter) {
+    const spoken = finitePercentage(meter.getAttribute("aria-valuetext") || "");
+    if (spoken !== null && /%/.test(meter.getAttribute("aria-valuetext"))) return spoken;
+    const number = (name, missing) => {
+      const raw = meter.getAttribute(name);
+      return raw === null || raw.trim() === "" ? missing : Number(raw);
+    };
+    const low = number("aria-valuemin", 0), high = number("aria-valuemax", 100), now = number("aria-valuenow", NaN);
+    return high > low ? finitePercentage((now - low) / (high - low) * 100) : null;
+  }
+
+  // The one used share a row shows: "one" with its value, "none", or "several"
+  // when it cannot be told which is meant. The figure on the page comes first;
+  // a second one, as an offer may bring, is told apart by the row's meter.
+  function percentageIn(card) {
+    const several = { state: "several", value: null };
+    const one = (value) => ({ state: "one", value });
+    const shown = [];
+    const used = new Set();
     const candidates = Array.from(card.querySelectorAll(
-      '[aria-valuenow], [data-used-percentage], [data-testid="usage-percentage"], ' +
+      '[data-used-percentage], [data-testid="usage-percentage"], ' +
       '[data-testid="percentage-used"], [data-testid="limit-percentage"], span, strong, p'
     )).slice(0, CONTRACT.maximumCandidateCount);
-
     for (const candidate of candidates) {
-      const aria = candidate.getAttribute("aria-valuenow");
-      const data = candidate.getAttribute("data-used-percentage");
-      const text = boundedOwnText(candidate, 16);
-      for (const raw of [aria, data]) {
-        const parsed = finitePercentage(raw);
-        if (parsed !== null) values.push(parsed);
-      }
+      const data = finitePercentage(candidate.getAttribute("data-used-percentage"));
+      if (data !== null) shown.push(data);
       // Visible copy must include the percent sign. This keeps promotional
       // multipliers, Credit counts, dates, and other plain numbers from ever
       // becoming quota merely because they sit inside a Usage card.
-      if (text && text.includes("%")) {
-        const parsed = finitePercentage(text);
-        if (parsed !== null) values.push(parsed);
-      }
+      const text = boundedOwnText(candidate, 16);
+      const parsed = text && text.includes("%") ? finitePercentage(text) : null;
+      if (parsed === null) continue;
+      shown.push(parsed);
+      if (/used|用/i.test(text)) used.add(parsed);
     }
-    return Array.from(new Set(values));
+    const values = Array.from(new Set(shown));
+    const meters = metersWithin(card);
+    const metered = Array.from(new Set(meters.map(meterValue).filter((value) => value !== null)));
+    if (values.length === 0) {
+      if (metered.length === 0) return { state: "none", value: null };
+      return metered.length === 1 ? one(metered[0]) : several;
+    }
+    if (values.length === 1) {
+      // Two meters that disagree are two rows, one of them without a figure.
+      return meters.length > 1 && metered.length > 1 ? several : one(values[0]);
+    }
+    if (meters.length > 1) return several;
+    if (used.size === 1) return one(Array.from(used)[0]);
+    const near = metered.length === 1 ? values.filter((value) => Math.abs(value - metered[0]) < 1) : [];
+    return used.size === 0 && near.length === 1 ? one(near[0]) : several;
+  }
+
+  // What was missing when a read failed, as counts only, for AUV's log: it says
+  // which part of the page changed without carrying any of it.
+  function failureShape(documentLike) {
+    const kinds = labelKindsWithin(documentLike);
+    const count = (kind) => Math.min(kinds.filter((one) => one === kind).length, 99);
+    const percentages = Array.from(documentLike.querySelectorAll("span, strong, p"))
+      .slice(0, CONTRACT.maximumLabelElementCount)
+      .filter((one) => one.childElementCount === 0 && /%/.test(boundedOwnText(one, 16) || "")).length;
+    const language = /^[a-z]{2}/i.exec(documentLike.documentElement?.lang || "")?.[0].toLowerCase() || "xx";
+    return `shape-s${count("fiveHour")}w${count("weeklyAllModels")}p${Math.min(percentages, 99)}` +
+      `m${Math.min(metersWithin(documentLike).length, 99)}t${Math.min(documentLike.querySelectorAll('[data-testid="pace-week"]').length, 99)}-${language}`;
   }
 
   function normalizedTimestamp(raw) {
@@ -295,14 +375,39 @@
     );
   }
 
-  // Claude's redesigned Usage page shows a reset only as text in the viewer's
-  // own time zone: "Resets at 6:40 PM", "Resets Saturday 9:00 AM",
-  // "Resets tomorrow at 9:00 AM" or "Resets Nov 2, 9:00 AM". Only these
-  // shapes are read; any other wording leaves the reset unknown rather than
-  // guessed. A countdown such as "Resets in 2 hr 5 min" is not read: taken a
-  // minute apart it names a reset a minute apart, which the app rightly
-  // treats as a different window.
-  function textResetDate(text, now) {
+  // The same in Chinese: "周三03:40 重置", "星期六 上午9:00 重置",
+  // "明天 09:00 重置" or "12月26日 09:00 重置".
+  const RESET_WORD = /^resets\s|重[置设設]/i;
+  const CHINESE_WEEKDAYS = "日一二三四五六";
+  const CHINESE_RESET = new RegExp(
+    "^(?:(?:\\d{4}年)?(\\d{1,2})月(\\d{1,2})日|(今[天日]|明[天日])|(?:周|週|星期|礼拜|禮拜)([日天一二三四五六]))?" +
+    "\\s*(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上)?\\s*(\\d{1,2})(?:[:：](\\d{2})|[点點时時](?:(\\d{1,2})分)?)$"
+  );
+
+  function chineseReset(text) {
+    const trimmed = text.replace(/^重[置设設](?:时间|時間)?\s*[:：]?\s*|\s*(?:将|將)?重[置设設]。?$/g, "");
+    if (trimmed === text) return null;
+    const parts = trimmed.replace(/^(?:将于|將於|于|於|在)\s*/, "").match(CHINESE_RESET);
+    if (!parts) return null;
+    const [, month, monthDay, near, weekday, period, hour, colonMinutes, wordMinutes] = parts;
+    let hours = Number(hour);
+    const minutes = Number(colonMinutes || wordMinutes || 0);
+    if (hours > 23 || minutes > 59) return null;
+    if (period && /[凌清早上]/.test(period[0]) && hours === 12) hours = 0;
+    if (/^(?:下午|傍晚|晚上)$/.test(period || "") || (period === "中午" && hours < 11)) {
+      // Midnight or noon: which day it belongs to cannot be told.
+      if (period === "晚上" && hours === 12) return null;
+      if (hours < 12) hours += 12;
+    }
+    return {
+      month: month ? Number(month) - 1 : null, monthDay: Number(monthDay),
+      day: near ? (near[0] === "今" ? "today" : "tomorrow") : null,
+      weekday: weekday ? CHINESE_WEEKDAYS.indexOf(weekday === "天" ? "日" : weekday) : null,
+      time: { hours, minutes },
+    };
+  }
+
+  function englishReset(text) {
     const match = text.match(/^resets\s+(.+?)\.?$/i);
     if (!match) return null;
     const rest = match[1].trim().toLowerCase().replace(/\s+/g, " ");
@@ -311,26 +416,45 @@
     const [, monthWord, monthDay, dayWord, timeText] = parts;
     const time = clockTime(timeText);
     if (!time) return null;
+    const near = dayWord === "today" || dayWord === "tomorrow";
+    const weekday = dayWord && !near ? WEEKDAY_NAMES.findIndex((name) => name.startsWith(dayWord)) : null;
+    if (weekday === -1) return null;
+    return {
+      month: monthWord ? MONTH_NAMES.indexOf(monthWord) : null, monthDay: Number(monthDay),
+      day: near ? dayWord : null, weekday, time,
+    };
+  }
 
-    if (monthWord) {
-      const month = MONTH_NAMES.indexOf(monthWord);
-      const date = new Date(now.getFullYear(), month, Number(monthDay), time.hours, time.minutes);
+  // Claude's redesigned Usage page shows a reset only as text in the viewer's
+  // own time zone: "Resets at 6:40 PM", "Resets Saturday 9:00 AM",
+  // "Resets tomorrow at 9:00 AM" or "Resets Nov 2, 9:00 AM", or the same in
+  // Chinese. Only these shapes are read; any other wording leaves the reset
+  // unknown rather than guessed. A countdown such as "Resets in 2 hr 5 min" or
+  // "2 小时后重置" is not read: taken a minute apart it names a reset a minute
+  // apart, which the app rightly treats as a different window.
+  function textResetDate(text, now) {
+    const reset = englishReset(text) || chineseReset(text);
+    if (!reset) return null;
+    const { month, monthDay, day, weekday, time } = reset;
+    if (month !== null) {
+      const date = new Date(now.getFullYear(), month, monthDay, time.hours, time.minutes);
       if (date.getMonth() !== month) return null;
       // A date already well behind is next year's, as near New Year.
       if (date.getTime() < now.getTime() - 86400000) date.setFullYear(date.getFullYear() + 1);
       return date;
     }
-    if (!dayWord || dayWord === "today") {
+    if (day === "tomorrow") return atClock(now, 1, time);
+    if (weekday === null) {
       const today = atClock(now, 0, time);
       return today.getTime() > now.getTime() - 60000 ? today : atClock(now, 1, time);
     }
-    if (dayWord === "tomorrow") return atClock(now, 1, time);
-    const weekday = WEEKDAY_NAMES.findIndex((name) => name.startsWith(dayWord));
-    if (weekday < 0) return null;
     let ahead = (weekday - now.getDay() + 7) % 7;
     if (ahead === 0 && atClock(now, 0, time).getTime() <= now.getTime()) ahead = 7;
     return atClock(now, ahead, time);
   }
+
+  // Whether an element's text speaks of a reset at all, in either language.
+  function speaksOfReset(text) { return RESET_WORD.test(text); }
 
   // Two different reset texts in one row cannot both be its reset, so neither
   // is reported.
@@ -339,9 +463,9 @@
     const candidates = Array.from(card.querySelectorAll("span, p, div, time"))
       .slice(0, CONTRACT.maximumCandidateCount);
     for (const candidate of candidates) {
-      if (candidate.childElementCount > 0) continue;
+      // Whole texts only, so one split over child elements is read as well.
       const text = boundedOwnText(candidate, 64);
-      if (!text || !/^resets\s/i.test(text)) continue;
+      if (!text || !speaksOfReset(text)) continue;
       const date = textResetDate(text, now);
       if (!date || !Number.isFinite(date.getTime())) continue;
       const ahead = (date.getTime() - now.getTime()) / 60000;
@@ -521,8 +645,10 @@
     finitePercentage,
     normalizedTimestamp,
     textResetDate,
+    speaksOfReset,
     validateObservation,
     extract,
     extractResult,
+    failureShape,
   });
 })(globalThis);

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the agents read through Safari last found out about the Safari helper,
+/// What the agents read through the browser last found out about its helper,
 /// so one notice in the main window speaks for all of them. Claude reports
 /// through its own settings model; the others report here after
 /// every read, whether or not Claude is used at all.
@@ -53,12 +53,17 @@ public final class SafariHelperHealth: ObservableObject {
     public enum Outcome: Equatable, Sendable {
         case worked
         case issue(Issue)
+        /// The helper worked, but the site asked to sign in.
+        case signedOut
+        /// The helper worked, but the page gave no figures.
+        case answered
         case unknown
     }
 
     struct Entry: Equatable {
         let issue: Issue?
         let at: Date
+        var signIn = UsageBrowserModel.Site.SignIn.unknown
     }
 
     /// A finding older than this no longer counts: the agent was turned off,
@@ -74,10 +79,20 @@ public final class SafariHelperHealth: ObservableObject {
 
     func record(_ agent: Agent, _ outcome: Outcome) {
         switch outcome {
-        case .worked: entries[agent] = Entry(issue: nil, at: now())
+        case .worked: entries[agent] = Entry(issue: nil, at: now(), signIn: .signedIn)
+        case .answered: entries[agent] = Entry(issue: nil, at: now())
         case let .issue(issue): entries[agent] = Entry(issue: issue, at: now())
+        case .signedOut: entries[agent] = Entry(issue: nil, at: now(), signIn: .signedOut)
         case .unknown: break
         }
+    }
+
+    /// The browser was changed: what the other one's helper did says nothing.
+    func forgetAll() { entries.removeAll() }
+
+    /// Whether the agent's site is signed in, as its last read found.
+    func signIn(_ agent: Agent) -> UsageBrowserModel.Site.SignIn {
+        entries[agent]?.signIn ?? .unknown
     }
 
     /// Called by the readers, which run off the main actor.
@@ -111,7 +126,8 @@ extension GeminiBrowserReadError {
         case .protocolMismatch: .issue(.oldExtension)
         case .permissionRequired: .issue(.siteAccess)
         // The extension answered; the problem is the site.
-        case .signInRequired, .usageUnavailable, .tabUnavailable: .worked
+        case .signInRequired: .signedOut
+        case .usageUnavailable, .tabUnavailable: .answered
         case .browserUnavailable, .busy, .timedOut, .cancelled: .unknown
         }
     }

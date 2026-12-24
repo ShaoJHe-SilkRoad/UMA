@@ -25,9 +25,11 @@ actor ClaudeSafariHostClientAdapter {
     /// own read to start first.
     static let readAfterCheckGrace: Duration = .milliseconds(250)
 
-    private let client: ClaudeSafariHostIPCClient
-    private let generation: String
-    private let hostApplicationIdentifier: String
+    /// The way to the chosen browser's helper; `use(_:)` changes it.
+    private var connection: BrowserBridgeConnection
+    private let safariConnection: BrowserBridgeConnection
+    private var client: ClaudeSafariHostIPCClient { connection.client }
+    private var generation: String { connection.generation }
     private var listener: ClaudeSafariHostIPCResponseListener?
     private var consumer: ClaudeBrowserOrderedConsumer?
     private var geminiConsumer: SafariBridgeOrderedConsumer<GeminiBrowserInboundEvent>?
@@ -37,6 +39,7 @@ actor ClaudeSafariHostClientAdapter {
     private var pageListeners: [BrowserUsageProvider: PageListener] = [:]
     private struct PageListener {
         let receive: (isolated ClaudeSafariHostClientAdapter, ClaudeSafariHostIPCResponse) -> Void
+        let fail: (ClaudeBrowserAutomaticDispatchResult) -> Void
     }
     private var isListening: Bool {
         consumer != nil || geminiConsumer != nil || workbuddyConsumer != nil || libtvConsumer != nil
@@ -57,17 +60,18 @@ actor ClaudeSafariHostClientAdapter {
     private var controlRequestIDs: Set<String> = []
     private var controlRequestIDOrder: [String] = []
     private var activeWorkRequestIDs: Set<String> = []
-    /// The app that was in front when a read opened a temporary Safari window,
-    /// so it can be brought back if Safari took the front while reading.
+    /// The app that was in front when a read opened a temporary browser window,
+    /// so it can be brought back if the browser took the front while reading.
     private var focusReturnTargets: [String: pid_t] = [:]
     /// The placement each read in flight was sent with, and what decides the
     /// next one: after a silent background tab, one read in a temporary window.
     private var workPlacements: [String: ClaudeSafariHostIPCProviderPlacement] = [:]
     private var placementPolicy = ClaudeSafariReadPlacementPolicy()
-    private let safariWindowVisibility: @Sendable () -> Bool?
 
     init?(
         bundle: Bundle = .main,
+        browser: UsageBrowser = .current,
+        chromeConnection: @escaping @Sendable () -> BrowserBridgeConnection = { .chrome() },
         safariWindowVisibility: @escaping @Sendable () -> Bool? = {
             SafariWindowVisibility.hasWindowOnCurrentDesktop()
         }
@@ -77,10 +81,54 @@ actor ClaudeSafariHostClientAdapter {
                 identifier: context.appGroupIdentifier
               )
         else { return nil }
-        client = ClaudeSafariHostIPCClient(endpoint: endpoint)
-        generation = context.runtimeGenerationID
-        hostApplicationIdentifier = context.identity.containingApplicationIdentifier
-        self.safariWindowVisibility = safariWindowVisibility
+        let hostApplicationIdentifier = context.identity.containingApplicationIdentifier
+        self.init(
+            safari: BrowserBridgeConnection(
+                browser: .safari,
+                client: ClaudeSafariHostIPCClient(endpoint: endpoint),
+                generation: context.runtimeGenerationID,
+                ready: {
+                    await ClaudeSafariBridgeProcess.wake(bundleIdentifier: hostApplicationIdentifier)
+                        ? .ready : .hostUnavailable
+                },
+                hasWindowOnCurrentDesktop: safariWindowVisibility
+            ),
+            chrome: chromeConnection,
+            browser: browser
+        )
+    }
+
+    init(
+        safari: BrowserBridgeConnection,
+        chrome: @escaping @Sendable () -> BrowserBridgeConnection,
+        browser: UsageBrowser
+    ) {
+        safariConnection = safari
+        chromeConnection = chrome
+        connection = browser == .chrome ? chrome() : safari
+    }
+
+    private let chromeConnection: @Sendable () -> BrowserBridgeConnection
+
+    /// Reads go through this browser from here on. Reads under way in the
+    /// other one end here, and its tab is closed by its own extension.
+    func use(_ browser: UsageBrowser) {
+        guard browser != connection.browser else { return }
+        listener?.stop()
+        listener = nil
+        for provider in Set(workProviders.values) {
+            switch provider {
+            case .claude: consumer?.submit(.dispatchFailure(.browserUnavailable))
+            case .gemini: geminiConsumer?.submit(.dispatchFailure(.browserUnavailable))
+            case .workbuddy: workbuddyConsumer?.submit(.dispatchFailure(.browserUnavailable))
+            case .libtv: libtvConsumer?.submit(.dispatchFailure(.browserUnavailable))
+            case .grok, .jimeng: pageListeners[provider]?.fail(.browserUnavailable)
+            }
+        }
+        letGoOfEverythingInFlight()
+        placementPolicy = ClaudeSafariReadPlacementPolicy()
+        connection = browser == .chrome ? chromeConnection() : safariConnection
+        if isListening { _ = listen() }
     }
 
     func start(_ handler: @escaping ClaudeBrowserProductionIntegration.MessageHandler) -> Bool {
@@ -112,11 +160,14 @@ actor ClaudeSafariHostClientAdapter {
         _ handler: @escaping @Sendable (SafariBridgeInboundEvent<BrowserPageEnvelope<Observation>>) async -> Void
     ) -> Bool {
         let consumer = SafariBridgeOrderedConsumer(processor: handler)
-        pageListeners[Observation.provider] = PageListener { adapter, response in
-            adapter.receive(
-                response, for: Observation.provider, observation: Observation.envelope(in: response), consumer: consumer
-            )
-        }
+        pageListeners[Observation.provider] = PageListener(
+            receive: { adapter, response in
+                adapter.receive(
+                    response, for: Observation.provider, observation: Observation.envelope(in: response), consumer: consumer
+                )
+            },
+            fail: { consumer.submit(.dispatchFailure($0)) }
+        )
         return listen()
     }
 
@@ -181,6 +232,10 @@ actor ClaudeSafariHostClientAdapter {
         workbuddyConsumer = nil
         libtvConsumer = nil
         pageListeners.removeAll()
+        letGoOfEverythingInFlight()
+    }
+
+    private func letGoOfEverythingInFlight() {
         controlRequestIDs.removeAll()
         controlRequestIDOrder.removeAll()
         activeWorkRequestIDs.removeAll()
@@ -232,7 +287,8 @@ actor ClaudeSafariHostClientAdapter {
         }
         // The Host refuses a check while a page is being read, and Claude's
         // sync would then end before it began. A Gemini read is over soon.
-        for _ in 0..<3 where SafariBridgeReadQueue.checkWaits(activeProviders: Array(workProviders.values)) {
+        // Chrome's helper answers a check at any time.
+        for _ in 0..<3 where connection.concurrentReads == 1 && SafariBridgeReadQueue.checkWaits(activeProviders: Array(workProviders.values)) {
             guard await waitForIdleBridge(.claude) else { break }
         }
         // Claimed before anything else can run here, so no read slips in
@@ -251,13 +307,21 @@ actor ClaudeSafariHostClientAdapter {
             .requestCreated,
             .wakeDispatchStarted,
         ]
-        guard await wakeHost() else {
+        let readiness = await connection.ready()
+        guard readiness == .ready, request.runtimeGenerationID == generation else {
             checksStarting -= 1
             letWaitingReadInAfterCheck()
+            let (reason, verification): (ClaudeBrowserCompanionDiagnosticResult.FirstFailureReason,
+                                         ClaudeBrowserCompanionVerification) = switch readiness {
+            case .browserUnavailable: (.safariUnavailable, .browserUnavailable)
+            case .companionUnavailable: (.extensionUnavailable, .disabled)
+            case .hostUnavailable, .ready: (.hostApplicationUnavailable, .unavailable)
+            }
             return localFailure(
                 requestID: request.requestID,
                 stages: initialStages,
-                reason: .hostApplicationUnavailable
+                reason: reason,
+                verification: verification
             )
         }
         let trace = await withCheckedContinuation { continuation in
@@ -312,7 +376,8 @@ actor ClaudeSafariHostClientAdapter {
             let admission = SafariBridgeReadQueue.admission(
                 for: provider,
                 activeProviders: Array(workProviders.values),
-                claudeCheckInFlight: !waiters.isEmpty || checksStarting > 0
+                claudeCheckInFlight: !waiters.isEmpty || checksStarting > 0,
+                concurrentReads: connection.concurrentReads
             )
             Self.log.notice("\(provider.rawValue, privacy: .public) read: \(String(describing: admission), privacy: .public)")
             switch admission {
@@ -326,24 +391,27 @@ actor ClaudeSafariHostClientAdapter {
                 }
             }
         }
-        guard activeWorkRequestIDs.isEmpty else { return .workDispatchFailed }
+        guard activeWorkRequestIDs.count < connection.concurrentReads else { return .workDispatchFailed }
         // The Bridge is this read's from here on, before anything can run in
         // between; it is given back if the Host cannot be woken.
         activeWorkRequestIDs.insert(normalizedRequestID)
         workProviders[normalizedRequestID] = provider
-        guard await wakeHost() else {
+        let readiness = await connection.ready()
+        // The browser may have been changed meanwhile, which let go of this read.
+        guard workProviders[normalizedRequestID] != nil else { return .browserUnavailable }
+        guard readiness == .ready else {
             activeWorkRequestIDs.remove(normalizedRequestID)
             workProviders.removeValue(forKey: normalizedRequestID)
             wakeNextWaitingRead()
-            return .browserUnavailable
+            return readiness == .companionUnavailable ? .companionUnavailable : .browserUnavailable
         }
         let operation: ClaudeSafariHostIPCOperation = oneShot ? .accuracySync : .automaticRefresh
         let placement = placementPolicy.placementForNextRead(
-            hasWindowOnCurrentDesktop: safariWindowVisibility()
+            hasWindowOnCurrentDesktop: connection.hasWindowOnCurrentDesktop()
         )
         if placement == .temporaryWindow,
            let front = NSWorkspace.shared.frontmostApplication,
-           front.bundleIdentifier != SafariWindowVisibility.bundleIdentifier {
+           front.bundleIdentifier != connection.browser.bundleIdentifier {
             focusReturnTargets[normalizedRequestID] = front.processIdentifier
         }
         // Register before publishing the request file. The Host may consume and
@@ -393,7 +461,8 @@ actor ClaudeSafariHostClientAdapter {
     }
 
     private func wakeNextWaitingRead() {
-        guard activeWorkRequestIDs.isEmpty, waiters.isEmpty, checksStarting == 0,
+        guard activeWorkRequestIDs.count < connection.concurrentReads,
+              connection.concurrentReads > 1 || (waiters.isEmpty && checksStarting == 0),
               let ticket = readQueue.next() else { return }
         Self.log.notice("\(ticket.provider.rawValue, privacy: .public) read's turn")
         idleWaiters.removeValue(forKey: ticket.id)?.resume(returning: true)
@@ -403,7 +472,7 @@ actor ClaudeSafariHostClientAdapter {
         // Once AUV gives up on a read it is no longer in flight here, even if
         // its answer never arrives; otherwise every later read is refused.
         finishWork(requestID.lowercased())
-        guard UUID(uuidString: requestID) != nil, listen(), await wakeHost() else { return }
+        guard UUID(uuidString: requestID) != nil, listen(), await connection.ready() == .ready else { return }
         let commandID = UUID().uuidString.lowercased()
         rememberControlRequest(commandID)
         do {
@@ -433,18 +502,17 @@ actor ClaudeSafariHostClientAdapter {
         }
         let wasActive = activeWorkRequestIDs.remove(requestID) != nil
         if let target = focusReturnTargets.removeValue(forKey: requestID) {
-            Self.returnFocus(to: target)
+            Self.returnFocus(to: target, from: connection.browser)
         }
         wakeNextWaitingRead()
         return wasActive
     }
 
-    /// Brings back the app that was in front before a temporary Safari window
-    /// opened, but only if Safari is in front now: anything the person switched
-    /// to in the meantime is left alone.
-    private static func returnFocus(to processIdentifier: pid_t) {
-        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-                == SafariWindowVisibility.bundleIdentifier,
+    /// Brings back the app that was in front before a temporary browser window
+    /// opened, but only if the browser is in front now: anything the person
+    /// switched to in the meantime is left alone.
+    private static func returnFocus(to processIdentifier: pid_t, from browser: UsageBrowser) {
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == browser.bundleIdentifier,
               let target = NSRunningApplication(processIdentifier: processIdentifier),
               !target.isTerminated
         else { return }
@@ -461,7 +529,8 @@ actor ClaudeSafariHostClientAdapter {
     }
 
     private func receive(_ response: ClaudeSafariHostIPCResponse) {
-        guard response.isStructurallyValid else {
+        guard response.isStructurallyValid,
+              response.browserFamilies.allSatisfy({ $0 == connection.browser.family }) else {
             waiters.removeValue(forKey: response.requestID)?.resume(returning:
                 localFailure(
                     requestID: response.requestID,
@@ -738,10 +807,6 @@ actor ClaudeSafariHostClientAdapter {
         controlRequestIDOrder.removeAll { $0 == id }
     }
 
-    @MainActor
-    private func wakeHost() async -> Bool {
-        await ClaudeSafariBridgeProcess.wake(bundleIdentifier: hostApplicationIdentifier)
-    }
 }
 
 struct ClaudeSafariHostVerificationTrace: Equatable, Sendable {

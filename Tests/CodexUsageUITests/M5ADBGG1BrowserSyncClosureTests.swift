@@ -179,7 +179,7 @@ struct M5ADBGG1BrowserSyncClosureTests {
         await connector.accuracySync()
         await fixture.bridge.reject(.invalidContract)
         try await waitForClaudeValue(model.$browserAccuracyStage, matching: { $0 == .accuracyRouteRejected })
-        #expect(model.state == .fresh(fixture.clock.now()))
+        try await waitForClaudeValue(model.$state, matching: { $0 == .cached(fixture.clock.now()) })
         #expect(model.safeError == nil)
 
         fixture.clock.advance(1)
@@ -197,10 +197,12 @@ struct M5ADBGG1BrowserSyncClosureTests {
         await fixture.bridge.sendAutomation(requestID: requestID, status: .permissionRequired)
         try await waitForClaudeValue(model.$browserAccuracyStage, matching: { $0 == .accuracyPermissionRequired })
         let afterFailure = await connector.currentSnapshot()
-        #expect(afterFailure.channels == retained.channels)
+        #expect(afterFailure.channels.map(\.rateLimitWindows) == retained.channels.map(\.rateLimitWindows))
+        #expect(afterFailure.channels.map(\.capturedAt) == retained.channels.map(\.capturedAt))
+        #expect(afterFailure.lastReadFailed && !retained.lastReadFailed)
         #expect(afterFailure.capturedAt == retained.capturedAt)
         #expect(afterFailure.lastSuccessfulAt == retained.lastSuccessfulAt)
-        #expect(model.state == .fresh(fixture.clock.now()))
+        try await waitForClaudeValue(model.$state, matching: { $0 == .cached(fixture.clock.now()) })
         #expect(!(await connector.diagnostics()).automaticRefreshInFlight)
         await connector.disconnect()
     }

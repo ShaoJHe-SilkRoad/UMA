@@ -13,6 +13,17 @@ struct SafariBridgeReadQueueTests {
         #expect(SafariBridgeReadQueue.admission(for: .claude, activeProviders: [.gemini]) == .wait)
     }
 
+    @Test("Chrome reads three sites side by side; a fourth waits, and a repeat is refused")
+    func threeAtOnce() {
+        func admission(_ provider: BrowserUsageProvider, _ active: [BrowserUsageProvider]) -> SafariBridgeReadQueue.Admission {
+            SafariBridgeReadQueue.admission(for: provider, activeProviders: active, concurrentReads: 3)
+        }
+        #expect(admission(.gemini, [.claude]) == .start)
+        #expect(admission(.grok, [.claude, .gemini]) == .start)
+        #expect(admission(.jimeng, [.claude, .gemini, .grok]) == .wait)
+        #expect(admission(.grok, [.claude, .grok]) == .refuse)
+    }
+
     @Test("A Gemini read waits for Claude's check, and the check for a Gemini read")
     func checkAndReadDoNotMeet() {
         #expect(SafariBridgeReadQueue.admission(

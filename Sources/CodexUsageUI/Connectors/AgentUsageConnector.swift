@@ -554,6 +554,14 @@ struct AgentUsageSnapshot: Codable, Sendable, Equatable, Identifiable {
                 || $0.freshness == .stale
         }
     }
+
+    /// The last read failed, and the figures are from the one before. A page's
+    /// agent keeps its failure however old they get; the others also call old
+    /// figures `stale` with no failed read behind it.
+    var lastReadFailed: Bool {
+        safeFailure != nil && hasValidData
+            && (freshness == .cached || AgentPreferenceRecord.webPageProviderIDs.contains(id))
+    }
 }
 
 /// Connectors own transport, process, and cleanup. The registry only routes

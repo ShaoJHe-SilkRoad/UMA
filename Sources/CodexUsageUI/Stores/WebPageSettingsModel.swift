@@ -72,21 +72,10 @@ public final class WebPageSettingsModel: ObservableObject {
         }
     }
 
-    /// Opens the agent's page in Safari for the person to sign in or allow the
-    /// site. AUV does nothing in Safari beyond asking it to open this page.
+    /// Opens the agent's page in the chosen browser for the person to sign in or allow the
+    /// site. AUV does nothing there beyond asking it to open this page.
     public func openUsagePageInSafari() {
-        let workspace = NSWorkspace.shared
-        guard let safari = workspace.urlForApplication(
-            withBundleIdentifier: SafariWindowVisibility.bundleIdentifier
-        ) else {
-            workspace.open(agent.pageURL)
-            return
-        }
-        workspace.open(
-            [agent.pageURL],
-            withApplicationAt: safari,
-            configuration: NSWorkspace.OpenConfiguration()
-        )
+        UsageBrowser.current.open(agent.pageURL)
     }
 
     private func observe() {

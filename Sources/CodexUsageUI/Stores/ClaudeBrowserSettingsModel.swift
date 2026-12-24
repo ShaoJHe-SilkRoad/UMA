@@ -299,6 +299,11 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
             let step = safariSetup.nextStep
             if step != .done { return .safariSetupIncomplete(step) }
         }
+        // With Chrome, the setup is told by the notice and in Settings; only
+        // signing in to claude.ai is Claude's own.
+        if consentGranted, browser == .chrome, claudeSignInNeeded || state == .signInRequired {
+            return .safariSetupIncomplete(.signIn)
+        }
         return control.offeringSync(when: consentGranted && offersAccuracySync)
     }
 
@@ -320,6 +325,14 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     private var periodicAccuracySyncTask: Task<Void, Never>?
     private let periodicSleep: @Sendable (TimeInterval) async throws -> Void
     private let safariIsRunning: @MainActor () -> Bool
+    /// The browser Claude's exact figures are read through. Everything about
+    /// the Safari helper rests while it is Chrome.
+    @Published private(set) var browser: UsageBrowser = .safari
+    /// Set by the running app: whether Chrome can be read through now.
+    private var chromeState: @MainActor () -> (running: Bool, setUp: Bool) = { (false, false) }
+    /// When the browser was last changed; an older reading says nothing about
+    /// whether this one is signed in.
+    private var browserChangedAt: Date?
     private var configurationRestoreFailure: ClaudeSettingsPresentationState?
     /// Only the running app can ask; a model made for a test or a preview,
     /// and the command-line verifier, never shows a prompt.
@@ -330,7 +343,10 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     private let automaticRetrySleep: @Sendable (TimeInterval) async throws -> Void
     /// Only the running app carries a Bridge to install; elsewhere this stays
     /// nil and the Bridge reads as ready, as before.
-    private var safariBridge: ClaudeSafariBridgeInstaller?
+    private var installedSafariBridge: ClaudeSafariBridgeInstaller?
+    private var safariBridge: ClaudeSafariBridgeInstaller? {
+        browser == .safari ? installedSafariBridge : nil
+    }
     private var safariBridgeAlerts: ClaudeSafariBridgeAlerts?
     @Published private(set) var safariBridgeStatus: ClaudeSafariBridgeStatus = .ready
     /// When AUV last replaced the Bridge: Safari keeps the old extension
@@ -495,7 +511,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         }
         // Safari still runs the extension from before the Bridge changed:
         // reopening Safari is the fix, in one click.
-        if agentControlState == .companionUpdateRequired {
+        if agentControlState == .companionUpdateRequired, browser == .safari {
             restartSafari(then: { [weak self] in _ = self?.accuracySyncForRefreshAll() })
             return
         }
@@ -563,14 +579,14 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     /// alerts are modal: a runtime made anywhere else must never block on one.
     public func enableSafariPrompts(language: @escaping @MainActor () -> AppLanguage) {
         languageProvider = language
-        useSafariRecovery(.live(language: language))
+        useSafariRecovery(.live(language: language, browser: { [weak self] in self?.browser ?? .safari }))
         if let bridge = ClaudeSafariBridgeInstaller.live() {
             useSafariBridge(bridge, alerts: .live(language: language))
         }
     }
 
     func useSafariBridge(_ bridge: ClaudeSafariBridgeInstaller, alerts: ClaudeSafariBridgeAlerts) {
-        safariBridge = bridge
+        installedSafariBridge = bridge
         safariBridgeAlerts = alerts
         refreshSafariBridgeStatus()
         updateSafariBridgeIfOutdated()
@@ -584,6 +600,45 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
                     self?.checkSignInOnReturn()
                 }
             }
+    }
+
+    /// Claude follows the browser chosen for every web agent. Whether claude.ai
+    /// was signed in in the other browser says nothing about this one.
+    func use(
+        _ next: UsageBrowser,
+        startsWith: Bool = false,
+        chromeState: @escaping @MainActor () -> (running: Bool, setUp: Bool)
+    ) {
+        self.chromeState = chromeState
+        guard next != browser else { return }
+        browser = next
+        // At launch nothing has changed: what was found before still holds.
+        guard !startsWith else { return }
+        browserChangedAt = now()
+        automaticRetryTask?.cancel()
+        automaticRetryTask = nil
+        signInWatchTask?.cancel()
+        signInWatchTask = nil
+        lastSignInCheckAt = nil
+        if claudeSignInNeeded { setClaudeSignInNeeded(false) }
+        safariPromptPolicy = ClaudeSafariPromptPolicy()
+        refreshSafariBridgeStatus()
+    }
+
+    private func browserIsRunning() -> Bool {
+        browser == .safari ? safariIsRunning() : chromeState().running
+    }
+
+    /// The helper in the chosen browser is there to read through.
+    private var helperIsReady: Bool {
+        browser == .safari ? safariBridgeStatus == .ready : chromeState().setUp
+    }
+
+    /// Whether claude.ai is signed in in the chosen browser, as reads found.
+    var claudeSignIn: UsageBrowserModel.Site.SignIn {
+        if claudeSignInNeeded { return .signedOut }
+        guard let lastExactAt, lastExactAt > browserChangedAt ?? .distantPast else { return .unknown }
+        return .signedIn
     }
 
     func refreshSafariBridgeStatus() {
@@ -628,17 +683,16 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
 
     /// What the page's button and each line of the setup list do.
     public func takeSafariSetupStep(_ step: ClaudeSafariSetup.Step) {
+        if step == .signIn { return signInToClaudeInSafari() }
         guard let safariBridge else { return }
         switch step {
         case .installBridge, .updateBridge, .repairBridge:
             installSafariBridge()
         case .enableExtension, .allowSite:
             Task { await safariBridge.openSafariExtensionSettings() }
-        case .signIn:
-            signInToClaudeInSafari()
         case .syncOnce:
             accuracySyncForRefreshAll()
-        case .moveToApplications, .done:
+        case .signIn, .moveToApplications, .done:
             break
         }
     }
@@ -883,6 +937,11 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         // Signed out, a sync is how AUV finds out the person has signed in.
         case .signInRequired:
             true
+        // Looking for Chrome's extension opens nothing, so these heal by
+        // themselves once it is back.
+        case .browserUnavailable, .waitingForSafari, .companionUnavailable, .companionDisabled,
+             .companionStarting, .protocolMismatch:
+            browser == .chrome
         default:
             false
         }
@@ -908,14 +967,14 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     var periodicAccuracySyncIsDue: Bool {
         automaticAccuracySyncInterval != nil
             && accuracySyncCanRun
-            && safariIsRunning()
+            && browserIsRunning()
     }
 
     /// Where Accuracy Sync may run at all: consent, nothing else in flight,
     /// and a state that offers it.
     private var accuracySyncCanRun: Bool {
         consentGranted
-            && safariBridgeStatus == .ready
+            && helperIsReady
             && !actionInProgress
             && !safariPromptOpen
             && offersAccuracySync
@@ -927,8 +986,12 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     @discardableResult
     public func accuracySyncForRefreshAll() -> Bool {
         refreshSafariBridgeStatus()
-        guard accuracySyncCanRun else { return false }
-        if safariRecovery != nil, !safariIsRunning() {
+        guard accuracySyncCanRun else {
+            noteReadUnavailable()
+            return false
+        }
+        if safariRecovery != nil, !browserIsRunning() {
+            noteReadUnavailable()
             offerToStartSafari(.launch, trigger: .user)
         } else {
             // Refresh All scans every agent itself; one more scan after
@@ -941,22 +1004,35 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
 
     func runPeriodicAccuracySyncIfDue() {
         refreshSafariBridgeStatus()
-        guard automaticAccuracySyncInterval != nil, accuracySyncCanRun else { return }
+        guard automaticAccuracySyncInterval != nil else { return }
+        guard accuracySyncCanRun else {
+            noteReadUnavailable()
+            return
+        }
         if claudeSignInNeeded {
             // Signed out, every timed sync would only show claude.ai's sign-in
             // page; the Claude page asks the person to sign in instead.
-            guard safariIsRunning(), signedOutCheckIsDue else { return }
+            guard browserIsRunning(), signedOutCheckIsDue else { return }
             lastSignInCheckAt = now()
             accuracySync(trigger: .automatic)
             return
         }
-        if safariIsRunning() {
+        if browserIsRunning() {
             safariPromptPolicy.safariWasRunning()
             accuracySync(trigger: .automatic)
             scheduleAutomaticRetry()
         } else {
+            noteReadUnavailable()
             offerToStartSafari(.launch, trigger: .automatic)
         }
+    }
+
+    /// A refresh that can't even start is said on the card, like one that
+    /// failed; one already under way will say its own result.
+    private func noteReadUnavailable() {
+        guard consentGranted, !actionInProgress, !safariPromptOpen else { return }
+        let connector = connector
+        Task { await connector.noteBrowserReadUnavailable() }
     }
 
     private var signedOutCheckIsDue: Bool {
@@ -964,11 +1040,13 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         return now().timeIntervalSince(lastSignInCheckAt) >= Self.signedOutCheckInterval
     }
 
-    /// Opens claude.ai's sign-in page in Safari, in front, in a tab that is the
-    /// person's own: AUV never closes it. AUV then checks now and then until
-    /// the person has signed in, and the figures arrive by themselves.
+    /// Opens claude.ai's sign-in page in the chosen browser, in front, in a tab
+    /// that is the person's own: AUV never closes it. AUV then checks now and
+    /// then until the person has signed in, and the figures arrive by themselves.
     public func signInToClaudeInSafari() {
-        if let safariBridge {
+        if browser == .chrome {
+            if let page = ClaudeSafariBridgeProcess.claudeSignInPage { browser.open(page) }
+        } else if let safariBridge {
             Task { await safariBridge.openClaudeInSafari() }
         } else {
             Task { await ClaudeSafariBridgeProcess.openClaudeInSafari() }
@@ -991,7 +1069,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
                     return
                 }
                 guard !Task.isCancelled, let self, self.claudeSignInNeeded else { return }
-                guard self.accuracySyncCanRun, self.safariIsRunning() else { continue }
+                guard self.accuracySyncCanRun, self.browserIsRunning() else { continue }
                 self.lastSignInCheckAt = self.now()
                 self.accuracySync(trigger: .automatic)
             }
@@ -1001,7 +1079,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
 
     /// Someone who has just signed in in Safari often comes back to AUV.
     func checkSignInOnReturn() {
-        guard claudeSignInNeeded, accuracySyncCanRun, safariIsRunning() else { return }
+        guard claudeSignInNeeded, accuracySyncCanRun, browserIsRunning() else { return }
         if let lastSignInCheckAt,
            now().timeIntervalSince(lastSignInCheckAt) < Self.signInCheckOnReturnSpacing { return }
         lastSignInCheckAt = now()
@@ -1027,7 +1105,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
                   evenWithAutomaticRefreshOff || self.automaticAccuracySyncInterval != nil,
                   !self.claudeSignInNeeded,
                   self.accuracySyncCanRun,
-                  self.safariIsRunning()
+                  self.browserIsRunning()
             else { return }
             self.accuracySync(trigger: .automatic)
         }
@@ -1037,7 +1115,9 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     /// the sync never reaches Safari. Once that has lasted, the page has had its
     /// chance to recover by itself and only a Safari restart is left.
     private func noteSyncOutcome(trigger: ClaudeSafariPromptTrigger) {
-        guard browserAccuracyStage == .accuracyCompanionStarting else {
+        // Only Safari needs a restart for that; Chrome's extension comes back
+        // by itself.
+        guard browser == .safari, browserAccuracyStage == .accuracyCompanionStarting else {
             safariPromptPolicy.companionAnswered()
             return
         }
