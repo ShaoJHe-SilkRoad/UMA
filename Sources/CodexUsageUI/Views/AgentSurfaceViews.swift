@@ -2644,6 +2644,7 @@ private struct MenuBarAgentSettingsPicker: View {
 
 public enum GlobalSettingsPane: String, CaseIterable, Identifiable, Sendable {
     case general = "General"
+    case look = "Look & Language"
     // Refreshing gets a pane of its own: it is the setting people come back
     // to, and since Claude's exact sync follows it, it says what it covers.
     case refresh = "Refresh"
@@ -2655,7 +2656,6 @@ public enum GlobalSettingsPane: String, CaseIterable, Identifiable, Sendable {
     case privacy = "Privacy & Data"
     // Sectorium's settings are on the Sectorium tab, beside the drive they act
     // on; a second copy here ran on its own store and never saw that drive.
-    // Appearance, a single control, sits under General with the language.
     public var id: String { rawValue }
 }
 
@@ -2712,7 +2712,7 @@ public struct GlobalSettingsSurface: View {
                     symbol: symbol,
                     groups: [
                         (localized("This Mac", "这台 Mac"), [.refresh, .browser, .menuBar, .desktopWizard]),
-                        (localized("Universal Settings", "通用设置"), [.general, .agents]),
+                        (localized("Universal Settings", "通用设置"), [.general, .look, .agents]),
                         (localized("About", "关于"), [.privacy]),
                     ]
                 )
@@ -2824,24 +2824,17 @@ public struct GlobalSettingsSurface: View {
                     .accessibilityIdentifier("uma.settings.general.keep-monitoring")
                 }
                 breakSection
+            case .look:
                 settingsSection(
-                    localized("Language & Appearance", "语言与外观"),
+                    localized("Look", "外观"),
                     footer: localized(
                         "Reduce Transparency and Increase Contrast are followed automatically. A look changes only how AUV is drawn.",
-                        "自动遵循“降低透明度”和“增强对比度”。外观包只改变 AUV 的样子，不改变功能。"
+                        "自动遵循“降低透明度”和“增强对比度”。外观只改变 AUV 的样子，不改变功能。"
                     )
                 ) {
-                    AUVLookMenuPicker(
-                        title: localized("Language", "语言"),
-                        options: AppLanguage.allCases.map { ($0, $0.displayName) },
-                        selection: Binding(
-                            get: { model.language },
-                            set: model.setLanguage
-                        )
-                    )
-                    .accessibilityIdentifier("uma.settings.general.language")
+                    LookChoice(chosen: model.look, title: lookTitle, choose: model.setLook)
                     Picker(
-                        localized("Appearance", "外观"),
+                        localized("Light or Dark", "深浅色"),
                         selection: Binding(
                             get: { model.appearance },
                             set: model.setAppearance
@@ -2856,19 +2849,17 @@ public struct GlobalSettingsSurface: View {
                     }
                     .auvSegmentedStyle()
                     .accessibilityIdentifier("uma.settings.appearance.theme")
-                    Picker(
-                        localized("Look", "外观包"),
+                }
+                settingsSection(localized("Language", "语言")) {
+                    AUVLookMenuPicker(
+                        title: localized("Language", "语言"),
+                        options: AppLanguage.allCases.map { ($0, $0.displayName) },
                         selection: Binding(
-                            get: { model.look },
-                            set: model.setLook
+                            get: { model.language },
+                            set: model.setLanguage
                         )
-                    ) {
-                        Text(localized("Standard", "标准")).tag(AUVLook.standard)
-                        Text(localized("Wabi-sabi", "侘寂")).tag(AUVLook.wabiSabi)
-                        Text("Brutalist").tag(AUVLook.brutalist)
-                    }
-                    .auvSegmentedStyle()
-                    .accessibilityIdentifier("uma.settings.appearance.look")
+                    )
+                    .accessibilityIdentifier("uma.settings.general.language")
                 }
             case .refresh:
                 settingsSection(
@@ -3232,9 +3223,18 @@ public struct GlobalSettingsSurface: View {
         }
     }
 
+    private func lookTitle(_ look: AUVLook) -> String {
+        switch look {
+        case .standard: localized("Standard", "标准")
+        case .wabiSabi: localized("Wabi-sabi", "侘寂")
+        case .brutalist: localized("Brutalist", "粗野主义")
+        }
+    }
+
     private func symbol(_ pane: GlobalSettingsPane) -> String {
         switch pane {
         case .general: "gearshape.fill"
+        case .look: "paintpalette.fill"
         case .refresh: "arrow.clockwise"
         case .agents: "square.stack.3d.up.fill"
         case .browser: "globe"
@@ -3247,6 +3247,7 @@ public struct GlobalSettingsSurface: View {
     private func paneTitle(_ pane: GlobalSettingsPane) -> String {
         switch pane {
         case .general: localized("General", "通用")
+        case .look: localized("Look & Language", "语言与外观")
         case .refresh: localized("Refresh", "刷新")
         case .agents: localized("Agents", "智能体")
         case .browser: localized("Browser", "浏览器")

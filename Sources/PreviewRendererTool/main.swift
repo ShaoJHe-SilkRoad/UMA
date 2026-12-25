@@ -649,7 +649,7 @@ struct PreviewRendererTool {
             preferences.set(AUVLook.current.rawValue, for: UMAApplicationPreferenceKeys.look)
             let pane: GlobalSettingsPane = switch scenario {
             case .settingsGeneral: .general
-            case .settingsAppearance: .general  // Appearance lives under General now.
+            case .settingsAppearance: .look
             case .settingsWizard: .desktopWizard
             case .settingsPrivacy: .privacy
             default: .general

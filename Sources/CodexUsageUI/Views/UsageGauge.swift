@@ -373,8 +373,8 @@ extension View {
 /// The gauge's numbers: SF Pro Medium Condensed with even digits, the same
 /// recipe as the Minimalist assistant's value.
 enum UsageGaugeTypography {
-    static func number(size: CGFloat) -> Font {
-        AUVLookType.number(size, standard: .system(size: size, weight: .medium).width(.condensed).monospacedDigit())
+    static func number(size: CGFloat, look: AUVLook = .current) -> Font {
+        AUVLookType.number(size, look: look, standard: .system(size: size, weight: .medium).width(.condensed).monospacedDigit())
     }
 }
 
@@ -547,8 +547,10 @@ public struct UsageGaugeCard: View {
         primaryResetText: String,
         secondaryText: String,
         statusColor: Color? = nil,
-        showsLogo: Bool = true
+        showsLogo: Bool = true,
+        look: AUVLook? = nil
     ) {
+        chosenLook = look
         self.reading = reading
         self.providerID = providerID
         self.size = size
@@ -559,7 +561,9 @@ public struct UsageGaugeCard: View {
         self.showsLogo = showsLogo
     }
 
-    private var look: AUVLook { AUVLook.current }
+    /// Set where a look is shown that is not in use.
+    private let chosenLook: AUVLook?
+    private var look: AUVLook { chosenLook ?? AUVLook.current }
     private var isDark: Bool { colorScheme == .dark }
     private var isSingleBand: Bool { reading.lead == .sevenDay || reading.lead == .unlimited }
     private var h: CGFloat { size.height }
@@ -831,7 +835,7 @@ public struct UsageGaugeCard: View {
                 resetText(primaryResetText, size: points(0.153), mark: reading.lead == .sevenDay)
                 if reading.lead == .sevenDay, !secondaryText.isEmpty {
                     Text(secondaryText)
-                        .font(AUVLookType.text(points(0.146), standardWeight: .medium))
+                        .font(AUVLookType.text(points(0.146), look: look, standardWeight: .medium))
                         .foregroundStyle(ink.opacity(look == .wabiSabi ? 0.8 : 0.55))
                         .lineLimit(1)
                 }
@@ -856,7 +860,7 @@ public struct UsageGaugeCard: View {
         }
         .font(look == .standard
               ? .system(size: points(0.18, minimum: 11), weight: .semibold)
-              : AUVLookType.text(points(0.17, minimum: 11), strong: look == .brutalist))
+              : AUVLookType.text(points(0.17, minimum: 11), strong: look == .brutalist, look: look))
         .foregroundStyle(look == .standard ? Color.primary.opacity(0.92) : ink)
         .lineLimit(1)
     }
@@ -871,7 +875,7 @@ public struct UsageGaugeCard: View {
                     .foregroundStyle(ink.opacity(look == .standard ? 0.45 : 0.8))
             }
             Text(text)
-                .font(AUVLookType.text(points, standardWeight: .medium))
+                .font(AUVLookType.text(points, look: look, standardWeight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(ink.opacity(resetOpacity))
         }
@@ -888,7 +892,7 @@ public struct UsageGaugeCard: View {
     }
 
     private func numberFont(_ size: CGFloat) -> Font {
-        AUVLookType.number(size, look: look, standard: UsageGaugeTypography.number(size: size))
+        UsageGaugeTypography.number(size: size, look: look)
     }
 
     /// The number in SF Pro Medium Condensed; its percent sign half the size

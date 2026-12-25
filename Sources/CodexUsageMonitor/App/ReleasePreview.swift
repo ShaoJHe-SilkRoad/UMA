@@ -95,6 +95,7 @@ import HESectoriumRuntime
                 // --preview-pane=agents opens Settings on Agents.
                 navigation: GlobalSettingsNavigationState(
                     pane: CommandLine.arguments.contains("--preview-pane=agents") ? .agents
+                        : CommandLine.arguments.contains("--preview-pane=look") ? .look
                         : CommandLine.arguments.contains("--preview-pane=browser") ? .browser
                         : CommandLine.arguments.contains("--preview-pane=assistant") ? .desktopWizard
                         : (CommandLine.arguments.contains("--preview-pane=refresh") ? .refresh : .general)),
