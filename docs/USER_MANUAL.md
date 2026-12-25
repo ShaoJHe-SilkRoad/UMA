@@ -41,14 +41,14 @@ Claude, Gemini, WorkBuddy, LibTV, Grok and Jimeng are read from their own web pa
 3. Allow it on the agent's website when Safari asks.
 4. In AUV, choose **Refresh All**.
 
-**Chrome** uses the **AUV Browser Companion** extension. It is not in the Chrome Web Store, so you load it yourself, once:
+**Chrome** uses the **AUV Browser Companion** extension. It comes inside AUV, and you load it yourself, once:
 
 1. In AUV, open **Settings → Browser** and choose **Chrome**.
 2. Choose **Open Page and Folder**. Turn on **Developer mode** at the top right of Chrome's page, then drag the folder **AUV Browser Companion** onto it.
 3. Sign in to each agent's website in Chrome yourself.
 4. In AUV, choose **Read Usage Now**.
 
-Later versions of AUV update the extension by themselves. Its icon is blue while AUV reads through Chrome, brighter when Chrome is dark, and grey when AUV is closed, reads through Safari, or can't be reached. Microsoft Edge, Arc and Brave are not supported on the Mac.
+Later versions of AUV update the extension by themselves. Its icon is blue while AUV reads through Chrome, brighter when Chrome is dark, and grey when AUV is closed, reads through Safari, or can't be reached. Click it to see whether AUV is connected and what the extension reads. Microsoft Edge, Arc and Brave are not supported on the Mac.
 
 AUV opens the usage page in a background tab, reads only the figures, and closes the tab. It never reads your own tabs, passwords, cookies, conversations, prompts or your account name.
 
@@ -150,14 +150,14 @@ Claude、Gemini、WorkBuddy、LibTV、Grok 和即梦从各自的网页读取，�
 3. Safari 询问时，允许它访问该网站。
 4. 回到 AUV 点**“全部刷新”**。
 
-**用 Chrome：** 通过扩展 **AUV Browser Companion** 读取。它不在 Chrome 应用商店里，需要自己加载一次：
+**用 Chrome：** 通过扩展 **AUV Browser Companion** 读取。它随 AUV 附带，需要自己加载一次：
 
 1. 在 AUV 打开 **设置 → 浏览器**，选 **Chrome**。
 2. 点**“打开扩展页和文件夹”**。在 Chrome 扩展页右上角打开**“开发者模式”**，再把文件夹 **AUV Browser Companion** 拖进页面。
 3. 自己在 Chrome 里登录各个智能体的网站。
 4. 回到 AUV 点**“立即读取用量”**。
 
-以后更新 AUV，扩展会自己更新。AUV 用 Chrome 读取时图标是蓝色，Chrome 是深色时更亮；AUV 没开、改用 Safari 或连接断了时是灰色。Mac 上不支持 Edge、Arc 和 Brave。
+以后更新 AUV，扩展会自己更新。AUV 用 Chrome 读取时图标是蓝色，Chrome 是深色时更亮；AUV 没开、改用 Safari 或连接断了时是灰色。点一下图标，可以看到 AUV 有没有连上、扩展读取什么。Mac 上不支持 Edge、Arc 和 Brave。
 
 AUV 在后台标签页打开用量页，只读数字，读完就关。它不读你自己的标签页、密码、Cookie、对话、提示词和账号名。
 

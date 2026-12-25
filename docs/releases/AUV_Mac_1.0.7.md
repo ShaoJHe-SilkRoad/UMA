@@ -2,9 +2,14 @@
 
 **Universal · macOS 14+ · signed and notarized · [中文](#中文)**
 
-[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122319/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
+[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122320/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
 
-Version 1.0.7, build 2026122319, with the AUV Safari Bridge 0.15.8 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122319, came out on 22 December 2026.
+Version 1.0.7, build 2026122320, with the AUV Safari Bridge 0.15.8 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+
+## New in build 2026122320 (24 December 2026)
+
+- **The Chrome extension explains itself.** Click its icon to see whether AUV is connected and what it reads. It is now 1.3.0, and [has a privacy policy of its own](https://shaotinghe.com/auv/privacy/extension/). If you already use it, it updates by itself: there is nothing to load again.
+- **Ready for the Chrome Web Store.** AUV also accepts the extension's Chrome Web Store copy. It is not available there yet; loading the copy that comes inside AUV works as before.
 
 ## New in build 2026122319 (23 December 2026)
 
@@ -31,7 +36,7 @@ After the update, Safari may ask you to tick the AUV extension again, and to all
 
 ## Verification and limits
 
-All 2,286 Mac tests pass on macOS 27.2 on Apple silicon. The Chrome extension's 35 checks pass too, and the same extension has read Claude, Gemini, WorkBuddy, LibTV, Grok and Jimeng on our Mac. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple.
+All 2,288 Mac tests pass on macOS 27.2 on Apple silicon. The Chrome extension's 37 checks pass too, and this build has read Claude, Gemini and LibTV through Chrome on our Mac. WorkBuddy, Grok and Jimeng were last read with the build before it, whose page readers are the same. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple.
 
 - **Jimeng:** its page gives no total and no reset time, so the card shows only what is left.
 - **Grok:** extra usage you buy is not counted.
@@ -43,9 +48,14 @@ All 2,286 Mac tests pass on macOS 27.2 on Apple silicon. The Chrome extension's 
 
 **通用包 · macOS 14 及以上 · 已签名并通过公证**
 
-[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122319/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
+[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122320/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
 
-版本 1.0.7，构建号 2026122319，内含 AUV Safari 助手 0.15.8。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122319 于 2026 年 12 月 22 日发布。
+版本 1.0.7，构建号 2026122320，内含 AUV Safari 助手 0.15.8。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+
+### 构建 2026122320 新增（2026 年 12 月 24 日）
+
+- **Chrome 扩展会说明自己在做什么。** 点它的图标，就能看到 AUV 有没有连上、它读取什么。扩展版本升到 1.3.0，并有了[自己的隐私政策](https://shaotinghe.com/auv/privacy/extension/#zh)。已经在用的话，它会自己更新，不用重新加载。
+- **为 Chrome 应用商店做好准备。** AUV 也认得商店里的那份扩展。商店版现在还没开放；手动加载 AUV 附带的扩展，用法和以前一样。
 
 ### 构建 2026122319 新增（2026 年 12 月 23 日）
 
@@ -72,7 +82,7 @@ All 2,286 Mac tests pass on macOS 27.2 on Apple silicon. The Chrome extension's 
 
 ### 验证与限制
 
-2,286 项 Mac 测试在 macOS 27.2 的 Apple silicon Mac 上全部通过。Chrome 扩展的 35 项检查也都通过，同一个扩展已在我们的 Mac 上读过 Claude、Gemini、WorkBuddy、LibTV、Grok 和即梦。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。
+2,288 项 Mac 测试在 macOS 27.2 的 Apple silicon Mac 上全部通过。Chrome 扩展的 37 项检查也都通过，这个构建已在我们的 Mac 上通过 Chrome 读过 Claude、Gemini 和 LibTV；WorkBuddy、Grok 和即梦上次是用前一个构建读的，读取网页的代码相同。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。
 
 - **即梦：** 网页不给总额和重置时间，卡片只显示剩余。
 - **Grok：** 另外购买的用量不算在内。
