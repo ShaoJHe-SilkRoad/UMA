@@ -83,7 +83,7 @@ Lost it? **Settings → Desktop Assistant → Reset Position**.
 
 - **Settings → Menu Bar:** which agent the menu bar shows, and whether it shows a percentage.
 - **Settings → Agents:** drag to arrange. **Turned Off** lists the agents you stopped monitoring; choose **Turn On** to bring one back.
-- **Settings → General:** language, light or dark, and the look: Standard, Wabi-sabi or Brutalist.
+- **Settings → Look & Language:** the look (Standard, Wabi-sabi or Brutalist, each with a picture), light or dark, and the language.
 
 ### 7. Break reminder
 
@@ -192,7 +192,7 @@ AUV 在后台标签页打开用量页，只读数字，读完就关。它不读�
 
 - **设置 → 菜单栏：** 菜单栏显示哪个智能体，是否显示百分比。
 - **设置 → 智能体：** 拖动排序。停止监控的智能体列在**“已关闭”**里，点“打开”就回来。
-- **设置 → 通用：** 语言、深浅色，以及外观包：标准、侘寂、Brutalist。
+- **设置 → 语言与外观：** 外观（标准、侘寂、粗野主义，各有预览图）、深浅色和语言。
 
 ### 7. 休息提醒
 
