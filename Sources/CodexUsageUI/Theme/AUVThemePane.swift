@@ -113,6 +113,7 @@ struct AUVThemeBoard: View {
             }
             .scrollIndicators(.automatic)
         }
+        .environment(\.auvThemeTurns, false)
         .padding(.horizontal, 18)
         .padding(.top, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

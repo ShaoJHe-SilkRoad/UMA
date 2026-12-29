@@ -13,7 +13,11 @@ struct AUVThemedCard: View {
     let showsLogo: Bool
 
     @ObservedObject private var cheer = UsageCheer.shared
+    @ObservedObject private var turns = AUVThemeTurns.shared
     @Environment(\.auvThemeCheers) private var cheers
+    @Environment(\.auvThemeTurns) private var changes
+    @Environment(\.auvThemeMoves) private var moves
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.auvThemeCardGround) private var ground
     @Environment(\.auvThemeScheme) private var scheme
@@ -36,7 +40,8 @@ struct AUVThemedCard: View {
         scene.reset = primaryResetText
         scene.resetIsTime = reading.lead == .fiveHour || reading.lead == .sevenDay
         scene.secondReset = secondaryText
-        scene.take(reading, moment, cheers: cheers || cheer.holds(providerID))
+        scene.take(reading, moment, cheers: cheers || cheer.holds(providerID),
+                   turn: changes && moves && !reduceMotion && theme.moves && theme.showsCharacter ? { turns.state(providerID) } : nil)
         return scene
     }
 }
@@ -54,7 +59,11 @@ struct AUVThemedCapsule: View {
     let moment: UsageGaugeMoment?
 
     @ObservedObject private var cheer = UsageCheer.shared
+    @ObservedObject private var turns = AUVThemeTurns.shared
     @Environment(\.auvThemeCheers) private var cheers
+    @Environment(\.auvThemeTurns) private var changes
+    @Environment(\.auvThemeMoves) private var moves
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -63,14 +72,15 @@ struct AUVThemedCapsule: View {
         scene.showsLogo = showsLogo
         scene.showsLevel = showsLevel
         scene.trouble = .init(statusColor: statusColor, isDark: colorScheme == .dark)
-        scene.take(reading, moment, cheers: cheers || cheer.holds(providerID))
+        scene.take(reading, moment, cheers: cheers || cheer.holds(providerID),
+                   turn: changes && moves && !reduceMotion && theme.moves && theme.showsCharacter ? { turns.state(providerID) } : nil)
         scene.value = value
         return AUVThemePicture(scene: scene)
     }
 }
 
 extension AUVThemeScene {
-    mutating func take(_ reading: UsageGaugeReading, _ moment: UsageGaugeMoment?, cheers: Bool = false) {
+    mutating func take(_ reading: UsageGaugeReading, _ moment: UsageGaugeMoment?, cheers: Bool = false, turn: (() -> Int)? = nil) {
         value = reading.primaryValueText
         unit = reading.lead == .unlimited ? "API" : reading.primaryLabel
         week = reading.secondaryValueText
@@ -79,7 +89,9 @@ extension AUVThemeScene {
         tier = reading.primaryTier
         weekTier = reading.barTier
         isSingle = reading.lead == .sevenDay || reading.lead == .unlimited || reading.lead == .unavailable
-        pose = Self.pose(reading, cheers: cheers)
+        var asked = false
+        pose = Self.pose(reading, cheers: cheers, turn: turn.map { turn in { asked = true; return turn() } })
+        turns = asked
         if let moment, moment.isRefill {
             heat = moment.heat
             seconds = moment.seconds
@@ -87,14 +99,17 @@ extension AUVThemeScene {
     }
 
     /// Plenty, half, nearly out, as the colours divide them; cheering only
-    /// from the reading that filled it up to the next.
-    static func pose(_ reading: UsageGaugeReading, cheers: Bool = false) -> Int {
+    /// from the reading that filled it up to the next. With `turn` the two calm
+    /// ones take turns while there is plenty.
+    static func pose(_ reading: UsageGaugeReading, cheers: Bool = false, turn: (() -> Int)? = nil) -> Int {
         if cheers, !reading.isOutdated, reading.lead != .unavailable { return 3 }
+        let turn = reading.isOutdated ? nil : turn
         switch reading.lead {
-        case .unlimited: return 0
+        case .unlimited: return turn?() ?? 0
         case .unavailable: return 2
         case .fiveHour, .sevenDay, .credits:
-            guard let percent = reading.primary?.remainingPercent else { return reading.creditsAreLow ? 2 : 0 }
+            guard let percent = reading.primary?.remainingPercent else { return reading.creditsAreLow ? 2 : turn?() ?? 0 }
+            if percent >= AUVThemeTurns.least, let turn { return turn() }
             return percent > 50 ? 0 : percent >= 20 ? 1 : 2
         }
     }
@@ -288,14 +303,17 @@ enum AUVThemePictures {
         guard let part: AUVThemeShelf.Part = isFace ? pose.map({ .pose($0) }) : info.hasAvatar == true ? .avatar : info.hasMark ? .mark : nil else { return nil }
         let key = IconKey(art: theme.art, part: part, turned: isFace && theme.flips != theme.turned[pose ?? 0], side: side)
         if let known = icons[key] { return known }
-        guard var image = store.shelf?.image(theme.art, part), let pixels = AUVThemePixels(side, side) else { return nil }
-        if isFace { image = image.cropping(to: AUVThemePainter.face(image)) ?? image }
-        let c = pixels.context, full = CGFloat(side), share = full / CGFloat(max(image.width, image.height))
+        guard let image = store.shelf?.image(theme.art, part), let pixels = AUVThemePixels(side, side) else { return nil }
+        let c = pixels.context, full = CGFloat(side)
         if isFace { c.addEllipse(in: CGRect(x: 0, y: 0, width: side, height: side)); c.clip() }
         if key.turned { c.translateBy(x: full, y: 0); c.scaleBy(x: -1, y: 1) }
         c.interpolationQuality = .high
-        let size = CGSize(width: CGFloat(image.width) * share, height: CGFloat(image.height) * share)
-        c.draw(image, in: CGRect(x: (full - size.width) / 2, y: (full - size.height) / 2, width: size.width, height: size.height))
+        // A face fills the circle; the person's own picture is shown whole.
+        let whole = CGFloat(max(image.width, image.height))
+        let shown = isFace ? AUVThemeFace.head(image)
+            : CGRect(x: (CGFloat(image.width) - whole) / 2, y: (CGFloat(image.height) - whole) / 2, width: whole, height: whole)
+        let scale = full / shown.width, size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+        c.draw(image, in: CGRect(x: -shown.minX * scale, y: full - size.height + shown.minY * scale, width: size.width, height: size.height))
         if icons.count > 32 { icons = [:] }
         icons[key] = pixels.image
         return icons[key]

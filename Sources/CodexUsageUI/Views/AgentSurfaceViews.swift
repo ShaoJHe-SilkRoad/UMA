@@ -331,7 +331,7 @@ public struct AgentGlanceRow: View {
                 Capsule().fill(ink.opacity(selected && page == nil ? 0.7 : 0)).frame(width: 2, height: 14)
             }
             AUVThemedLogo(providerID: provider.id.rawValue, tint: inverted ? textColor : gaugeLogoColor,
-                          isWell: AgentGlancePresentationPolicy.status(for: provider) == .connected, diameter: 18)
+                          isWell: AgentGlancePresentationPolicy.status(for: provider) == .connected, diameter: 18, faceDiameter: 22)
                 .frame(width: 18, height: 18)
                 .accessibilityHidden(true)
             Text(displayName)
@@ -1560,7 +1560,9 @@ public struct AgentWorkspaceSurface: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
             AUVThemedLogo(providerID: providerID.rawValue, tint: pageLogoColor,
-                          isWell: provider.map { AgentGlancePresentationPolicy.status(for: $0) == .connected } ?? false, diameter: 30)
+                          isWell: provider.map { AgentGlancePresentationPolicy.status(for: $0) == .connected } ?? false, diameter: 30, faceDiameter: 44)
+                // Level with the two lines as they are seen, from capital to baseline.
+                .alignmentGuide(VerticalAlignment.center) { $0[VerticalAlignment.center] - 1.5 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(providerID.displayName(in: store.language))

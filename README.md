@@ -15,7 +15,7 @@
 
 ## Build from source
 
-The source here is **AUV for Mac 1.0.7**, the same code as the download above.
+The source here is **AUV for Mac 1.0.7**: the code of the download above, and [what has been added since](docs/releases/AUV_Mac_1.0.7.md).
 
 To build and open it you need Xcode 27 or later:
 
@@ -138,7 +138,7 @@ AUV owes thanks to two people:
 
 ### 从源码构建
 
-这里的源码是 **AUV Mac 1.0.7**，与上方可下载的版本是同一份代码。
+这里的源码是 **AUV Mac 1.0.7**：上方可下载版本的代码，加上[之后的改动](docs/releases/AUV_Mac_1.0.7.md#中文)。
 
 构建并打开需要 Xcode 27 或更高版本：
 

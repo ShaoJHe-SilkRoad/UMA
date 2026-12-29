@@ -242,12 +242,22 @@ struct AUVThemedLogo: View {
     let tint: Color
     let isWell: Bool
     let diameter: CGFloat
+    /// A face needs more room than a logo to be told apart.
+    var faceDiameter: CGFloat?
 
     var body: some View {
         if let theme = store.theme(for: providerID) {
-            if let image = AUVThemePictures.icon(theme, side: Int((diameter * displayScale).rounded(.up))) {
+            let size = faceDiameter ?? diameter
+            if let image = AUVThemePictures.icon(theme, side: Int((size * displayScale).rounded(.up))) {
                 Image(decorative: image, scale: displayScale).resizable().interpolation(.high)
-                    .frame(width: diameter, height: diameter)
+                    .frame(width: size, height: size)
+                    .background {
+                        if theme.avatar == .face {
+                            // Whole all round, where the hair leaves off too.
+                            Circle().fill(store.page(for: providerID, isDark: colorScheme == .dark, keepsShade: true)?.accent.color
+                                .opacity(colorScheme == .dark ? 0.42 : 0.3) ?? .clear)
+                        }
+                    }
                     .opacity(isWell ? 1 : 0.55)
             } else {
                 let page = store.page(for: providerID, isDark: colorScheme == .dark, keepsShade: true)

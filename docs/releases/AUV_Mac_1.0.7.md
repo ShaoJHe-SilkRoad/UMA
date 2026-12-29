@@ -6,6 +6,11 @@
 
 Version 1.0.7, build 2026122902, with the AUV Safari Bridge 0.15.8 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
 
+## In the source, not in a download yet
+
+- **Larger avatars.** A character's avatar shows the face close up, larger, and level with the name beside it.
+- **Characters change now and then.** With 30% or more left, a character changes between its two calm states every two to five minutes. Sleeping stays for agents that run low, cheering for one that was filled up.
+
 ## New in build 2026122902 (29 December 2026)
 
 - **Me, a fourth look.** Give each agent a character and colours of your own, in Settings → Look & Language → **Me** → **Theme Editor…**. AUV writes the prompt, your own AI draws the picture, and AUV cuts it out on your Mac. The theme covers the agent's page, its row in the drop-down and its desktop card, in light and dark.
@@ -69,6 +74,11 @@ All 2,389 Mac tests passed on macOS 27.2 on Apple silicon. The Chrome extension'
 [下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
 
 版本 1.0.7，构建号 2026122902，内含 AUV Safari 助手 0.15.8。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+
+### 源码里已有、还没有提供下载
+
+- **头像更大。** 角色头像改成脸部特写，更大，也和旁边的名字对齐。
+- **角色会不时换个姿势。** 剩余 30% 以上时，每 2 到 5 分钟在两种平静状态之间换一次。睡觉仍留给快用完的智能体，欢呼仍留给刚加满的。
 
 ### 构建 2026122902 新增（2026 年 12 月 29 日）
 

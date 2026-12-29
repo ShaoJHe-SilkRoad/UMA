@@ -62,6 +62,13 @@ final class AUVThemeFigureLayer: CALayer {
         if old?.id != figure.id || old?.pace != figure.pace {
             skin.contents = figure.frames.first
             skin.removeAnimation(forKey: "moments")
+            if let old, old.id.art == figure.id.art, old.id.part != figure.id.part {
+                // Another state of the same character comes in softly.
+                let fade = CATransition()
+                fade.type = .fade
+                fade.duration = 0.6
+                add(fade, forKey: "state")
+            }
             if figure.frames.count > 1 { skin.add(Self.moments(figure), forKey: "moments") }
         }
         if old?.id != figure.id || old?.isTired != figure.isTired || body.animationKeys()?.isEmpty != false {
@@ -171,4 +178,6 @@ extension EnvironmentValues {
     @Entry var auvThemeMoves = true
     /// Shows a character cheering, in the editor and its preview.
     @Entry var auvThemeCheers = false
+    /// Off in the editor, where a state is looked at for as long as one likes.
+    @Entry var auvThemeTurns = true
 }

@@ -41,6 +41,8 @@ struct AUVThemeScene: Hashable {
     var isSingle = false
     /// Which of the four poses.
     var pose = 0
+    /// The two calm states take turns, and the figure stays put meanwhile.
+    var turns = false
     /// 1 while the level rushes, and how long it has.
     var heat = 0.0
     var seconds = 0.0
@@ -687,7 +689,7 @@ final class AUVThemePainter {
             }
             if round { layer(.front, 1, draw) } else { on(.front, draw) }
         }
-        if t.icon == .face, let art, let pose = art.pose(0), let image = ready(.pose(pose), width: size * 1.35, height: size * 1.35, crop: Self.face) {
+        if t.icon == .face, let art, let pose = art.pose(0), let image = ready(.pose(pose), width: size * 1.35, height: size * 1.35, crop: AUVThemeFace.inside) {
             place(image, nil,
                   size * 1.35, round: true, turned: t.flips != t.turned[pose])
         } else if t.icon == .own, art?.hasMark == true, let image = ready(.mark, width: size * 1.35, height: size * 1.35) {
@@ -704,12 +706,6 @@ final class AUVThemePainter {
             return
         }
         paintTrouble(CGPoint(x: center.x + size * 0.5, y: center.y - size * 0.5))
-    }
-
-    /// Where the head is, on a picture of the character.
-    static func face(_ image: CGImage) -> CGRect {
-        let side = CGFloat(min(image.width, image.height)) * 0.78
-        return CGRect(x: (CGFloat(image.width) - side) / 2, y: CGFloat(image.height) * 0.04, width: side, height: side)
     }
 
     private var troubleColor: AUVThemeColor? {
@@ -809,12 +805,16 @@ final class AUVThemePainter {
             let foot = max(band, tall.rounded(.up)), heat = CGFloat(s.heat)
             let weekRoom: CGFloat = hasBand && t.showsWeek && s.week != nil && tall > band ? 52 : 0
             let wall = min(w - margin - valueWidth - 5, w - margin - weekRoom)
-            var x = front - sprite.width + 4
-            if x < clear { x = max(clear, front + 2) }
-            x = max(min(x, wall - sprite.width), pad - 4)
-            // Where a person moved it, but not over the words.
-            let shift = sprite.width * CGFloat(t.shifts[pose]) / 100
-            if shift != 0 { x = max(min(x + shift, wall - sprite.width), min(x, max(clear, pad - 4))) }
+            func start(_ width: CGFloat, _ pose: Int) -> CGFloat {
+                var x = front - width + 4
+                if x < clear { x = max(clear, front + 2) }
+                x = max(min(x, wall - width), pad - 4)
+                // Where a person moved it, but not over the words.
+                let shift = width * CGFloat(t.shifts[pose]) / 100
+                if shift != 0 { x = max(min(x + shift, wall - width), min(x, max(clear, pad - 4))) }
+                return x
+            }
+            var x = start(sprite.width, pose)
             var hop = heat * 2.5 * CGFloat(abs(sin(s.seconds * 11)))
             if isPixel {
                 x = (x / g).rounded() * g
@@ -825,6 +825,10 @@ final class AUVThemePainter {
                       tilt: (isAlone && s.pose == 2 ? 0.12 : 0) + heat * 0.12 * CGFloat(sin(s.seconds * 11)), pace: source.pace, isGrey: tired)
             }
             characterEnd = x + sprite.width
+            if s.turns, pose < 2, let other = art?.pose(1 - pose), other == 1 - pose,
+               let wide = sprites(moving(other).part, height: min(h - 1, (band - 1) * CGFloat(t.size(other)) / 100), tired: tired, crop: t.crop(other)).first?.width {
+                characterEnd = max(x + sprite.width, start(wide, other) + wide)
+            }
         }
 
         // The figure.

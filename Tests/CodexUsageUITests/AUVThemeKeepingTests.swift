@@ -210,4 +210,61 @@ struct AUVThemeKeepingTests {
         }
         #expect(try figure(80).id != figure(9).id)
     }
+
+    /// The avatar shows the face, wherever on the picture it is, and not the
+    /// pale clothes below it; a figure without skin is framed by its top.
+    @Test func avatarFindsTheFace() throws {
+        func picture(skin: Bool) throws -> CGImage {
+            let c = try #require(AUVThemePixels(300, 400)).context
+            func fill(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
+                c.setFillColor(CGColor(srgbRed: r, green: g, blue: b, alpha: 1))
+                c.fillEllipse(in: CGRect(x: x, y: 400 - y - h, width: w, height: h))
+            }
+            fill(0.55, 0.3, 0.75, 130, 20, 150, 160)
+            fill(0.96, 0.9, 0.82, 60, 210, 200, 180)
+            if skin { fill(0.99, 0.88, 0.83, 170, 70, 70, 80) }
+            return try #require(c.makeImage())
+        }
+        let head = AUVThemeFace.head(try picture(skin: true))
+        #expect(abs(head.midX - 205) < 8)
+        #expect(head.minY < 70 && head.maxY > 150 && head.maxY < 260)
+        let top = AUVThemeFace.head(try picture(skin: false))
+        #expect(top.minY == 0 && abs(top.midX - 205) < 40)
+        let inside = AUVThemeFace.inside(try picture(skin: true))
+        #expect(CGRect(x: 0, y: 0, width: 300, height: 400).contains(inside) && abs(inside.width - inside.height) < 0.01)
+    }
+
+    /// Two calm states take turns of two to five minutes while there is
+    /// plenty; low, old and just filled up stay as they were.
+    @Test func calmStatesTakeTurns() {
+        let start = Date(timeIntervalSince1970: 1_798_500_000)
+        for agent in ["codex", "claude-code", "gemini", "grok"] {
+            var now = AUVThemeTurns.change(agent, after: start), was = AUVThemeTurns.state(agent, at: now)
+            #expect(was != AUVThemeTurns.state(agent, at: start))
+            for _ in 0..<60 {
+                let next = AUVThemeTurns.change(agent, after: now.addingTimeInterval(0.01)), stay = next.timeIntervalSince(now)
+                #expect(stay > 119 && stay < 301)
+                let state = AUVThemeTurns.state(agent, at: next.addingTimeInterval(0.01))
+                #expect(state != was)
+                (now, was) = (next, state)
+            }
+        }
+        #expect(AUVThemeTurns.change("codex", after: start) != AUVThemeTurns.change("claude-code", after: start))
+
+        func reading(_ five: Double) -> UsageGaugeReading {
+            .make(fiveHour: UsageGaugeWindow(remainingPercent: five), sevenDay: UsageGaugeWindow(remainingPercent: 70))
+        }
+        for turn in 0...1 {
+            for five in [100.0, 62, 49, 30] { #expect(AUVThemeScene.pose(reading(five), turn: { turn }) == turn) }
+            #expect(AUVThemeScene.pose(reading(29), turn: { turn }) == 1)
+            #expect(AUVThemeScene.pose(reading(12), turn: { turn }) == 2)
+            #expect(AUVThemeScene.pose(reading(100), cheers: true, turn: { turn }) == 3)
+        }
+        #expect(AUVThemeScene.pose(reading(62)) == 0 && AUVThemeScene.pose(reading(40)) == 1)
+        var scene = AUVThemeScene(theme: AUVTheme(), size: CGSize(width: 240, height: 61))
+        scene.take(reading(62), nil, turn: { 1 })
+        #expect(scene.turns && scene.pose == 1)
+        scene.take(reading(25), nil, turn: { 0 })
+        #expect(!scene.turns && scene.pose == 1)
+    }
 }
