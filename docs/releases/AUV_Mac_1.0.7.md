@@ -2,9 +2,20 @@
 
 **Universal · macOS 14+ · signed and notarized · [中文](#中文)**
 
-[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122401/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
+[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
 
-Version 1.0.7, build 2026122401, with the AUV Safari Bridge 0.15.8 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+Version 1.0.7, build 2026122902, with the AUV Safari Bridge 0.15.8 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+
+## New in build 2026122902 (29 December 2026)
+
+- **Me, a fourth look.** Give each agent a character and colours of your own, in Settings → Look & Language → **Me** → **Theme Editor…**. AUV writes the prompt, your own AI draws the picture, and AUV cuts it out on your Mac. The theme covers the agent's page, its row in the drop-down and its desktop card, in light and dark.
+- **Themes are kept and shared.** Save as many as you like, go back with Undo, and hand one on as an `.auvtheme` file. What you wrote for your AI is never in it.
+- **Characters move a little,** and cheer when an allowance has come back. They stand still when Reduce Motion is on.
+- **Levels move when something happens:** a reset, a top-up, a new look, or dragging the Desktop Assistant.
+- **Fill Up by hand.** Off at first, in Settings → Desktop Assistant. After a reset the desktop card waits with its old reading until you click **FILL UP**. It is the only thing here that makes a sound.
+- **A simulator** in Settings plays all this with made-up agents. Your real readings go on underneath.
+- **Settings has a Dock icon of its own** while it is open.
+- The Chrome extension is still 1.3.0 and the Safari Bridge 0.15.8, so there is nothing to set up again.
 
 ## New in build 2026122401 (24 December 2026)
 
@@ -41,11 +52,12 @@ After the update, Safari may ask you to tick the AUV extension again, and to all
 
 ## Verification and limits
 
-A full run of all 2,288 Mac tests passed on macOS 27.2 on Apple silicon. The Chrome extension's 37 checks pass too, and build 2026122320, whose page readers are the same, has read Claude, Gemini and LibTV through Chrome on our Mac. WorkBuddy, Grok and Jimeng were last read with build 2026122319. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple.
+All 2,389 Mac tests passed on macOS 27.2 on Apple silicon. The Chrome extension's 37 checks passed for build 2026122401, and the extension has not changed since. Build 2026122320, whose page readers are the same, has read Claude, Gemini and LibTV through Chrome on our Mac. WorkBuddy, Grok and Jimeng were last read with build 2026122319. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple.
 
 - **Jimeng:** its page gives no total and no reset time, so the card shows only what is left.
 - **Grok:** extra usage you buy is not counted.
 - **Sectorium's settings:** one layout check, in English at the smallest window size, passes on some runs and fails on others, in this build and the one before. When it fails, the page can move sideways by the width of a scroll bar.
+- **Themes:** putting on a very large theme can hold the window for about half a second.
 - Physical Intel Macs and macOS 14/15 have not been tested.
 
 ---
@@ -54,9 +66,20 @@ A full run of all 2,288 Mac tests passed on macOS 27.2 on Apple silicon. The Chr
 
 **通用包 · macOS 14 及以上 · 已签名并通过公证**
 
-[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122401/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
+[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
 
-版本 1.0.7，构建号 2026122401，内含 AUV Safari 助手 0.15.8。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+版本 1.0.7，构建号 2026122902，内含 AUV Safari 助手 0.15.8。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+
+### 构建 2026122902 新增（2026 年 12 月 29 日）
+
+- **第四种外观“我”。** 给每个智能体配上自己的角色和颜色：设置 → 语言与外观 → **我** → **主题编辑器…**。提示词由 AUV 写好，图由你自己的 AI 画，AUV 在你的 Mac 上抠图。智能体的页面、下拉菜单里的那一行和桌面卡片一起换，浅色深色都有。
+- **主题可以保存和分享。** 想存几套都行，可以撤销，也能导出成 `.auvtheme` 文件发给别人。你写给 AI 的话不会放进文件。
+- **角色会轻轻地动，** 用量回满时欢呼一下。系统打开“减弱动态效果”后就静止不动。
+- **用量条会动：** 重置、充值、换外观，或拖动桌面助手时才动。
+- **手动加满。** 默认关闭，在 设置 → 桌面助手 里打开。用量重置后，桌面卡片先停在旧读数，点一下**“加满”**才显示新用量。只有它会发出声音。
+- **模拟器：** 在设置里用虚构的智能体演示这些效果，真实读数照常进行。
+- **设置打开时，程序坞里有它自己的图标。**
+- Chrome 扩展仍是 1.3.0，Safari 助手仍是 0.15.8，不用重新设置。
 
 ### 构建 2026122401 新增（2026 年 12 月 24 日）
 
@@ -93,9 +116,10 @@ A full run of all 2,288 Mac tests passed on macOS 27.2 on Apple silicon. The Chr
 
 ### 验证与限制
 
-2,288 项 Mac 测试在 macOS 27.2 的 Apple silicon Mac 上完整跑过一轮，全部通过。Chrome 扩展的 37 项检查也都通过，构建 2026122320 已在我们的 Mac 上通过 Chrome 读过 Claude、Gemini 和 LibTV，WorkBuddy、Grok 和即梦上次是用构建 2026122319 读的；读取网页的代码都和这个构建相同。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。
+2,389 项 Mac 测试在 macOS 27.2 的 Apple silicon Mac 上全部通过。Chrome 扩展的 37 项检查在构建 2026122401 上全部通过，之后扩展没有改动；构建 2026122320 已在我们的 Mac 上通过 Chrome 读过 Claude、Gemini 和 LibTV，WorkBuddy、Grok 和即梦上次是用构建 2026122319 读的；读取网页的代码都和这个构建相同。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。
 
 - **即梦：** 网页不给总额和重置时间，卡片只显示剩余。
 - **Grok：** 另外购买的用量不算在内。
 - **分区工的设置：** 有一项布局检查（英文、最小窗口）时过时不过，这个构建和上一个都是这样。不过的时候，页面会横向多出一条滚动条的宽度。
+- **主题：** 换上很大的主题时，窗口可能停顿约半秒。
 - 尚未在 Intel 实机或 macOS 14/15 上测试。

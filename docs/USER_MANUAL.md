@@ -77,6 +77,8 @@ Turn it on in **Settings → Desktop Assistant**. Drag it anywhere. Right-click 
 | Show at most | All agents, or the first 1 to 8 in your order |
 | Always show agents running low | One that is running low takes the last place until it recovers |
 
+**Fill Up by hand.** Off at first. After a reset or a top-up the card keeps its old reading, with a **FILL UP** button beside it. Click it to see the new one, with a sound. The main window and menu bar are always current.
+
 Lost it? **Settings → Desktop Assistant → Reset Position**.
 
 ### 6. Menu bar, order and look
@@ -84,6 +86,18 @@ Lost it? **Settings → Desktop Assistant → Reset Position**.
 - **Settings → Menu Bar:** which agent the menu bar shows, and whether it shows a percentage.
 - **Settings → Agents:** drag to arrange. **Turned Off** lists the agents you stopped monitoring; choose **Turn On** to bring one back.
 - **Settings → Look & Language:** the look (Standard, Wabi-sabi or Brutalist, each with a picture), light or dark, and the language.
+
+**Me: your own themes.** Choose **Me** in Settings → Look & Language, then **Theme Editor…**.
+
+1. Pick an agent at the top left, or **All**.
+2. Under **Make**, choose **Show the Prompt** if it is hidden. Copy the prompt and give it to an AI that draws, together with a picture of your character and AUV's template.
+3. Put the finished picture in: drop it on the window, paste it, or use **Choose Pictures…**. AUV cuts it out on your Mac. Four pictures with one state on each go in together.
+4. Click one of the four states to change it alone. **Colour**, **Layout** and **Type** change the rest.
+5. **Save** keeps it under **Themes**. A click there puts a theme on; drag it out to send it as an `.auvtheme` file, or open somebody else's.
+
+AUV does not draw, and gives your pictures to nobody else. Use only characters you may use, above all in a theme you share.
+
+**Simulator.** **Settings → Simulator** plays resets and top-ups with made-up agents on the Desktop Assistant. Your real readings go on underneath.
 
 ### 7. Break reminder
 
@@ -186,6 +200,8 @@ AUV 在后台标签页打开用量页，只读数字，读完就关。它不读�
 | 最多显示 | 全部，或按你的顺序显示前 1 到 8 个 |
 | 快用完的始终显示 | 快用完的智能体临时占用最后一个位置，恢复后换回 |
 
+**手动加满。** 默认关闭。用量重置或充值后，卡片先停在旧读数，旁边出现**“加满”**按钮，点一下才显示新用量，并带音效。主窗口和菜单栏一直是最新的。
+
 找不到了？点 **设置 → 桌面助手 → 重置位置**。
 
 ### 6. 菜单栏、顺序和外观
@@ -193,6 +209,18 @@ AUV 在后台标签页打开用量页，只读数字，读完就关。它不读�
 - **设置 → 菜单栏：** 菜单栏显示哪个智能体，是否显示百分比。
 - **设置 → 智能体：** 拖动排序。停止监控的智能体列在**“已关闭”**里，点“打开”就回来。
 - **设置 → 语言与外观：** 外观（标准、侘寂、粗野主义，各有预览图）、深浅色和语言。
+
+**“我”：自己做主题。** 在 设置 → 语言与外观 里选**“我”**，再点**“主题编辑器…”**。
+
+1. 在左上角选一个智能体，或选**“全部”**。
+2. 打开**“制作”**。看不到提示词时，点**“打开提示词”**。复制提示词，连同你的角色图和 AUV 的模板图，一起交给会画图的 AI。
+3. 把画好的图放进来：拖到窗口上、粘贴，或点**“放入图片…”**。AUV 在你的 Mac 上抠图。四种状态各画一张的，四张一起放就行。
+4. 点四种状态里的一张，可以单独调它。其余的在**“颜色”“布局”“字体”**里改。
+5. **“保存”**后放进**“主题库”**。点一下就换上；拖出去就是 `.auvtheme` 文件，可以发给别人，也能打开别人发来的。
+
+AUV 自己不画图，也不会把你的图片交给别人。请只用你有权使用的角色，分享主题时尤其要注意。
+
+**模拟器。** **设置 → 模拟器** 用虚构的智能体在桌面助手上演示重置和充值，真实读数照常进行。
 
 ### 7. 休息提醒
 

@@ -6,7 +6,7 @@
 
 | Platform | Download | Requirements |
 | --- | --- | --- |
-| macOS | [Download for Mac — 1.0.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122401/AUV_Mac_1.0.7_Universal.dmg) | macOS 14+ · Apple silicon and Intel · Universal app · DMG · signed and notarized |
+| macOS | [Download for Mac — 1.0.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg) | macOS 14+ · Apple silicon and Intel · Universal app · DMG · signed and notarized |
 | Windows | [Download for Windows — 0.18.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v0.18.7-win/AUV_Win_0.18.7.zip) | Windows 11 · x64 · portable ZIP · **unsigned** |
 
 [Install or upgrade](docs/INSTALLATION.md) · [User manual](docs/USER_MANUAL.md) · [Mac release notes](docs/releases/AUV_Mac_1.0.7.md) · [Mac compatibility](docs/MAC_COMPATIBILITY.md) · [Watch the 56-second video](https://shaotinghe.com/auv/install/) · [中文](#中文)
@@ -27,6 +27,8 @@ The script quits a running AUV and leaves the built app in `dist/CodexUsageMonit
 
 ## New in 1.0.7
 
+- **Me, a fourth look** (build 2026122902). Give each agent a character and colours of your own in the theme editor, and share themes as files. Your own AI draws the pictures; AUV cuts them out on your Mac. [How to make one](docs/USER_MANUAL.md#6-menu-bar-order-and-look)
+- **Fill Up by hand, moving levels and a simulator** (build 2026122902). Settings → Desktop Assistant and Settings → Simulator.
 - **Google Chrome as well as Safari** (build 2026122319). Settings → Browser chooses which one AUV reads web usage through, shows whether its helper is connected, and says which sites need you to sign in. The extension comes inside AUV; you load it once. [How to set up Chrome](docs/USER_MANUAL.md#3-agents-read-through-your-browser)
 - **Look & Language has a pane of its own in Settings** (build 2026122401), with a picture of each look.
 - **The Chrome extension explains itself** (build 2026122320). Click its icon to see whether AUV is connected and what it reads.
@@ -66,11 +68,11 @@ Supports English and Chinese, light and dark appearance, three looks (Standard, 
 
 ## Get started on Mac
 
-1. [Download the DMG](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122401/AUV_Mac_1.0.7_Universal.dmg) and double-click it to open it.
-2. Drag **`AUV.app`** onto the **Applications** shortcut beside it, so it goes to Applications on your Mac's internal disk. A [ZIP](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122401/AUV_Mac_1.0.7_Universal.zip) is also available. An older `UMA.app` in Applications goes to the Trash when the new AUV first opens.
+1. [Download the DMG](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg) and double-click it to open it.
+2. Drag **`AUV.app`** onto the **Applications** shortcut beside it, so it goes to Applications on your Mac's internal disk. A [ZIP](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.zip) is also available. An older `UMA.app` in Applications goes to the Trash when the new AUV first opens.
 3. Open AUV. To see Codex allowance, install and sign in to the official Codex app with your ChatGPT account, then allow the local connection in AUV and choose **Scan for Agents**, then **Refresh All**.
 
-Upgrading? Quit the old AUV before replacing it. Keep your saved settings. Version **1.0.7**, build **2026122401**, is Developer ID signed and Apple notarized.
+Upgrading? Quit the old AUV before replacing it. Keep your saved settings. Version **1.0.7**, build **2026122902**, is Developer ID signed and Apple notarized.
 
 The package includes Apple silicon and Intel versions. Package checks ran on macOS 27.2 on Apple silicon, including the Intel executable through Rosetta 2. Physical Intel Macs and macOS 14/15 have not yet been tested. [Compatibility details](docs/MAC_COMPATIBILITY.md).
 
@@ -127,7 +129,7 @@ AUV owes thanks to two people:
 
 | 平台 | 下载 | 要求 |
 | --- | --- | --- |
-| macOS | [下载 Mac 版 · 1.0.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122401/AUV_Mac_1.0.7_Universal.dmg) | macOS 14 及以上 · Apple silicon 和 Intel · 通用包 · DMG · 已签名并通过公证 |
+| macOS | [下载 Mac 版 · 1.0.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg) | macOS 14 及以上 · Apple silicon 和 Intel · 通用包 · DMG · 已签名并通过公证 |
 | Windows | [下载 Windows 版 · 0.18.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v0.18.7-win/AUV_Win_0.18.7.zip) | Windows 11 · x64 · 便携 ZIP · **未签名** |
 
 [安装与升级](docs/INSTALLATION.md#中文安装指南) · [用户手册](docs/USER_MANUAL.md#中文) · [Mac 更新说明](docs/releases/AUV_Mac_1.0.7.md#中文) · [Mac 兼容性](docs/MAC_COMPATIBILITY.md#中文) · [看 56 秒介绍视频](https://shaotinghe.com/auv/install/#中文安装指南)
@@ -148,6 +150,8 @@ AUV owes thanks to two people:
 
 ### 1.0.7 新功能
 
+- **第四种外观“我”**（构建 2026122902）。在主题编辑器里给每个智能体配上自己的角色和颜色，主题能存成文件分享。图由你自己的 AI 画，AUV 在你的 Mac 上抠图。[制作方法](docs/USER_MANUAL.md#6-菜单栏顺序和外观)
+- **手动加满、会动的用量条和模拟器**（构建 2026122902）。在 设置 → 桌面助手 和 设置 → 模拟器 里。
 - **Safari 之外，也支持 Google Chrome**（构建 2026122319）。在 设置 → 浏览器 里选 AUV 用哪个读取网页用量，并查看助手是否连上、哪些网站需要登录。扩展随 AUV 附带，只需加载一次。[Chrome 设置方法](docs/USER_MANUAL.md#3-通过浏览器读取的智能体)
 - **设置里有了单独的“语言与外观”**（构建 2026122401），每种外观都有预览图。
 - **Chrome 扩展会说明自己在做什么**（构建 2026122320）。点它的图标，就能看到 AUV 有没有连上、它读取什么。
@@ -187,11 +191,11 @@ AUV owes thanks to two people:
 
 ### Mac 快速开始
 
-1. [下载 DMG](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122401/AUV_Mac_1.0.7_Universal.dmg)，双击打开。
-2. 将 **`AUV.app`** 拖到旁边的 **Applications** 快捷方式上，即放入 Mac 内置盘的**“应用程序”**文件夹。也可下载 [ZIP](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122401/AUV_Mac_1.0.7_Universal.zip)。“应用程序”里旧的 `UMA.app` 会在新版第一次打开时移到废纸篓。
+1. [下载 DMG](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg)，双击打开。
+2. 将 **`AUV.app`** 拖到旁边的 **Applications** 快捷方式上，即放入 Mac 内置盘的**“应用程序”**文件夹。也可下载 [ZIP](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.zip)。“应用程序”里旧的 `UMA.app` 会在新版第一次打开时移到废纸篓。
 3. 打开 AUV。查看 Codex 额度时，先安装官方 Codex 并用 ChatGPT 账户登录，再在 AUV 中允许本机连接，点击**“扫描智能体”**，再点**“全部刷新”**。
 
-升级前先正常退出旧版，再替换应用，保留已有设置。当前 Mac 版本为 **1.0.7**，构建号 **2026122401**，已完成 Developer ID 签名和 Apple 公证。
+升级前先正常退出旧版，再替换应用，保留已有设置。当前 Mac 版本为 **1.0.7**，构建号 **2026122902**，已完成 Developer ID 签名和 Apple 公证。
 
 通用包包含 Apple silicon 与 Intel 版本。包验证在 macOS 27.2 的 Apple silicon Mac 上进行，并通过 Rosetta 2 运行 Intel 程序。尚未在 Intel 实机或 macOS 14/15 上测试。[兼容性详情](docs/MAC_COMPATIBILITY.md#中文)。
 
