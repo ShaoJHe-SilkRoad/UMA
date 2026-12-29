@@ -58,6 +58,9 @@ final class DesktopAssistantDragGestureRecognizer: NSGestureRecognizer {
 final class DesktopAssistantPanel: NSPanel {
     private var dragStartPointer: NSPoint?
     private var dragStartWindowOrigin: NSPoint?
+    /// Told as the person drags the panel, and when they let go.
+    var onDragMoved: (() -> Void)?
+    var onDragEnded: (() -> Void)?
     var assistantContextMenuProvider: (() -> NSMenu?)?
     var assistantContextMenuPresenter: (NSMenu, NSEvent, NSView) -> Void = {
         NSMenu.popUpContextMenu($0, with: $1, for: $2)
@@ -119,11 +122,13 @@ final class DesktopAssistantPanel: NSPanel {
                 y: dragStartWindowOrigin.y + pointer.y - dragStartPointer.y
             )
         )
+        onDragMoved?()
     }
 
     func endAssistantDrag() {
         dragStartPointer = nil
         dragStartWindowOrigin = nil
+        onDragEnded?()
     }
 }
 
@@ -143,8 +148,31 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
     private var showsPercentageRail: Bool
     /// Every agent, and those shown: the person may limit how many.
     private var allCards: [DesktopAssistantCard] = []
+    /// Shown instead, while the simulator is on. Readings go on underneath.
+    private var simulatedCards: [DesktopAssistantCard]?
+    private var onPlaySimulation: (() -> Void)?
+    /// Turns the simulator off; set by the app.
+    var onEndSimulation: (() -> Void)?
     private var cards: [DesktopAssistantCard] = []
     private var renderedDensity: DesktopAssistantResolvedDensity?
+    /// What the panel draws. It outlives a new reading, so that the cards
+    /// can move from one to the next.
+    private var stage: DesktopAssistantStage?
+    /// The liquid in the cards. The system moves it; it makes no sound.
+    private let flow = UsageFlow()
+    /// Only Fill Up is heard.
+    private var sounds: UsageSounds?
+    /// Agents that came back and wait to be filled up by hand.
+    private var realFillUp = UsageFillUp()
+    /// The simulator has its own, so that it never touches the real one.
+    private var madeUpFillUp = UsageFillUp()
+    private var fillUp: UsageFillUp {
+        get { simulatedCards == nil ? realFillUp : madeUpFillUp }
+        set { if simulatedCards == nil { realFillUp = newValue } else { madeUpFillUp = newValue } }
+    }
+    private var allReadAt: [String: Date] = [:]
+    private var isFillUpOn: Bool
+    private lazy var fillUpPanel = DesktopAssistantFillUpPanel { [weak self] in self?.fill($0) }
     private var moveObserver: NSObjectProtocol?
     private var screenObserver: NSObjectProtocol?
     private var preferencesObservation: ApplicationPreferences.Observation?
@@ -166,6 +194,7 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         showsPercentageRail = preferenceStore.value(
             for: UMAApplicationPreferenceKeys.assistantShowsPercentageRail
         )
+        isFillUpOn = preferenceStore.value(for: UMAApplicationPreferenceKeys.assistantFillUp)
         shouldBeVisible = preferences.isEnabled
         panel = DesktopAssistantPanel(
             contentRect: NSRect(
@@ -191,6 +220,7 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         self.preferenceStore = preferenceStore
         installPreferencesObserver()
         applyPreferencesFromStore()
+        applyFillUpFromStore()
     }
 
     func setSelectionHandler(_ handler: @escaping (String) -> Void) {
@@ -223,8 +253,89 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
     }
     var assistantPanelForTesting: DesktopAssistantPanel { panel }
 
-    func update(cards all: [DesktopAssistantCard]) {
+    /// - Parameter readAt: when each agent was read, by the card's id.
+    func update(cards all: [DesktopAssistantCard], readAt: [String: Date] = [:]) {
         allCards = all
+        allReadAt = readAt
+        // Also under a simulation: what waits is there when it ends.
+        admitReal()
+        showCards()
+    }
+
+    /// Only a card that can be seen waits for a click; the others go on, and
+    /// their characters cheer at once.
+    private func admitReal() {
+        realFillUp.admit(allCards, isOn: isFillUpOn && preferences.isEnabled && shouldBeVisible, readAt: allReadAt)
+        let shown = Set(DesktopAssistantCard.shown(realFillUp.standing(in: allCards), limit: preferences.maximumShown, lowFirst: preferences.showsLowFirst).map(\.id))
+        realFillUp.fill(realFillUp.waiting.keys.filter { !shown.contains($0) })
+    }
+
+    /// Fill Up is heard; without this it is silent.
+    func useSounds() {
+        if sounds == nil { sounds = UsageSounds() }
+    }
+
+    /// For the isolated preview: agents that wait are filled up.
+    func fillForPreview() async {
+        while fillUp.waiting.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        try? await Task.sleep(for: .seconds(4))
+        fill(Array(fillUp.waiting.keys))
+        try? await Task.sleep(for: .seconds(3))
+        stage?.refreshed = Date()
+    }
+
+    /// For the isolated preview: as if dragged to and fro, but the panel stays.
+    func flowForPreview() async {
+        try? await Task.sleep(for: .seconds(4))
+        let begun = Date()
+        while case let t = Date().timeIntervalSince(begun), t < 3 {
+            flow.moved(to: 160 * sin(t * 3))
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
+    var waitingAgentIDs: Set<String> { Set(fillUp.waiting.keys) }
+    var fillUpPanelForTesting: DesktopAssistantFillUpPanel { fillUpPanel }
+
+    /// The person filled these up: their cards move on to what was read.
+    func fill(_ ids: [String]) {
+        let known = ids.filter { fillUp.waiting[$0] != nil }
+        guard !known.isEmpty else { return }
+        fillUp.fill(known)
+        // One row answers at once; several take their turns.
+        if known.count <= DesktopAssistantMetrics.dialColumns { stage?.filled = Date() }
+        showCards()
+        if let sounds {
+            let look = AUVLook.current
+            Task { await sounds.fill(look) }
+        }
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+    }
+
+    @objc private func fillAllFromContextMenu() { fill(Array(fillUp.waiting.keys)) }
+
+    /// Shows a made-up situation, or with nil what was really read. The panel
+    /// comes up for it even where the person keeps the assistant off.
+    func simulate(_ cards: [DesktopAssistantCard]?, play: (() -> Void)? = nil) {
+        guard cards != simulatedCards else { return }
+        let changesOver = (cards == nil) != (simulatedCards == nil)
+        simulatedCards = cards
+        onPlaySimulation = play
+        if changesOver { madeUpFillUp.clear() }
+        if let cards { madeUpFillUp.admit(cards, isOn: isFillUpOn) }
+        showCards()
+        if changesOver, panel.isVisible { stage?.entrance = Date() }
+    }
+
+    /// The simulator's "nothing new": the light that answers a refresh.
+    func answerSimulatedRefresh() { if simulatedCards != nil { stage?.refreshed = Date() } }
+
+    private var wantsPanel: Bool {
+        !cards.isEmpty && (simulatedCards != nil || preferences.isEnabled && shouldBeVisible)
+    }
+
+    private func showCards() {
+        UsageCheer.shared.set(realFillUp.cheering.keys, simulated: madeUpFillUp.cheering.keys)
         let cards = shownCards()
         let cardsChanged = cards != self.cards
         let previousCount = self.cards.count
@@ -237,16 +348,41 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         if densityChanged || previousCount != cards.count {
             repairFrame(for: resolvedDensity, preserveSavedPosition: true)
         }
-        if preferences.isEnabled, shouldBeVisible, !cards.isEmpty {
+        if wantsPanel {
             if !panel.isVisible { show() }
         } else {
             if panel.isVisible { hide(savePosition: false) }
         }
+        updateFillUp()
     }
 
     private func shownCards() -> [DesktopAssistantCard] {
-        DesktopAssistantCard.shown(allCards, limit: preferences.maximumShown, lowFirst: preferences.showsLowFirst)
+        if let simulatedCards { return fillUp.standing(in: simulatedCards) }
+        return DesktopAssistantCard.shown(fillUp.standing(in: allCards), limit: preferences.maximumShown, lowFirst: preferences.showsLowFirst)
     }
+
+    /// The Fill Up buttons, beside the cards that wait.
+    private func updateFillUp() {
+        guard !fillUp.waiting.isEmpty || fillUpPanelIsMade else { return }
+        fillUpPanelIsMade = true
+        if let sounds, !fillUp.waiting.isEmpty {
+            let look = AUVLook.current
+            Task { await sounds.prepare(look) }
+        }
+        let density = resolvedDensity
+        fillUpPanel.update(
+            rows: DesktopAssistantFillUpModel.rows(cards: cards, waiting: waitingAgentIDs, density: density),
+            rowHeight: DesktopAssistantMetrics.size(for: density, valueTexts: cards.map { $0.usageText(for: density) }).height,
+            language: cards.first?.language ?? .english, beside: panel
+        )
+    }
+    private var fillUpPanelIsMade = false
+
+    /// A ring has no level to flow.
+    private var canFlow: Bool {
+        showsPercentageRail && resolvedDensity != .ultraSmall && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+    var flowForTesting: UsageFlow { flow }
 
     var allowsUltraSmall: Bool { preferences.allowsUltraSmall }
     var resolvedDensity: DesktopAssistantResolvedDensity { preferences.resolvedDensity(shownCount: cards.count) }
@@ -258,6 +394,7 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         persist()
         installContent(density: resolvedDensity)
         repairFrame(for: resolvedDensity, preserveSavedPosition: true)
+        updateFillUp()
     }
 
     func setEnabled(_ isEnabled: Bool) {
@@ -265,23 +402,28 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         preferences.isEnabled = isEnabled
         shouldBeVisible = isEnabled
         persist()
-        if isEnabled, !cards.isEmpty {
-            show()
-        } else {
-            hide(savePosition: false)
-        }
+        if !isEnabled { onEndSimulation?() }
+        admitReal()
+        showCards()
     }
 
     func toggleVisibility() {
         guard preferences.isEnabled, !cards.isEmpty else { return }
         shouldBeVisible = !panel.isVisible
-        shouldBeVisible ? show() : hide()
+        if !shouldBeVisible {
+            saveCurrentPosition()
+            // It would bring the panel back at its next step.
+            onEndSimulation?()
+        }
+        admitReal()
+        showCards()
     }
 
     func setAlwaysOnTop(_ isAlwaysOnTop: Bool) {
         guard preferences.isAlwaysOnTop != isAlwaysOnTop else { return }
         preferences.isAlwaysOnTop = isAlwaysOnTop
         panel.level = isAlwaysOnTop ? .floating : .normal
+        updateFillUp()
         persist()
     }
 
@@ -291,12 +433,16 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         persist()
         installContent(density: resolvedDensity)
         repairFrame(for: resolvedDensity, preserveSavedPosition: true)
+        updateFillUp()
     }
 
     func tearDown() {
+        flow.stop()
         positionSaveTask?.cancel()
         positionSaveTask = nil
         saveCurrentPosition()
+        flow.stop()
+        if fillUpPanelIsMade { fillUpPanel.orderOut() }
         panel.orderOut(nil)
         if let moveObserver {
             NotificationCenter.default.removeObserver(moveObserver)
@@ -325,6 +471,14 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.animationBehavior = .utilityWindow
         panel.level = preferences.isAlwaysOnTop ? .floating : .normal
+        panel.onDragMoved = { [weak self] in
+            guard let self, canFlow else { return }
+            flow.moved(to: panel.frame.minX)
+        }
+        panel.onDragEnded = { [weak self] in
+            guard let self, fillUpPanelIsMade, fillUpPanel.isVisible else { return }
+            fillUpPanel.place(beside: panel)
+        }
         panel.assistantContextMenuProvider = { [weak self] in
             guard let self else { return nil }
             let menu = self.makeContextMenu()
@@ -334,17 +488,24 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
     }
 
     private func installContent(density: DesktopAssistantResolvedDensity) {
+        // The same agents in the same form: only what they say is new.
+        if let stage, density == renderedDensity, stage.cards.map(\.id) == cards.map(\.id),
+           stage.showsStatusIndicator == showsStatusIndicator, stage.showsPercentageRail == showsPercentageRail,
+           stage.look == AUVLook.current {
+            stage.cards = cards
+            panel.contentView?.menu = makeContextMenu()
+            return
+        }
         renderedDensity = density
+        let stage = DesktopAssistantStage(cards: cards, density: density,
+                                          showsStatusIndicator: showsStatusIndicator,
+                                          showsPercentageRail: showsPercentageRail, flow: flow)
+        stage.entrance = self.stage?.entrance
+        self.stage = stage
         let hostingView = NSHostingView(
-            rootView: DesktopAssistantView(
-                cards: cards,
-                density: density,
-                showsStatusIndicator: showsStatusIndicator,
-                showsPercentageRail: showsPercentageRail,
-                onSelectCard: { [weak self] providerID in
-                    self?.handleSelection(providerID: providerID)
-                }
-            )
+            rootView: DesktopAssistantStageView(stage: stage) { [weak self] providerID in
+                self?.handleSelection(providerID: providerID)
+            }
         )
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
@@ -398,7 +559,12 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
             refreshItem.target = self
             menu.addItem(refreshItem)
         }
-        if onOpenMainWindow != nil || onRefreshAll != nil { menu.addItem(.separator()) }
+        if !fillUp.waiting.isEmpty {
+            let fillItem = NSMenuItem(title: localized("Fill Up All", "全部加满"), action: #selector(fillAllFromContextMenu), keyEquivalent: "")
+            fillItem.target = self
+            menu.addItem(fillItem)
+        }
+        if menu.numberOfItems > 0 { menu.addItem(.separator()) }
 
         let visibilityItem = NSMenuItem(
             title: panel.isVisible
@@ -467,6 +633,10 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
     }
 
     @objc private func refreshAllFromContextMenu() {
+        if simulatedCards != nil {
+            onPlaySimulation?()
+            return
+        }
         onRefreshAll?()
     }
 
@@ -493,6 +663,8 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
     }
 
     func handleSelection(providerID: String) {
+        // A made-up agent has no page to open.
+        guard simulatedCards == nil else { return }
         onSelectProvider?(providerID)
     }
 
@@ -500,7 +672,17 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         guard !panel.isVisible else { return }
         let resolvedDensity = preferences.resolvedDensity(shownCount: cards.count)
         repairFrame(for: resolvedDensity, preserveSavedPosition: true)
+        // Its levels rise as it comes up.
+        stage?.entrance = Date()
         panel.orderFrontRegardless()
+        updateFillUp()
+    }
+
+    /// A refresh by hand is over: cards that read the same say so with a light.
+    func handRefreshEnded() {
+        guard panel.isVisible, simulatedCards == nil else { return }
+        stage?.refreshed = Date()
+        if canFlow { flow.nudge() }
     }
 
     private func hide(savePosition: Bool = true) {
@@ -508,6 +690,7 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         if savePosition {
             saveCurrentPosition()
         }
+        if fillUpPanelIsMade { fillUpPanel.orderOut() }
         panel.orderOut(nil)
     }
 
@@ -531,14 +714,19 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
                 guard let self else { return }
                 let density = self.preferences.resolvedDensity(shownCount: self.cards.count)
                 self.repairFrame(for: density, preserveSavedPosition: true)
+                self.updateFillUp()
             }
         }
     }
 
     private func installPreferencesObserver() {
         preferencesObservation = preferenceStore.observe { [weak self] change in
-            if change.key == UMAApplicationPreferenceKeys.look.name {
+            if change.key == UMAApplicationPreferenceKeys.look.name || change.key == UMAApplicationPreferenceKeys.ownLook.name {
                 self?.applyLookFromStore()
+                return
+            }
+            if change.key == UMAApplicationPreferenceKeys.assistantFillUp.name {
+                self?.applyFillUpFromStore()
                 return
             }
             let displayKeys = [
@@ -551,18 +739,26 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
         }
     }
 
+    /// Turned off, nothing goes on waiting.
+    private func applyFillUpFromStore() {
+        isFillUpOn = preferenceStore.value(for: UMAApplicationPreferenceKeys.assistantFillUp)
+        admitReal()
+        if let simulatedCards { madeUpFillUp.admit(simulatedCards, isOn: isFillUpOn) }
+        showCards()
+    }
+
     /// A new appearance pack draws the Minimalist value in another face, so
     /// the panel is measured again.
     private func applyLookFromStore() {
-        AUVLookState.shared.apply(
-            AUVLook(rawValue: preferenceStore.value(for: UMAApplicationPreferenceKeys.look)) ?? .standard
-        )
+        AUVLookState.shared.apply(from: preferenceStore, turning: true)
         let density = preferences.resolvedDensity(shownCount: cards.count)
         installContent(density: density)
         repairFrame(for: density, preserveSavedPosition: true)
+        updateFillUp()
     }
 
     private func applyPreferencesFromStore() {
+        defer { updateFillUp() }
         let updated = DesktopAssistantPreferences.load(from: preferenceStore)
         let updatedShowsStatusIndicator = preferenceStore.value(
             for: UMAApplicationPreferenceKeys.assistantShowsStatusIndicator
@@ -589,6 +785,9 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
 
         if enabledChanged {
             shouldBeVisible = updated.isEnabled
+            if !updated.isEnabled { onEndSimulation?() }
+            admitReal()
+            cards = shownCards()
         }
         if levelChanged {
             panel.level = updated.isAlwaysOnTop ? .floating : .normal
@@ -604,7 +803,7 @@ final class DesktopAssistantPanelController: NSObject, NSMenuDelegate {
             repairFrame(for: density, preserveSavedPosition: true)
         }
 
-        if updated.isEnabled, shouldBeVisible, !cards.isEmpty {
+        if wantsPanel {
             if !panel.isVisible { show() }
         } else {
             if panel.isVisible { hide(savePosition: false) }

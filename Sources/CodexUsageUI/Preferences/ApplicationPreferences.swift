@@ -400,6 +400,10 @@ public enum UMAApplicationPreferenceKeys {
         "app.refreshOnWake",
         default: false
     )
+    /// The person's own themes in place of a look ("我"), on this Mac only.
+    public static let ownLook = ApplicationPreferenceKey<Bool>("app.look.own", default: false)
+    /// The person's own simulated situation, as JSON; empty for the sample.
+    public static let simulation = ApplicationPreferenceKey<String>("app.simulation", default: "")
     /// Reminders to take a break: every so many minutes of work, or "off".
     public static let breakEvery = ApplicationPreferenceKey<String>("app.break.every", default: "off")
     public static let breakStyle = ApplicationPreferenceKey<String>("app.break.style", default: "notification")
@@ -411,6 +415,8 @@ public enum UMAApplicationPreferenceKeys {
         "desktopAssistant.showsPercentageRail",
         default: true
     )
+    /// After a reset the card keeps its old reading until Fill Up is clicked.
+    public static let assistantFillUp = ApplicationPreferenceKey<Bool>("desktopAssistant.fillUp", default: false)
     static let agentPreferences = ApplicationPreferenceKey<Data?>(
         optionalData: AgentPreferenceStore.key
     )

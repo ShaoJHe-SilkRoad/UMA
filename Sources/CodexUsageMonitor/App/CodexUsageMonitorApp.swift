@@ -131,6 +131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// Theme files, double-clicked or dropped on the Dock icon.
+    func application(_ application: NSApplication, open urls: [URL]) { shellCoordinator?.openThemes(urls.filter(\.isFileURL)) }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { shellCoordinator?.dockMenu() }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }

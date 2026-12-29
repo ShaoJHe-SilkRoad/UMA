@@ -203,12 +203,14 @@ enum AgentWorkspaceLayoutPolicy {
 }
 
 private struct AgentWorkspaceModuleSurface: ViewModifier {
+    @Environment(\.auvThemePage) private var page
+
     func body(content: Content) -> some View {
         // The usage card's own surface, so the agent page has only one.
         // Wabi-sabi has no box, so nothing to pad inside: modules line up
         // with the usage card and stand apart by space alone.
         content
-            .padding(AUVLook.current == .wabiSabi ? 0 : 14)
+            .padding(AUVLook.current == .wabiSabi && page == nil ? 0 : 14)
             .usageGaugeSurface()
     }
 }
@@ -260,6 +262,10 @@ private struct AgentWorkspaceGeometryAnchor: NSViewRepresentable {
 
 public struct AgentGlanceRow: View {
     @Environment(\.colorScheme) private var colorScheme
+    /// The page of the agent that is open, which this row may not be.
+    @Environment(\.auvThemePage) private var page
+    @Environment(\.auvThemeScheme) private var scheme
+    @ObservedObject private var themes = AUVThemeStore.shared
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
@@ -301,7 +307,7 @@ public struct AgentGlanceRow: View {
         } else if showsRemainingRail, let gauge = gaugeReading {
             gaugeRow(gauge)
         } else {
-            legacyRow
+            legacyRow.auvThemedPage(provider.id.rawValue)
         }
     }
 
@@ -313,19 +319,19 @@ public struct AgentGlanceRow: View {
         let isDark = colorScheme == .dark
         let ink = AUVLookPalette.ink(look, isDark: isDark)
         // Brutalist inverts the chosen row: ink ground, concrete text.
-        let inverted = look == .brutalist && selected
+        let inverted = look == .brutalist && selected && page == nil
         let textColor: Color = switch look {
-        case .standard: Color.primary
+        case .standard: page?.text?.color ?? Color.primary
         case .wabiSabi: ink.opacity(selected ? 0.92 : 0.6)
         case .brutalist: inverted ? (AUVLookPalette.canvas(.brutalist, isDark: isDark) ?? .white) : ink
         }
         return HStack(spacing: 8) {
             if look == .wabiSabi {
                 // A short ink mark beside the chosen one, nothing more.
-                Capsule().fill(ink.opacity(selected ? 0.7 : 0)).frame(width: 2, height: 14)
+                Capsule().fill(ink.opacity(selected && page == nil ? 0.7 : 0)).frame(width: 2, height: 14)
             }
-            DesktopAgentLogo(providerID: provider.id.rawValue,
-                             tint: inverted ? textColor : gaugeLogoColor, diameter: 18)
+            AUVThemedLogo(providerID: provider.id.rawValue, tint: inverted ? textColor : gaugeLogoColor,
+                          isWell: AgentGlancePresentationPolicy.status(for: provider) == .connected, diameter: 18)
                 .frame(width: 18, height: 18)
                 .accessibilityHidden(true)
             Text(displayName)
@@ -346,18 +352,11 @@ public struct AgentGlanceRow: View {
         .padding(.horizontal, look == .wabiSabi ? 4 : 8)
         .frame(height: 32)
         .background {
-            switch look {
-            case .standard:
-                if selected {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.primary.opacity(isDark ? 0.12 : 0.09))
-                }
-            case .wabiSabi:
-                EmptyView()
-            case .brutalist:
-                // The chosen row is cast solid; rows stand apart by a gutter.
-                RoundedRectangle(cornerRadius: AUVFormwork.control, style: .continuous)
-                    .fill(selected ? ink : Color.clear)
+            if let page {
+                AUVThemePanelShape(radius: min(7, page.radius), cell: page.cell)
+                    .fill(page.accent.color.opacity(selected ? 0.18 : 0))
+            } else {
+                rowGround(look, ink: ink, isDark: isDark)
             }
         }
         .contentShape(Rectangle())
@@ -365,6 +364,23 @@ public struct AgentGlanceRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func rowGround(_ look: AUVLook, ink: Color, isDark: Bool) -> some View {
+        switch look {
+        case .standard:
+            if selected {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.primary.opacity(isDark ? 0.12 : 0.09))
+            }
+        case .wabiSabi:
+            EmptyView()
+        case .brutalist:
+            // The chosen row is cast solid; rows stand apart by a gutter.
+            RoundedRectangle(cornerRadius: AUVFormwork.control, style: .continuous)
+                .fill(selected ? ink : Color.clear)
+        }
     }
 
     /// The unified usage gauge, for agents with a remaining share to show.
@@ -393,7 +409,8 @@ public struct AgentGlanceRow: View {
         .frame(height: gaugeHeight)
         .overlay {
             if selected {
-                let radius = UsageGaugeCardGeometry(size: CGSize(width: 300, height: gaugeHeight)).cornerRadius
+                let radius = themes.theme(for: provider.id.rawValue).map { AUVThemeScene.cornerRadius($0, height: gaugeHeight) }
+                    ?? UsageGaugeCardGeometry(size: CGSize(width: 300, height: gaugeHeight)).cornerRadius
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(AUVLook.current.isStandard
                                   ? Color(nsColor: .controlAccentColor)
@@ -599,8 +616,8 @@ public struct AgentGlanceRow: View {
     }
 
     private var providerMark: some View {
-        DesktopAgentLogo(providerID: provider.id.rawValue, tint: statusColor,
-                         diameter: style == .mainList ? 22 : 24)
+        AUVThemedLogo(providerID: provider.id.rawValue, tint: statusColor,
+                      isWell: AgentGlancePresentationPolicy.status(for: provider) == .connected, diameter: style == .mainList ? 22 : 24)
         .overlay(alignment: .bottomTrailing) {
             Circle()
                 .fill(statusColor)
@@ -615,6 +632,14 @@ public struct AgentGlanceRow: View {
 
     @ViewBuilder
     private var rowBackground: some View {
+        if let own = themes.page(for: provider.id.rawValue, isDark: scheme ?? (colorScheme == .dark)) {
+            own.panel.color
+        } else {
+            plainRowBackground
+        }
+    }
+
+    private var plainRowBackground: some View {
         ZStack {
             (style == .mainList ? UMAVisualStyle.surface : Color(nsColor: .controlBackgroundColor))
                 .opacity(
@@ -651,10 +676,13 @@ public struct AgentGlanceRow: View {
 /// glass; Brutalist adds its 1 pt rule. Standard keeps the panel's glass.
 private struct QuickPanelLookGround: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.auvThemePage) private var page
 
     var body: some View {
         let isDark = colorScheme == .dark
-        if let canvas = AUVLookPalette.canvas(isDark: isDark) {
+        if let page {
+            page.ground.color
+        } else if let canvas = AUVLookPalette.canvas(isDark: isDark) {
             canvas.overlay {
                 if AUVLook.current == .brutalist {
                     // The panel's own corner is the formwork.
@@ -751,6 +779,7 @@ public struct QuickPanelSurface: View {
         .fixedSize(horizontal: false, vertical: true)
         .background { QuickPanelLookGround() }
         .environment(\.auvCardOnCanvas, true)
+        .auvThemedPage(nil)
         .environment(\.locale, store.language.locale)
         .accessibilityIdentifier("uma.quick.surface")
         .auvLookRoot()
@@ -766,7 +795,7 @@ public struct QuickPanelSurface: View {
                 Label {
                     Text(verbatim: "AUV")
                 } icon: {
-                    AUVAppMark().frame(width: 16, height: 16)
+                    AUVAppMark().frame(width: 16, height: 16).accessibilityHidden(true)
                 }
                     .font(AUVLook.current == .brutalist
                           ? .system(size: 14, weight: .heavy)
@@ -954,6 +983,7 @@ enum CodexDashboardPresentation {
 
 public struct AgentWorkspaceSurface: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.auvThemePage) private var page
     /// The same key the agent settings sheet writes for the Claude cost toggle.
     /// Without reading it the module ignored a preference that exists to hide
     /// exactly this card.
@@ -1033,7 +1063,7 @@ public struct AgentWorkspaceSurface: View {
                 .padding(.vertical, AUVLook.current == .wabiSabi ? 30 : 18)
             }
         }
-        .background(UMAVisualStyle.canvas)
+        .background(AUVThemeCanvas())
         .environment(\.auvCardOnCanvas, true)
         .accessibilityIdentifier("uma.agent.workspace.\(providerID.rawValue)")
         .alert(
@@ -1154,7 +1184,16 @@ public struct AgentWorkspaceSurface: View {
             statusColor: pageLogoColor,
             showsLogo: false
         )
+        .environment(\.auvThemeCardGround, page?.panel)
         .frame(height: 88)
+        .overlay {
+            // The panels' edge, so the card stands out on a ground like its own.
+            if let page, let theme = AUVThemeStore.shared.theme(for: providerID.rawValue) {
+                AUVThemePanelShape(radius: AUVThemeScene.cornerRadius(theme, height: 88), cell: page.cell)
+                    .strokeBorder(page.line.color.opacity(0.7), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(pageGaugeAccessibilityLabel(gauge, primary: primary, secondary: secondary))
         .accessibilityIdentifier("uma.agent.usage-card")
@@ -1339,7 +1378,8 @@ public struct AgentWorkspaceSurface: View {
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .fill(bucket.tokens == nil
                               ? Color.primary.opacity(0.08)
-                              : Color.primary.opacity(bucket.id == latest
+                              : page.map { $0.accent.color.opacity(bucket.id == latest ? 1 : 0.45) }
+                              ?? Color.primary.opacity(bucket.id == latest
                                                       ? (isDark ? 0.55 : 0.50)
                                                       : (isDark ? 0.26 : 0.20)))
                         .frame(height: bucket.tokens == 0 ? 0 : max(4, 84 * CGFloat(Double(bucket.tokens ?? 0) / Double(maximum))))
@@ -1432,7 +1472,9 @@ public struct AgentWorkspaceSurface: View {
                 .help(title)
                 .accessibilityIdentifier("\(anchor)-title")
             Text(CodexDashboardPresentation.metricValue(metric, state: sourceState))
-                .font(UsageGaugeTypography.number(size: 24))
+                .font(page?.number(24) ?? UsageGaugeTypography.number(size: 24))
+                // The page's typeface is for its words.
+                .fontDesign(nil)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .background(AgentWorkspaceGeometryAnchor(identifier: "\(anchor)-value"))
@@ -1449,7 +1491,7 @@ public struct AgentWorkspaceSurface: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // Wabi-sabi's stats are plain text, flush with the card above.
-        .padding(.horizontal, AUVLook.current == .wabiSabi ? 0 : 12)
+        .padding(.horizontal, AUVLook.current == .wabiSabi && page == nil ? 0 : 12)
         .padding(.vertical, 12)
         .usageGaugeSurface()
         .background(AgentWorkspaceGeometryAnchor(identifier: anchor))
@@ -1517,8 +1559,8 @@ public struct AgentWorkspaceSurface: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            DesktopAgentLogo(providerID: providerID.rawValue,
-                             tint: pageLogoColor, diameter: 30)
+            AUVThemedLogo(providerID: providerID.rawValue, tint: pageLogoColor,
+                          isWell: provider.map { AgentGlancePresentationPolicy.status(for: $0) == .connected } ?? false, diameter: 30)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(providerID.displayName(in: store.language))
@@ -1899,7 +1941,7 @@ public struct AgentWorkspaceSurface: View {
                 } icon: {
                     Image(systemName: systemImage)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(page.map { AnyShapeStyle($0.accent.color) } ?? AnyShapeStyle(.secondary))
                 }
             case .wabiSabi:
                 // A quiet Mincho title, no icon.
@@ -2060,6 +2102,8 @@ final class GlobalSettingsViewModel: ObservableObject {
     @Published private(set) var language: AppLanguage
     @Published private(set) var appearance: UMAApplicationAppearance
     @Published private(set) var look: AUVLook
+    /// The person's own themes in place of a look.
+    @Published private(set) var ownLook: Bool
     @Published private(set) var menuBarShowsRemaining: Bool
     @Published private(set) var quickPanelShowsReset: Bool
     @Published private(set) var quickPanelShowsConnectivity: Bool
@@ -2078,6 +2122,7 @@ final class GlobalSettingsViewModel: ObservableObject {
     @Published private(set) var assistantShowsLowFirst: Bool
     @Published private(set) var assistantShowsStatusIndicator: Bool
     @Published private(set) var assistantShowsPercentageRail: Bool
+    @Published private(set) var assistantFillUp: Bool
     @Published private(set) var launchAtLoginState: LaunchAtLoginState
     @Published private(set) var launchAtLoginError: String?
     @Published private(set) var dataActionStatus: String?
@@ -2104,6 +2149,7 @@ final class GlobalSettingsViewModel: ObservableObject {
             rawValue: preferences.value(for: UMAApplicationPreferenceKeys.appearance)
         ) ?? .system
         look = AUVLook(rawValue: preferences.value(for: UMAApplicationPreferenceKeys.look)) ?? .standard
+        ownLook = preferences.value(for: UMAApplicationPreferenceKeys.ownLook)
         menuBarShowsRemaining = preferences.value(
             for: UMAApplicationPreferenceKeys.menuBarShowsRemaining
         )
@@ -2142,6 +2188,7 @@ final class GlobalSettingsViewModel: ObservableObject {
             )
         ) ?? .automatic
         assistantAllowsUltraSmall = preferences.value(for: UMAApplicationPreferenceKeys.assistantAllowsUltraSmall)
+        assistantFillUp = preferences.value(for: UMAApplicationPreferenceKeys.assistantFillUp)
         assistantMaximumShown = preferences.value(for: UMAApplicationPreferenceKeys.assistantMaximumShown)
         assistantShowsLowFirst = preferences.value(for: UMAApplicationPreferenceKeys.assistantShowsLowFirst)
         assistantShowsStatusIndicator = preferences.value(
@@ -2182,10 +2229,19 @@ final class GlobalSettingsViewModel: ObservableObject {
         preferences.set(value.rawValue, for: UMAApplicationPreferenceKeys.appearance)
     }
 
+    func setOwnLook() {
+        guard !ownLook else { return }
+        ownLook = true
+        preferences.set(true, for: UMAApplicationPreferenceKeys.ownLook)
+    }
+
     func setLook(_ value: AUVLook) {
-        guard look != value else { return }
+        guard look != value || ownLook else { return }
+        // The look first: while the own themes are on it does not show.
         look = value
         preferences.set(value.rawValue, for: UMAApplicationPreferenceKeys.look)
+        ownLook = false
+        preferences.set(false, for: UMAApplicationPreferenceKeys.ownLook)
         // Each look has its own welcome sound; choosing one plays it.
         AUVWelcomeSound.play(language, style: AUVWelcomeSound.Style(rawValue: value.rawValue))
     }
@@ -2317,6 +2373,11 @@ final class GlobalSettingsViewModel: ObservableObject {
         preferences.set(value, for: UMAApplicationPreferenceKeys.assistantShowsPercentageRail)
     }
 
+    func setAssistantFillUp(_ value: Bool) {
+        assistantFillUp = value
+        preferences.set(value, for: UMAApplicationPreferenceKeys.assistantFillUp)
+    }
+
     func resetAssistantPosition() {
         preferences.remove(UMAApplicationPreferenceKeys.assistantPosition)
         dataActionStatus = language == .simplifiedChinese
@@ -2376,6 +2437,8 @@ final class GlobalSettingsViewModel: ObservableObject {
             appearance = UMAApplicationAppearance(
                 rawValue: preferences.value(for: UMAApplicationPreferenceKeys.appearance)
             ) ?? .system
+        case UMAApplicationPreferenceKeys.ownLook.name:
+            ownLook = preferences.value(for: UMAApplicationPreferenceKeys.ownLook)
         case UMAApplicationPreferenceKeys.look.name:
             look = AUVLook(rawValue: preferences.value(for: UMAApplicationPreferenceKeys.look)) ?? .standard
         case UMAApplicationPreferenceKeys.menuBarShowsRemaining.name:
@@ -2434,6 +2497,8 @@ final class GlobalSettingsViewModel: ObservableObject {
             assistantMaximumShown = preferences.value(for: UMAApplicationPreferenceKeys.assistantMaximumShown)
         case UMAApplicationPreferenceKeys.assistantShowsLowFirst.name:
             assistantShowsLowFirst = preferences.value(for: UMAApplicationPreferenceKeys.assistantShowsLowFirst)
+        case UMAApplicationPreferenceKeys.assistantFillUp.name:
+            assistantFillUp = preferences.value(for: UMAApplicationPreferenceKeys.assistantFillUp)
         case UMAApplicationPreferenceKeys.assistantShowsStatusIndicator.name:
             assistantShowsStatusIndicator = preferences.value(
                 for: UMAApplicationPreferenceKeys.assistantShowsStatusIndicator
@@ -2653,6 +2718,8 @@ public enum GlobalSettingsPane: String, CaseIterable, Identifiable, Sendable {
     case browser = "Browser"
     case menuBar = "Menu Bar"
     case desktopWizard = "Desktop Wizard"
+    // A made-up situation, played on the Desktop Assistant.
+    case simulator = "Simulator"
     case privacy = "Privacy & Data"
     // Sectorium's settings are on the Sectorium tab, beside the drive they act
     // on; a second copy here ran on its own store and never saw that drive.
@@ -2711,7 +2778,7 @@ public struct GlobalSettingsSurface: View {
                     title: paneTitle,
                     symbol: symbol,
                     groups: [
-                        (localized("This Mac", "这台 Mac"), [.refresh, .browser, .menuBar, .desktopWizard]),
+                        (localized("This Mac", "这台 Mac"), [.refresh, .browser, .menuBar, .desktopWizard, .simulator]),
                         (localized("Universal Settings", "通用设置"), [.general, .look, .agents]),
                         (localized("About", "关于"), [.privacy]),
                     ]
@@ -2832,7 +2899,8 @@ public struct GlobalSettingsSurface: View {
                         "自动遵循“降低透明度”和“增强对比度”。外观只改变 AUV 的样子，不改变功能。"
                     )
                 ) {
-                    LookChoice(chosen: model.look, title: lookTitle, choose: model.setLook)
+                    LookChoice(chosen: model.ownLook ? nil : model.look, title: lookTitle, choose: model.setLook)
+                    OwnLookChoice(isOn: model.ownLook, isChinese: model.language == .simplifiedChinese, choose: model.setOwnLook)
                     Picker(
                         localized("Light or Dark", "深浅色"),
                         selection: Binding(
@@ -3077,6 +3145,16 @@ public struct GlobalSettingsSurface: View {
                     )
                     .accessibilityIdentifier("uma.settings.wizard.percentage-rail")
                 }
+                settingsSection(localized("Fill Up", "加满")) {
+                    Toggle(isOn: Binding(get: { model.assistantFillUp }, set: model.setAssistantFillUp)) {
+                        Text(localized("Fill Up by hand", "手动加满"))
+                        Text(localized(
+                            "After a reset or a top-up the card keeps its old reading, with a Fill Up button beside it. Click it to see the new one, with a sound. The main window and menu bar are always current.",
+                            "用量重置或充值后，卡片先停在旧读数，旁边出现“加满”按钮，点一下才显示新用量，并带音效。主窗口和菜单栏一直是最新的。"
+                        ))
+                    }
+                    .accessibilityIdentifier("uma.settings.wizard.fill-up")
+                }
                 settingsSection(localized("Position", "位置")) {
                     LabeledContent(localized("Moved off screen or lost?", "移出屏幕或找不到了？")) {
                         Button(
@@ -3085,6 +3163,10 @@ public struct GlobalSettingsSurface: View {
                         )
                         .accessibilityIdentifier("uma.settings.wizard.reset-position")
                     }
+                }
+            case .simulator:
+                SimulatorPane(language: model.language, look: model.ownLook ? nil : model.look) { look in
+                    if let look { model.setLook(look) } else { model.setOwnLook() }
                 }
             case .privacy:
                 settingsSection(localized("What AUV Keeps", "AUV 保留的内容")) {
@@ -3240,6 +3322,7 @@ public struct GlobalSettingsSurface: View {
         case .browser: "globe"
         case .menuBar: "menubar.rectangle"
         case .desktopWizard: "capsule.fill"
+        case .simulator: "play.rectangle.fill"
         case .privacy: "hand.raised.fill"
         }
     }
@@ -3253,6 +3336,7 @@ public struct GlobalSettingsSurface: View {
         case .browser: localized("Browser", "浏览器")
         case .menuBar: localized("Menu Bar", "菜单栏")
         case .desktopWizard: localized("Desktop Assistant", "桌面助手")
+        case .simulator: localized("Simulator", "模拟器")
         case .privacy: localized("Privacy & Data", "隐私与数据")
         }
     }

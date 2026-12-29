@@ -13,6 +13,7 @@ let package = Package(
         .executable(name: "ClaudeBrowserNativeHost", targets: ["ClaudeBrowserNativeHost"]),
         .executable(name: "UMASafariBridgeHost", targets: ["UMASafariBridgeHost"]),
         .executable(name: "AUVChromeBridge", targets: ["AUVChromeBridge"]),
+        .executable(name: "AUVSettings", targets: ["AUVSettings"]),
         .executable(name: "PreviewRendererTool", targets: ["PreviewRendererTool"]),
         .executable(name: "HESectoriumControl", targets: ["HESectoriumControl"])
     ],
@@ -117,6 +118,11 @@ let package = Package(
             name: "CodexUsageMonitor",
             dependencies: ["CodexUsageUI", "HESectoriumRuntime"],
             path: "Sources/CodexUsageMonitor"
+        ),
+        // Settings' own icon in the Dock: AUVSettings.app inside AUV.app.
+        .executableTarget(
+            name: "AUVSettings",
+            path: "Sources/AUVSettingsDock"
         ),
         .executableTarget(
             name: "PreviewRendererTool",

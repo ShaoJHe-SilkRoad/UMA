@@ -72,6 +72,11 @@ struct PreviewRendererTool {
             .flatMap { Double($0.dropFirst("--percent=".count)) }
             ?? 44
 
+        if arguments.contains("--usage-motion") {
+            try UsageMotionFilm.render(to: outputPath, isDark: isDark, language: language, scale: renderScale)
+            return
+        }
+
         if arguments.contains("--usage-gauge-sheet") {
             // Design review of the unified usage gauge; sample data only.
             let sheet = UsageGaugePreviewSheet(isChinese: language != .english)

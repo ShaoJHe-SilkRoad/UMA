@@ -46,6 +46,8 @@ private struct MainToolbarNavigationControl: NSViewRepresentable {
             control.setWidth(Self.segmentWidth(for: label, in: control), forSegment: index)
         }
         control.invalidateIntrinsicContentSize()
+        control.selectedSegmentBezelColor = context.environment.auvPageTint
+        if control.selectedSegmentBezelColor == nil { AUVLookAppKit.style(control) }
         // No segment is selected while ThreadOS, which has none, is showing.
         control.selectedSegment = MainSurfaceDestination.toolbarDestinations.firstIndex(of: selection) ?? -1
         control.setAccessibilityLabel(accessibilityLabel)
@@ -185,7 +187,8 @@ struct MainWindowRootView: View {
     var initiallyExpandedResetProviderID: ProviderProductID? = nil
     // Tab removal stops observation, but must not discard the known volume rows.
     // The service is created lazily so visiting AUV/ThreadOS alone does no storage work.
-    @StateObject private var sectoriumStoreLifetime = MainSectoriumStoreLifetime()
+    // The window's owner keeps it, so it outlives this view too.
+    var sectoriumStoreLifetime = MainSectoriumStoreLifetime()
 
     var body: some View {
         // The window's content runs under its transparent title bar (the
@@ -193,7 +196,11 @@ struct MainWindowRootView: View {
         // height, beside the traffic lights.
         surface(barHeight: AUVWindowChrome.titlebarHeight)
         .frame(minWidth: 760, minHeight: 528)
-        .background(UMAVisualStyle.canvas)
+        .background(AUVThemeCanvas())
+        // The window shows one agent at a time and wears its theme.
+        .auvThemedPage(selectedProviderID.rawValue, isOn: navigation.destination == .agents)
+        .modifier(AUVAgentPictureDrop(agent: selectedProviderID.rawValue, name: selectedProviderID.displayName(in: store.language),
+                                      isOn: navigation.destination == .agents, language: store.language))
         .environment(\.locale, store.language.locale)
         .auvLookRoot()
     }
@@ -261,7 +268,7 @@ struct MainWindowRootView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 5)
-        .background(UMAVisualStyle.canvas)
+        .background(AUVThemeCanvas())
     }
 
     private func toolbar(height: CGFloat) -> some View {
@@ -419,7 +426,7 @@ struct MainWindowRootView: View {
             // The list only navigates (icon, name, status when wrong); the
             // agent page holds its usage and settings.
             .frame(minWidth: 176, idealWidth: 188, maxWidth: 220)
-            .background(UMAVisualStyle.canvas)
+            .background(AUVThemeCanvas())
 
             AgentWorkspaceSurface(
                 store: store,

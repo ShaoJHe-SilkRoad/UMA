@@ -246,6 +246,27 @@ def copy_hesectorium_assets(bin_path, app, source_root):
             'resources': {'path': 'Contents/Resources/HESectorium', 'manifest': manifest(resources)}}
 
 
+def write_settings_dock(source, contents, info):
+    """AUVSettings.app: Settings' own icon in the Dock."""
+    names = {'CFBundleDisplayName': 'AUV Settings', 'CFBundleName': 'AUV Settings'}
+    keys = ('CFBundleShortVersionString', 'CFBundleVersion', 'LSMinimumSystemVersion', 'NSPrincipalClass')
+    plist = {**names, **{key: info[key] for key in keys}, 'CFBundleExecutable': 'AUVSettings',
+             'CFBundleIdentifier': info['CFBundleIdentifier'] + '.settings', 'CFBundlePackageType': 'APPL',
+             'CFBundleIconFile': 'SettingsIcon', 'CFBundleDevelopmentRegion': 'en',
+             'CFBundleLocalizations': ['en', 'zh-Hans'], 'LSHasLocalizedDisplayName': True}
+    icon = contents / 'Resources/SettingsIcon.icns'
+    shutil.copyfile(source / 'Assets/SettingsIcon.icns', icon)
+    files = [(contents / 'Info.plist', plist)]
+    for language, name in (('en', 'AUV Settings'), ('zh-Hans', 'AUV 设置')):
+        folder = contents / 'Resources' / f'{language}.lproj'
+        folder.mkdir()
+        files.append((folder / 'InfoPlist.strings', dict.fromkeys(names, name)))
+    for path, value in files:
+        path.write_bytes(plistlib.dumps(value, sort_keys=True))
+    for path in [icon] + [path for path, _ in files]:
+        path.chmod(0o644)
+
+
 def write_json(path, value):
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n')
 
@@ -647,7 +668,7 @@ def main():
                '-Xswiftc', '-D', '-Xswiftc', 'UMA_PRODUCTION_RELEASE',
                '--scratch-path', build / 'swift', '--configuration', 'release']
     commands = []
-    for product in ('CodexUsageMonitor', 'ClaudeStatusLineRelay', 'HESectoriumControl', 'AUVChromeBridge'):
+    for product in ('CodexUsageMonitor', 'ClaudeStatusLineRelay', 'HESectoriumControl', 'AUVChromeBridge', 'AUVSettings'):
         command = [swift, 'build', *options, '--product', product]
         commands.append([str(x) for x in command])
         with (output / f'build-{product}.log').open('wb') as log:
@@ -657,12 +678,16 @@ def main():
     bin_path = Path(run([swift, 'build', *options, '--show-bin-path'], cwd=source,
                         env=env).stdout.decode().strip())
     app = output / 'AUV.app'
-    for subpath in ('Contents/MacOS', 'Contents/Helpers', 'Contents/Resources'):
+    settings = app / 'Contents/Helpers/AUVSettings.app/Contents'
+    for subpath in ('Contents/MacOS', 'Contents/Helpers', 'Contents/Resources',
+                    'Contents/Helpers/AUVSettings.app/Contents/MacOS',
+                    'Contents/Helpers/AUVSettings.app/Contents/Resources'):
         (app / subpath).mkdir(parents=True, exist_ok=True)
     executables = {'main': app / 'Contents/MacOS/CodexUsageMonitor',
                    'relay': app / 'Contents/Helpers/ClaudeStatusLineRelay',
                    'hesectorium_control': app / 'Contents/Helpers/HESectoriumControl',
-                   'chrome_bridge': app / 'Contents/Helpers/AUVChromeBridge'}
+                   'chrome_bridge': app / 'Contents/Helpers/AUVChromeBridge',
+                   'settings_dock': settings / 'MacOS/AUVSettings'}
     for target in executables.values():
         shutil.copyfile(bin_path / target.name, target)
         target.chmod(0o755)
@@ -692,6 +717,15 @@ def main():
             'UMASafariHostRuntimeGenerationID': rc['FrozenHostRuntimeGenerationID'],
             'UMASafariHostExtensionVersion': rc['FrozenHostExtensionVersion'],
             'UMASafariHostExtensionBuild': rc['FrozenHostBuild']}
+    # A theme somebody made: double-clicked, it goes into the library and on.
+    theme = 'com.silkrd.uma.theme'
+    info['UTExportedTypeDeclarations'] = [{
+        'UTTypeIdentifier': theme, 'UTTypeDescription': 'AUV Theme', 'UTTypeConformsTo': ['public.data'],
+        'UTTypeTagSpecification': {'public.filename-extension': ['auvtheme']}}]
+    info['CFBundleDocumentTypes'] = [{
+        'CFBundleTypeName': 'AUV Theme', 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'Owner',
+        'LSItemContentTypes': [theme]}]
+    write_settings_dock(source, settings, info)
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(info, sort_keys=True))
     (app / 'Contents/Info.plist').chmod(0o644)
     reports = {name: release_executable_report(path, sdk_version, rc['MinimumSystemVersion'])

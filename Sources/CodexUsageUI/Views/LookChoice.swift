@@ -4,7 +4,8 @@ import SwiftUI
 /// own ground, its name right beneath. The one in use has a frame and wears
 /// its material; the others step back until they are chosen.
 struct LookChoice: View {
-    let chosen: AUVLook
+    /// Nil while the person's own themes are in use.
+    let chosen: AUVLook?
     let title: (AUVLook) -> String
     let choose: (AUVLook) -> Void
     @Environment(\.colorScheme) private var colorScheme
@@ -88,5 +89,70 @@ struct LookChoice: View {
                 .foregroundStyle(AUVLookMark<Text>.ink(matter, isDark: isDark) ?? AUVLookPalette.ink(isDark: isDark).opacity(isOn ? 1 : 0.6))
         }
         .frame(width: 92, height: Self.nameHeight)
+    }
+}
+
+/// Under the three looks, and not one of them: the person's own ("我"), as
+/// their cards look now, with the way into its editor.
+struct OwnLookChoice: View {
+    let isOn: Bool
+    let isChinese: Bool
+    let choose: () -> Void
+    @ObservedObject private var themes = AUVThemeStore.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let isDark = colorScheme == .dark, shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(spacing: 8) {
+            Button(action: choose) {
+                GeometryReader { proxy in
+                    let width = max(0, (proxy.size.width - 18 - 12) / 3)
+                    HStack(spacing: 6) {
+                        ForEach(["claude", "codex", "gemini"], id: \.self) { agent in
+                            card(agent, CGSize(width: width, height: 40), five: agent == "claude" ? 78 : agent == "codex" ? 64 : 16)
+                        }
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                }
+                .frame(height: 58)
+                .background(isDark ? Color(white: 0.13) : Color(red: 0.90, green: 0.92, blue: 0.95))
+                .clipShape(shape)
+                .overlay { shape.strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5) }
+                .opacity(isOn ? 1 : 0.6)
+                .overlay { if isOn { shape.inset(by: -3).strokeBorder(AUVLookPalette.accent(isDark: isDark), lineWidth: AUVLook.current == .brutalist ? 3 : 2) } }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(isChinese ? "我，自己的主题" : "Me, your own theme")
+            .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+            .accessibilityIdentifier("uma.settings.appearance.own")
+            HStack(spacing: 10) {
+                Text(isChinese ? "我" : "Me").font(.system(size: 13, weight: isOn ? .semibold : .regular))
+                    .foregroundStyle(AUVLookPalette.ink(isDark: isDark).opacity(isOn ? 1 : 0.6))
+                Text(isChinese ? "颜色、字体、角色和布局都自己定" : "Your own colours, type, characters and layout")
+                    .font(AUVType.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+                Button(isChinese ? "主题编辑器…" : "Theme Editor…") {
+                    choose()
+                    themes.showEditor()
+                }
+                .fixedSize()
+                .accessibilityIdentifier("uma.settings.appearance.themes")
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder private func card(_ agent: String, _ size: CGSize, five: Double) -> some View {
+        let reading = UsageGaugeReading(lead: .fiveHour, primary: UsageGaugeWindow(remainingPercent: five),
+                                        secondary: UsageGaugeWindow(remainingPercent: 70), isOutdated: false)
+        // What it would be, also while another look is in use.
+        if let theme = themes.themes.theme(for: agent) ?? (themes.hasOwn ? nil : AUVTheme()) {
+            AUVThemedCard(theme: theme, reading: reading, providerID: agent, size: size, title: nil,
+                          primaryResetText: "", secondaryText: "", statusColor: nil, showsLogo: true)
+        } else {
+            UsageGaugeCard(reading: reading, providerID: agent, size: size, primaryResetText: "", secondaryText: "", look: .standard)
+        }
     }
 }

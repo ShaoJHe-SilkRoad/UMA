@@ -77,6 +77,8 @@ codesign --verify --deep --strict "$app/Contents/Library/SafariBridge/AUV Safari
 for helper in ClaudeStatusLineRelay HESectoriumControl AUVChromeBridge; do
   codesign --force --options runtime --timestamp --sign "$IDENTITY" --identifier "$helper" "$app/Contents/Helpers/$helper"
 done
+codesign --force --options runtime --timestamp --sign "$IDENTITY" --identifier com.silkrd.uma.settings \
+  "$app/Contents/Helpers/AUVSettings.app"
 codesign --force --options runtime --timestamp --sign "$IDENTITY" --identifier com.silkrd.uma \
   --entitlements "$out/signing-entitlements.plist" "$app"
 codesign --verify --deep --strict "$app"

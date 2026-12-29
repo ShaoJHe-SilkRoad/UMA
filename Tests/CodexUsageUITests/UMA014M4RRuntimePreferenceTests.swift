@@ -318,10 +318,10 @@ struct UMA014M4RRuntimePreferenceTests {
 
         var hosted = try #require(
             controller.assistantPanelForTesting.contentView
-                as? NSHostingView<DesktopAssistantView>
+                as? NSHostingView<DesktopAssistantStageView>
         )
-        #expect(hosted.rootView.showsStatusIndicator == false)
-        #expect(hosted.rootView.showsPercentageRail == false)
+        #expect(hosted.rootView.stage.showsStatusIndicator == false)
+        #expect(hosted.rootView.stage.showsPercentageRail == false)
 
         preferences.set(
             true,
@@ -334,10 +334,10 @@ struct UMA014M4RRuntimePreferenceTests {
 
         hosted = try #require(
             controller.assistantPanelForTesting.contentView
-                as? NSHostingView<DesktopAssistantView>
+                as? NSHostingView<DesktopAssistantStageView>
         )
-        #expect(hosted.rootView.showsStatusIndicator)
-        #expect(hosted.rootView.showsPercentageRail)
+        #expect(hosted.rootView.stage.showsStatusIndicator)
+        #expect(hosted.rootView.stage.showsPercentageRail)
     }
 
     @MainActor

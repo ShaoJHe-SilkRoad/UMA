@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import Foundation
 import CodexUsageUI
@@ -30,6 +31,12 @@ import HESectoriumRuntime
         }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("auv-release-preview-" + UUID().uuidString)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        // --preview-themes=<folder> shows the themes saved there; without it
+        // the Themes pane starts empty, never with the person's own.
+        AUVThemeStore.shared.open(CommandLine.arguments.first { $0.hasPrefix("--preview-themes=") }
+            .map { URL(fileURLWithPath: String($0.dropFirst("--preview-themes=".count)), isDirectory: true) } ?? root.appendingPathComponent("Themes"))
+        // --preview-other-look keeps the themes put away.
+        let wearsOwn = AUVThemeStore.shared.hasOwn && !CommandLine.arguments.contains("--preview-other-look")
         let paths = HESectoriumPaths(root: root.appendingPathComponent("storage"))
         let service = HESectoriumService(paths: paths, backend: PreviewStorage(),
             operationLock: PreviewLock(), installer: HESectoriumInstaller(paths: paths, home: root),
@@ -57,6 +64,8 @@ import HESectoriumRuntime
         // --preview-window=settings shows Global Settings instead of the main window.
         let showsSettings = CommandLine.arguments.contains("--preview-window=settings")
         preferences.set(AUVLook.current.rawValue, for: UMAApplicationPreferenceKeys.look)
+        preferences.set(wearsOwn, for: UMAApplicationPreferenceKeys.ownLook)
+        AUVLookState.shared.apply(from: preferences)
         // --preview-ultra-small shows its settings turned on, at most four agents.
         if CommandLine.arguments.contains("--preview-ultra-small") {
             preferences.set(true, for: UMAApplicationPreferenceKeys.assistantAllowsUltraSmall)
@@ -80,6 +89,26 @@ import HESectoriumRuntime
         if CommandLine.arguments.contains("--preview-window=break") {
             window.contentView = NSHostingView(rootView: AUVBreakReminderView(worked: 3600, language: language) {}.padding(24))
             window.setContentSize(window.contentView?.fittingSize ?? size)
+        // --preview-window=menu shows the drop-down.
+        } else if CommandLine.arguments.contains("--preview-window=menu") {
+            window.contentView = NSHostingView(rootView: QuickPanelSurface(
+                store: store, preferences: preferences, openMain: {}, scanAll: {}, refreshAll: {}, toggleWizard: {}, openSettings: {}, selectAgent: { _ in }
+            ).clipShape(RoundedRectangle(cornerRadius: 14)).padding(24))
+            window.setContentSize(window.contentView?.fittingSize ?? size)
+        // --preview-window=themes shows the theme editor; --preview-tab=<name>
+        // opens it on that tab.
+        } else if CommandLine.arguments.contains("--preview-window=themes") {
+            let editor = NSHostingController(rootView: AUVThemeEditorSurface(
+                language: language, agent: CommandLine.arguments.contains("--preview-agent=claude") ? "claude-code" : "codex",
+                tab: CommandLine.arguments.first { $0.hasPrefix("--preview-tab=") }.map { String($0.dropFirst("--preview-tab=".count)) },
+                state: CommandLine.arguments.first { $0.hasPrefix("--preview-state=") }.flatMap { Int($0.dropFirst("--preview-state=".count)) }))
+            editor.sizingOptions = []
+            window.toolbar = nil
+            window.styleMask.remove(.fullSizeContentView)
+            window.titleVisibility = .visible
+            window.title = AUVThemeEditorSurface.title(language)
+            window.contentViewController = editor
+            window.setContentSize(NSSize(width: 1020, height: asked ?? 700))
         } else if CommandLine.arguments.contains("--preview-window=assistant") {
             // The Desktop Assistant's smaller modes, next to each other.
             let cards = assistantCards(language: language)
@@ -97,6 +126,8 @@ import HESectoriumRuntime
                     pane: CommandLine.arguments.contains("--preview-pane=agents") ? .agents
                         : CommandLine.arguments.contains("--preview-pane=look") ? .look
                         : CommandLine.arguments.contains("--preview-pane=browser") ? .browser
+                        : CommandLine.arguments.contains("--preview-pane=simulator") ? .simulator
+                        : CommandLine.arguments.contains("--preview-pane=look") ? .look
                         : CommandLine.arguments.contains("--preview-pane=assistant") ? .desktopWizard
                         : (CommandLine.arguments.contains("--preview-pane=refresh") ? .refresh : .general)),
                 // Isolated: a throwaway support folder and home, never the user's.
@@ -123,6 +154,84 @@ import HESectoriumRuntime
         appMenu.addItem(withTitle: "Quit Isolated Preview", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         application.mainMenu = menu
         window.center(); window.makeKeyAndOrderFront(nil); application.activate(ignoringOtherApps:true)
+        // --preview-dock: with Settings' own Dock icon, where the helper is there.
+        var dockIcon: SettingsDockIcon?
+        if CommandLine.arguments.contains("--preview-dock") {
+            dockIcon = SettingsDockIcon(isOpen: { [weak window] in window?.isVisible == true || window?.isMiniaturized == true }, show: { [weak window] wish in
+                NSLog("preview: asked for %@", wish.rawValue)
+                window?.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            })
+            dockIcon?.update()
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak dockIcon] _ in
+                DispatchQueue.main.async { MainActor.assumeIsolated { dockIcon?.update() } }
+            }
+        }
+        // --preview-simulator: the real Desktop Assistant beside it, playing
+        // the simulator's example in a loop.
+        let assistant = DesktopAssistantPanelController(defaults: UserDefaults(suiteName: "auv.release-preview")!)
+        var simulated: AnyCancellable?
+        if CommandLine.arguments.contains("--preview-simulator") {
+            // --preview-fill-up: with its buttons, and heard.
+            if CommandLine.arguments.contains("--preview-fill-up") {
+                preferences.set(true, for: UMAApplicationPreferenceKeys.assistantFillUp)
+                assistant.useSounds()
+                UsageSimulator.shared.simulation.agents[1].five = 63
+                UsageSimulator.shared.simulation.agents[3].five = 47
+            }
+            // --preview-minimalist: as capsules.
+            if CommandLine.arguments.contains("--preview-minimalist") {
+                preferences.set("minimalist", for: UMAApplicationPreferenceKeys.assistantDensity)
+            }
+            assistant.bind(preferences: preferences)
+            simulated = UsageSimulator.shared.$cards.sink { assistant.simulate($0) { UsageSimulator.shared.start() } }
+            UsageSimulator.shared.language = language
+            UsageSimulator.shared.simulation.loops = !CommandLine.arguments.contains("--preview-fill-up")
+            UsageSimulator.shared.start()
+            // --preview-filled: and filled up after a while.
+            if CommandLine.arguments.contains("--preview-filled") {
+                Task { await assistant.fillForPreview() }
+            }
+            // --preview-behind: under every other window, out of the way.
+            if CommandLine.arguments.contains("--preview-behind") {
+                for shown in [window, assistant.assistantPanelForTesting] {
+                    shown.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
+                }
+            }
+            // --preview-flow: its liquid as if it were dragged.
+            if CommandLine.arguments.contains("--preview-flow") {
+                Task { await assistant.flowForPreview() }
+            }
+            // --preview-turns: and going through the looks.
+            if CommandLine.arguments.contains("--preview-turns") {
+                Task {
+                    for look in [AUVLook.wabiSabi, .brutalist, .standard] {
+                        try? await Task.sleep(for: .seconds(2.5))
+                        preferences.set(look.rawValue, for: UMAApplicationPreferenceKeys.look)
+                    }
+                }
+            }
+        }
+        // --preview-switches=<n>: goes from one agent to the other that often
+        // and says how long each took, drawing included.
+        if let count = CommandLine.arguments.first(where: { $0.hasPrefix("--preview-switches=") }).flatMap({ Int($0.dropFirst("--preview-switches=".count)) }) {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                var times: [Double] = []
+                for turn in 0..<count {
+                    let start = CACurrentMediaTime()
+                    navigation.selectedAgent = turn % 2 == 0 ? .claude : .codex
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    window.displayIfNeeded()
+                    CATransaction.flush()
+                    times.append((CACurrentMediaTime() - start) * 1000)
+                    try? await Task.sleep(for: .milliseconds(120))
+                }
+                let sorted = times.sorted()
+                print(String(format: "PREVIEW_SWITCHES first %.1f ms, middle %.1f ms, slowest %.1f ms", times.first ?? 0, sorted[sorted.count / 2], sorted.last ?? 0))
+                fflush(stdout)
+            }
+        }
         print("RELEASE_PREVIEW_READY: production views; in-memory preferences; synthetic usage; no providers; storage commands denied")
         // --preview-snapshot=<file.png> writes the window, title bar and
         // traffic lights included, as a PNG and quits: release screenshots
@@ -138,7 +247,7 @@ import HESectoriumRuntime
                 application.terminate(nil)
             }
         }
-        withExtendedLifetime((window,storage,navigation)) { application.run() }
+        withExtendedLifetime((window,storage,navigation,assistant,simulated,dockIcon)) { application.run() }
     }
 }
 extension ReleasePreview {

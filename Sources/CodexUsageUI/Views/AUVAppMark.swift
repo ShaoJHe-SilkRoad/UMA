@@ -3,23 +3,20 @@ import SwiftUI
 /// AUV's app icon simplified for text sizes: the bowing attendant raising a
 /// ruler. Same shapes as the Windows app's AppMark.svg, on its 16-point grid,
 /// drawn in the foreground style so it follows the text beside it.
-struct AUVAppMark: View {
-    var body: some View {
-        Canvas { context, size in
-            let scale = min(size.width, size.height) / 16
-            context.translateBy(x: (size.width - 16 * scale) / 2,
-                                y: (size.height - 16 * scale) / 2)
-            context.scaleBy(x: scale, y: scale)
-            for part in Self.parts {
-                switch part.ink {
-                case .fill:
-                    context.fill(part.path, with: .foreground)
-                case let .stroke(width):
-                    context.stroke(part.path, with: .foreground, lineWidth: width)
-                }
-            }
+///
+/// A shape, not a canvas: a canvas would wake the graphics chip for it.
+struct AUVAppMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width, rect.height) / 16
+        return Self.mark.applying(CGAffineTransform(translationX: rect.midX - 8 * scale, y: rect.midY - 8 * scale).scaledBy(x: scale, y: scale))
+    }
+
+    /// All parts as one outline, so that they never darken where they meet.
+    private static let mark = parts.reduce(Path()) { mark, part in
+        switch part.ink {
+        case .fill: mark.union(part.path)
+        case let .stroke(width): mark.union(part.path.strokedPath(StrokeStyle(lineWidth: width)))
         }
-        .accessibilityHidden(true)
     }
 
     private enum Ink {

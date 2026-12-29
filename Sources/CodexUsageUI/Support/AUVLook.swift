@@ -45,8 +45,21 @@ public final class AUVLookState: ObservableObject {
     public static let shared = AUVLookState()
     @Published public private(set) var look: AUVLook = AUVLook.current
 
-    public func apply(_ look: AUVLook) {
+    /// The last change a person made, for cards to show on their way over.
+    private(set) var turn: AUVLookTurn?
+
+    /// The look a person chose, or their own themes. Those stand on their own:
+    /// nothing of the three looks shows through, so Standard lies beneath.
+    public func apply(from preferences: ApplicationPreferences, turning: Bool = false) {
+        let isOwn = preferences.value(for: UMAApplicationPreferenceKeys.ownLook)
+        AUVThemeStore.shared.wear(isOwn)
+        apply(isOwn ? .standard : AUVLook(rawValue: preferences.value(for: UMAApplicationPreferenceKeys.look)) ?? .standard, turning: turning)
+    }
+
+    /// `turning` when a person has just chosen it, not at launch.
+    public func apply(_ look: AUVLook, turning: Bool = false) {
         guard AUVLook.current != look || self.look != look else { return }
+        turn = turning ? AUVLookTurn(from: AUVLook.current, to: look, date: Date()) : nil
         AUVLook.current = look
         self.look = look
     }
@@ -298,10 +311,23 @@ struct AUVQuietSwitchStyle: ToggleStyle {
 /// square slab of concrete inside a 1 pt rule.
 struct AUVLookModuleSurface: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.auvThemePage) private var page
     var cornerRadius: CGFloat = 14
 
     func body(content: Content) -> some View {
         let isDark = colorScheme == .dark
+        if let page {
+            content
+                .background(page.panel.color)
+                .clipShape(page.shape)
+                .overlay(page.shape.strokeBorder(page.line.color.opacity(0.7), lineWidth: 1))
+        } else {
+            look(content, isDark)
+        }
+    }
+
+    @ViewBuilder
+    private func look(_ content: Content, _ isDark: Bool) -> some View {
         switch AUVLook.current {
         case .standard:
             content.modifier(UsageGaugeSurface(cornerRadius: cornerRadius))
@@ -320,9 +346,12 @@ struct AUVLookModuleSurface: ViewModifier {
 /// A text link: the system link style; an underlined ink link in the packs.
 private struct AUVLinkStyle: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.auvThemePage) private var page
 
     func body(content: Content) -> some View {
-        if AUVLook.current.isStandard {
+        if let page {
+            content.buttonStyle(.plain).foregroundStyle(page.accent.color)
+        } else if AUVLook.current.isStandard {
             content.buttonStyle(.link)
         } else {
             content
@@ -370,10 +399,11 @@ struct AUVLookMinimalCapsule<Content: View>: View {
             AUVLookPalette.surface(.wabiSabi, isDark: isDark)
             if showsLevel {
                 Group {
-                    Rectangle()
-                        .fill(AUVLookPalette.dye(live(reading.primaryTier, reading.primary?.remainingPercent),
-                                                 isDark: isDark).opacity(isDark ? 0.40 : 0.36))
-                        .frame(width: w * lead, height: h - 4)
+                    let dye = AUVLookPalette.dye(live(reading.primaryTier, reading.primary?.remainingPercent), isDark: isDark)
+                    UsageFlowingLevel(edge: UsageFlowEdge(look: .wabiSabi, start: 0, front: reading.isOutdated ? 0 : w * lead, width: w, height: h - 4,
+                                                          color: dye.opacity(isDark ? 0.40 : 0.36), strong: dye, isSmall: true)) {
+                        Rectangle().fill(dye.opacity(isDark ? 0.40 : 0.36)).frame(width: w * lead, height: h - 4)
+                    }
                     Rectangle()
                         .fill(AUVLookPalette.dye(live(reading.barTier, reading.secondary?.remainingPercent),
                                                  isDark: isDark).opacity(isDark ? 0.62 : 0.56))
@@ -412,8 +442,10 @@ struct AUVLookMinimalCapsule<Content: View>: View {
                         Rectangle().strokeBorder(tierColor, lineWidth: 1)
                             .frame(width: max(2, inner * lead), height: 4)
                     } else {
-                        Rectangle().fill(tierColor)
-                            .frame(width: inner * lead, height: 4)
+                        UsageFlowingLevel(edge: UsageFlowEdge(look: .brutalist, start: 0, front: inner * lead, width: inner, height: 4,
+                                                              color: tierColor, strong: tierColor, isSmall: true)) {
+                            Rectangle().fill(tierColor).frame(width: inner * lead, height: 4)
+                        }
                     }
                 }
                 .offset(x: rule, y: h - rule - 6)

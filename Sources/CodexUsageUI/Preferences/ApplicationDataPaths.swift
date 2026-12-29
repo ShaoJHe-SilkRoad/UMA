@@ -41,6 +41,8 @@ public struct ApplicationDataPaths: Equatable, Sendable {
         if let url { paths.snapshotOverride = url }
         return paths
     }
+    /// The person's own card themes and their pictures.
+    public var themesURL: URL { rootURL.appendingPathComponent("Themes", isDirectory: true) }
     var codexLedgerURL: URL { rootURL.appendingPathComponent("token-cost-ledger.json") }
     var browserCacheURL: URL {
         rootURL.appendingPathComponent("ClaudeBrowserIntegration", isDirectory: true)

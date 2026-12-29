@@ -209,6 +209,42 @@ extension AntigravityCLIClientDependencies {
     }
 }
 
+/// One state of a file on disk. Any write, replacement or change of its
+/// attributes gives another: the system itself sets the change time.
+struct AntigravityFileStamp: Equatable, Sendable {
+    let device: Int64, inode: UInt64, size: Int64, mode: UInt32, owner: UInt32
+    let modified: [Int], changed: [Int]
+
+    init(_ info: stat) {
+        device = Int64(info.st_dev)
+        inode = UInt64(info.st_ino)
+        size = Int64(info.st_size)
+        mode = UInt32(info.st_mode)
+        owner = info.st_uid
+        modified = [info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec]
+        changed = [info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec]
+    }
+}
+
+/// Checking the signature hashes the whole program, well over 100 MB, and
+/// each reading asked for it twice. A signature that checked out stands
+/// until the file changes; one that did not is checked again every time.
+final class AntigravitySignatureMemory: @unchecked Sendable {
+    static let shared = AntigravitySignatureMemory()
+    private let lock = NSLock()
+    private var known: (stamp: AntigravityFileStamp, team: String)?
+
+    func team(of stamp: AntigravityFileStamp, check: () -> String?) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let known, known.stamp == stamp { return known.team }
+        known = nil
+        guard let team = check() else { return nil }
+        known = (stamp, team)
+        return team
+    }
+}
+
 private enum AntigravityExecutableInspector {
     static func inspect(_ url: URL) throws -> AntigravityExecutableIdentity {
         guard url.path == AntigravityReadOnlyCLIClient.executablePath else {
@@ -230,7 +266,7 @@ private enum AntigravityExecutableInspector {
         }
         return AntigravityExecutableIdentity(
             canonicalURL: canonicalURL,
-            signingTeamIdentifier: signingTeamIdentifier(url),
+            signingTeamIdentifier: AntigravitySignatureMemory.shared.team(of: AntigravityFileStamp(info)) { signingTeamIdentifier(url) },
             architecture: try architecture(url),
             ownerUID: info.st_uid,
             mode: info.st_mode & 0o7777

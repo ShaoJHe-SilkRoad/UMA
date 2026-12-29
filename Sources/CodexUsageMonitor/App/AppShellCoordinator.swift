@@ -187,10 +187,13 @@ final class AppShellCoordinator {
     private let statusBarController: StatusBarController
     private let mainWindowController: MainWindowController
     private let settingsWindowController: SettingsWindowController
+    private let themeEditorWindowController = ThemeEditorWindowController()
     private let assistantController: DesktopAssistantPanelController
     private var commandRouter: ApplicationMenuController!
     private var runtime: UsageMonitorRuntime?
     private var assistantStoreObserver: AnyCancellable?
+    private var simulatorObserver: AnyCancellable?
+    private var simulatorRefreshObserver: AnyCancellable?
     private var appearancePreferenceObservation: ApplicationPreferences.Observation?
     private var lifecyclePreferenceObservation: ApplicationPreferences.Observation?
     private var breakCardsObserver: AnyCancellable?
@@ -199,6 +202,10 @@ final class AppShellCoordinator {
     private var breakSleepObservers: [AnyCancellable] = []
     private let breakPanel = BreakReminderPanelController()
     private var windowCloseObservations: [NSObjectProtocol] = []
+    private var settingsDockIcon: SettingsDockIcon?
+    private var waitingThemes: [URL] = []
+    /// Settings or the theme editor, whichever was in front last.
+    private var lastSettingsWish = SettingsDockIcon.Wish.settings
     private var hasStarted = false
     private var isTornDown = false
 
@@ -231,6 +238,7 @@ final class AppShellCoordinator {
         windowCloseObservations = [
             mainWindowController.window,
             settingsWindowController.window,
+            themeEditorWindowController.window,
         ].compactMap { window in
             guard let window else { return nil }
             return NotificationCenter.default.addObserver(
@@ -259,6 +267,13 @@ final class AppShellCoordinator {
     func attach(runtime: UsageMonitorRuntime) {
         guard self.runtime == nil, !isTornDown else { return }
         self.runtime = runtime
+        AUVThemeStore.shared.open(runtime.dataPaths.themesURL)
+        AUVThemeStore.shared.showEditor = { [weak self] in self?.showThemeEditor() }
+        AUVThemeStore.shared.chooseOwn = { [weak preferences = runtime.preferences] in preferences?.set(true, for: UMAApplicationPreferenceKeys.ownLook) }
+        // Themes made before they were a look of their own stay in use.
+        if AUVThemeStore.shared.hasOwn, !runtime.preferences.contains(UMAApplicationPreferenceKeys.ownLook) {
+            runtime.preferences.set(true, for: UMAApplicationPreferenceKeys.ownLook)
+        }
         UsageBrowserModel.shared.refreshAll = { [weak self] in self?.refreshAllProviders() }
         assistantController.bind(preferences: runtime.preferences)
         let quickActions = QuickPanelActions(
@@ -291,12 +306,19 @@ final class AppShellCoordinator {
             geminiSettings: runtime.geminiSettings,
             antigravitySettings: runtime.antigravitySettings
         )
+        themeEditorWindowController.attach(store: runtime.store)
         observeAppearance(in: runtime.preferences)
         observeLifecyclePreference(in: runtime.preferences)
         applyAppearance(from: runtime.preferences)
         observeAssistantCards(in: runtime.store)
+        assistantController.useSounds()
+        observeSimulator(preferences: runtime.preferences, store: runtime.store)
         updateAssistant(using: runtime.store)
         startBreakReminder(runtime: runtime)
+        startSettingsDockIcon()
+        let waiting = waitingThemes
+        waitingThemes = []
+        openThemes(waiting)
     }
 
     /// Reminders to take a break: off until the person turns them on.
@@ -539,6 +561,64 @@ final class AppShellCoordinator {
         guard !isTornDown else { return }
         resumeMonitoringForWindowPresentation()
         settingsWindowController.showCanonicalWindow()
+        lastSettingsWish = .settings
+        settingsDockIcon?.update()
+    }
+
+    func showThemeEditor() {
+        guard !isTornDown else { return }
+        resumeMonitoringForWindowPresentation()
+        themeEditorWindowController.show()
+        lastSettingsWish = .themes
+        settingsDockIcon?.update()
+    }
+
+    private func startSettingsDockIcon() {
+        settingsDockIcon = SettingsDockIcon(
+            isOpen: { [weak self] in
+                guard let self else { return false }
+                return [settingsWindowController.window, themeEditorWindowController.window].contains { $0?.isVisible == true || $0?.isMiniaturized == true }
+            },
+            show: { [weak self] in self?.show($0) }
+        )
+        if let argument = CommandLine.arguments.first(where: { $0.hasPrefix("--show=") }), let wish = SettingsDockIcon.Wish(rawValue: String(argument.dropFirst(7))) { show(wish) }
+    }
+
+    /// Asked for from Settings' own Dock icon.
+    private func show(_ wish: SettingsDockIcon.Wish) {
+        switch wish {
+        case .themes: showThemeEditor()
+        case .settings: showSettingsWindow()
+        case .front:
+            // The one in front last, unless only the other is still open.
+            let isEditorOpen = themeEditorWindowController.window?.isVisible == true || themeEditorWindowController.window?.isMiniaturized == true
+            let isEditor = themeEditorWindowController.window?.isKeyWindow == true || (lastSettingsWish == .themes && settingsWindowController.window?.isKeyWindow != true)
+            isEditor && isEditorOpen ? showThemeEditor() : showSettingsWindow()
+        }
+    }
+
+    func dockMenu() -> NSMenu? {
+        guard runtime != nil else { return nil }
+        let menu = NSMenu(), zh = runtime?.store.language == .simplifiedChinese
+        for (title, action) in [(zh ? "设置" : "Settings", #selector(openSettingsFromDock)), (zh ? "主题编辑器" : "Theme Editor", #selector(openThemesFromDock))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        return menu
+    }
+    @objc private func openSettingsFromDock() { showSettingsWindow() }
+    @objc private func openThemesFromDock() { showThemeEditor() }
+
+    /// Files may arrive before AUV is ready for them.
+    func openThemes(_ files: [URL]) {
+        guard !files.isEmpty else { return }
+        guard let runtime else { return waitingThemes += files }
+        if !AUVThemeStore.shared.open(files: files) {
+            let alert = NSAlert(), zh = runtime.store.language == .simplifiedChinese
+            alert.messageText = zh ? "有文件不是 AUV 主题，或者已经损坏" : "A file is no AUV theme, or it is damaged"
+            alert.runModal()
+        }
     }
 
     private func recordMainWindowGeometry() {
@@ -568,6 +648,7 @@ final class AppShellCoordinator {
             WebPageSettingsModel.current[agent]?.readForRefreshAll()
         }
         await runtime.store.refresh()
+        assistantController.handRefreshEnded()
     }
 
     func refreshAllProviders() {
@@ -623,26 +704,44 @@ final class AppShellCoordinator {
             .combineLatest(store.$language)
             .sink { [weak self] cards, language in
                 self?.assistantController.update(
-                    cards: cards.map { DesktopAssistantCard(shared: $0, language: language) }
+                    cards: cards.map { DesktopAssistantCard(shared: $0, language: language) },
+                    readAt: Self.readTimes(cards)
                 )
             }
+    }
+
+    /// The simulator reaches the Desktop Assistant and nothing else.
+    private func observeSimulator(preferences: ApplicationPreferences, store: UsageStore) {
+        let simulator = UsageSimulator.shared
+        simulator.attach(preferences)
+        simulatorObserver = simulator.$cards.sink { [weak self] cards in
+            self?.assistantController.simulate(cards) { UsageSimulator.shared.start() }
+        }
+        assistantController.onEndSimulation = { UsageSimulator.shared.setOn(false) }
+        simulatorRefreshObserver = simulator.$refreshed.compactMap { $0 }.sink { [weak self] _ in self?.assistantController.answerSimulatedRefresh() }
     }
 
     private func updateAssistant(using store: UsageStore) {
         assistantController.update(
             cards: store.assistantPresentationCards.map {
                 DesktopAssistantCard(shared: $0, language: store.language)
-            }
+            },
+            readAt: Self.readTimes(store.assistantPresentationCards)
         )
+    }
+
+    private static func readTimes(_ cards: [SharedUsageCardPresentation]) -> [String: Date] {
+        Dictionary(cards.map { ($0.id, $0.readAt ?? $0.capturedAt) }, uniquingKeysWith: { $1 })
     }
 
     private func observeAppearance(in preferences: ApplicationPreferences) {
         appearancePreferenceObservation = preferences.observe { [weak self, weak preferences] change in
             guard change.key == UMAApplicationPreferenceKeys.appearance.name
-                    || change.key == UMAApplicationPreferenceKeys.look.name,
+                    || change.key == UMAApplicationPreferenceKeys.look.name
+                    || change.key == UMAApplicationPreferenceKeys.ownLook.name,
                   let self,
                   let preferences else { return }
-            self.applyAppearance(from: preferences)
+            self.applyAppearance(from: preferences, turning: change.key != UMAApplicationPreferenceKeys.appearance.name)
         }
     }
 
@@ -655,6 +754,7 @@ final class AppShellCoordinator {
     }
 
     private func applicationWindowDidClose() {
+        settingsDockIcon?.update()
         reconcileWindowMonitoringPolicy()
     }
 
@@ -662,6 +762,7 @@ final class AppShellCoordinator {
         guard let runtime else { return }
         let hasVisibleApplicationWindow = mainWindowController.isVisibleForTesting
             || settingsWindowController.isVisibleForTesting
+            || themeEditorWindowController.window?.isVisible == true
         if hasVisibleApplicationWindow
             || runtime.preferences.value(
                 for: UMAApplicationPreferenceKeys.keepMonitoringWhenWindowsClose
@@ -681,7 +782,7 @@ final class AppShellCoordinator {
         }
     }
 
-    private func applyAppearance(from preferences: ApplicationPreferences) {
+    private func applyAppearance(from preferences: ApplicationPreferences, turning: Bool = false) {
         let value = UMAApplicationAppearance(
             rawValue: preferences.value(for: UMAApplicationPreferenceKeys.appearance)
         ) ?? .system
@@ -691,15 +792,15 @@ final class AppShellCoordinator {
         case .dark: NSAppearance(named: .darkAqua)
         }
         // The appearance pack: every window's root redraws with it.
-        AUVLookState.shared.apply(
-            AUVLook(rawValue: preferences.value(for: UMAApplicationPreferenceKeys.look)) ?? .standard
-        )
+        AUVLookState.shared.apply(from: preferences, turning: turning)
     }
 
     func tearDown() {
         guard !isTornDown else { return }
         isTornDown = true
         assistantStoreObserver?.cancel()
+        simulatorObserver?.cancel()
+        simulatorRefreshObserver?.cancel()
         appearancePreferenceObservation?.cancel()
         appearancePreferenceObservation = nil
         lifecyclePreferenceObservation?.cancel()
@@ -718,6 +819,11 @@ final class AppShellCoordinator {
         windowCloseObservations.removeAll()
         mainWindowController.tearDown()
         settingsWindowController.tearDown()
+        AUVThemeStore.shared.showEditor = {}
+        AUVThemeStore.shared.chooseOwn = {}
+        settingsDockIcon?.tearDown()
+        settingsDockIcon = nil
+        themeEditorWindowController.tearDown()
         assistantController.tearDown()
         statusBarController.tearDown()
         commandRouter.tearDown()

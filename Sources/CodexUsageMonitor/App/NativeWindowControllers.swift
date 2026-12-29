@@ -1,5 +1,6 @@
 import AppKit
 import CodexUsageUI
+import Combine
 import SwiftUI
 
 enum MainWindowFramePolicy {
@@ -166,6 +167,91 @@ final class MainWindow: NSWindow, AUVTitlebarDoubleClickHandling {
     }
 }
 
+/// A window's content exists while it is of use: built when the window is
+/// first shown, and let go some time after it closes. Kept behind a closed
+/// window it held some 18 MB and was laid out again at every new reading.
+@MainActor
+final class WindowContentLifetime {
+    /// Long enough that closing and opening again finds everything as it was.
+    static let staysAfterClosing: Duration = .seconds(30)
+
+    private weak var window: NSWindow?
+    private let staysAfterClosing: Duration
+    private var make: (() -> NSViewController)?
+    /// Whether closing would lose something, such as a prompt being written.
+    private var mustStay: () -> Bool = { false }
+    nonisolated(unsafe) private var observer: NSObjectProtocol?
+    private var release: Task<Void, Never>?
+    private(set) var isInstalled = false
+
+    init(window: NSWindow, staysAfterClosing: Duration = WindowContentLifetime.staysAfterClosing) {
+        self.window = window
+        self.staysAfterClosing = staysAfterClosing
+        observer = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.windowWillClose() }
+        }
+    }
+
+    deinit {
+        release?.cancel()
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    func setContent(mustStay: @escaping () -> Bool = { false }, _ make: @escaping () -> NSViewController) {
+        self.make = make
+        self.mustStay = mustStay
+        if window?.isVisible == true { install() }
+    }
+
+    /// Called before the window is shown.
+    func install() {
+        release?.cancel()
+        release = nil
+        guard !isInstalled, let window, let make else { return }
+        // A hosting controller sizes the window to its content as it is
+        // installed; the frame belongs to the person.
+        let frame = window.frame
+        window.contentViewController = make()
+        window.setFrame(frame, display: false)
+        isInstalled = true
+    }
+
+    func tearDown() {
+        release?.cancel()
+        release = nil
+        make = nil
+        isInstalled = false
+    }
+
+    private func windowWillClose() {
+        guard isInstalled else { return }
+        release?.cancel()
+        release = Task { [weak self, staysAfterClosing] in
+            try? await Task.sleep(for: staysAfterClosing)
+            guard !Task.isCancelled else { return }
+            self?.letGo()
+        }
+    }
+
+    private func letGo() {
+        release = nil
+        guard isInstalled, make != nil, let window, !window.isVisible, !window.isMiniaturized, !mustStay() else { return }
+        let frame = window.frame
+        window.contentViewController = NSViewController(view: NSView())
+        window.setFrame(frame, display: false)
+        isInstalled = false
+    }
+}
+
+private extension NSViewController {
+    convenience init(view: NSView) {
+        self.init(nibName: nil, bundle: nil)
+        self.view = view
+    }
+}
+
 struct MainWindowGeometrySnapshot: Equatable {
     let frame: NSRect
     let contentRect: NSRect
@@ -185,10 +271,13 @@ final class MainWindowController: NSWindowController {
 
     private var attachedStore: UsageStore?
     private let navigation = MainSurfaceNavigationState()
+    private let sectoriumStoreLifetime = MainSectoriumStoreLifetime()
+    private let content: WindowContentLifetime
 
     init(
         autosaveName: String = Layout.autosaveName,
-        restoresSavedFrame: Bool = true
+        restoresSavedFrame: Bool = true,
+        contentStaysAfterClosing: Duration = WindowContentLifetime.staysAfterClosing
     ) {
         let window = MainWindow(
             contentRect: NSRect(origin: .zero, size: MainWindowFramePolicy.normalContentSize),
@@ -228,6 +317,7 @@ final class MainWindowController: NSWindowController {
             rootView: NativeShellStartingView(title: "AUV")
         ))
         window.setFrame(frameBeforeStartingHost, display: false)
+        content = WindowContentLifetime(window: window, staysAfterClosing: contentStaysAfterClosing)
         super.init(window: window)
         window.titlebarBackgroundDoubleClick = { [weak self, weak window] in
             guard let self, let window else { return }
@@ -257,10 +347,6 @@ final class MainWindowController: NSWindowController {
         antigravitySettings: AntigravitySettingsModel? = nil
     ) {
         guard attachedStore == nil else { return }
-        // NSHostingController may negotiate its minimum content size while it
-        // is installed. Preserve a restored/user-resized outer frame across
-        // that hosting transition rather than letting it collapse to minimum.
-        let frameBeforeHosting = window?.frame
         attachedStore = store
         let root = MainWindowRootView(
             store: store,
@@ -278,18 +364,19 @@ final class MainWindowController: NSWindowController {
             promptPreferences: promptPreferences,
             claudeSettings: claudeSettings,
             geminiSettings: geminiSettings,
-            antigravitySettings: antigravitySettings
+            antigravitySettings: antigravitySettings,
+            sectoriumStoreLifetime: sectoriumStoreLifetime
         )
-        if appStorageDefaults === UserDefaults.standard {
-            // Preserve the production hosting type and its existing diagnostics.
-            window?.contentViewController = AUVWindowChrome.adopt(NSHostingController(rootView: root))
-        } else {
-            window?.contentViewController = AUVWindowChrome.adopt(NSHostingController(
-                rootView: root.defaultAppStorage(appStorageDefaults)
-            ))
-        }
-        if let frameBeforeHosting {
-            window?.setFrame(frameBeforeHosting, display: false)
+        // Only the Agents page can go: the others hold what is being typed.
+        content.setContent(mustStay: { [navigation] in navigation.destination != .agents }) {
+            if appStorageDefaults === UserDefaults.standard {
+                // Preserve the production hosting type and its existing diagnostics.
+                AUVWindowChrome.adopt(NSHostingController(rootView: root))
+            } else {
+                AUVWindowChrome.adopt(NSHostingController(
+                    rootView: root.defaultAppStorage(appStorageDefaults)
+                ))
+            }
         }
     }
 
@@ -307,12 +394,14 @@ final class MainWindowController: NSWindowController {
     func showCanonicalWindow() {
         guard let window else { return }
         repairFrameIfNeeded(window)
+        content.install()
         showWindow(nil)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func tearDown() {
+        content.tearDown()
         window?.orderOut(nil)
         window?.contentViewController = nil
         close()
@@ -388,8 +477,12 @@ final class SettingsWindowController: NSWindowController {
     private var attachedStore: UsageStore?
     private var preferences: ApplicationPreferences?
     private let navigation = GlobalSettingsNavigationState()
+    private let content: WindowContentLifetime
 
-    init(autosaveName: String = Layout.autosaveName) {
+    init(
+        autosaveName: String = Layout.autosaveName,
+        contentStaysAfterClosing: Duration = WindowContentLifetime.staysAfterClosing
+    ) {
         let window = NSWindow(
             contentRect: Layout.defaultFrame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -413,6 +506,7 @@ final class SettingsWindowController: NSWindowController {
             rootView: NativeShellStartingView(title: "Settings")
         )
         window.setFrame(frameBeforeStartingHost, display: false)
+        content = WindowContentLifetime(window: window, staysAfterClosing: contentStaysAfterClosing)
         super.init(window: window)
         // The window controller applies the saved frame once more, without
         // the minimum that `setFrameUsingName` enforces, so this is where an
@@ -466,31 +560,31 @@ final class SettingsWindowController: NSWindowController {
         guard attachedStore == nil else { return }
         attachedStore = store
         self.preferences = preferences
-        let frameBeforeHosting = window?.frame
-        window?.contentViewController = Self.hostingController(
-            rootView: SettingsWindowRootView(
-                preferences: preferences,
-                store: store,
-                navigation: navigation,
-                dataPaths: dataPaths,
-                geminiSettings: geminiSettings,
-                antigravitySettings: antigravitySettings
+        content.setContent { [navigation] in
+            Self.hostingController(
+                rootView: SettingsWindowRootView(
+                    preferences: preferences,
+                    store: store,
+                    navigation: navigation,
+                    dataPaths: dataPaths,
+                    geminiSettings: geminiSettings,
+                    antigravitySettings: antigravitySettings
+                )
             )
-        )
-        if let frameBeforeHosting {
-            window?.setFrame(frameBeforeHosting, display: false)
         }
     }
 
     func showCanonicalWindow() {
         guard let window else { return }
         repairFrameIfNeeded(window)
+        content.install()
         showWindow(nil)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func tearDown() {
+        content.tearDown()
         window?.orderOut(nil)
         window?.contentViewController = nil
         close()
@@ -530,6 +624,56 @@ final class SettingsWindowController: NSWindowController {
         guard !intersectsVisibleScreen else { return }
         window.setFrame(Layout.defaultFrame, display: false)
         window.center()
+    }
+}
+
+/// The theme editor: a window of its own, beside whatever it changes.
+@MainActor
+final class ThemeEditorWindowController: NSWindowController {
+    static let size = NSSize(width: 1020, height: 700), minimum = NSSize(width: 880, height: 520)
+    private let content: WindowContentLifetime
+    private var languageObserver: AnyCancellable?
+
+    init(autosaveName: String = "AUV.ThemeEditorWindow", contentStaysAfterClosing: Duration = WindowContentLifetime.staysAfterClosing) {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              backing: .buffered, defer: true)
+        window.contentMinSize = Self.minimum
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.center()
+        window.setFrameUsingName(autosaveName)
+        window.setFrameAutosaveName(autosaveName)
+        // Its pictures go soon after it closes.
+        content = WindowContentLifetime(window: window, staysAfterClosing: contentStaysAfterClosing)
+        super.init(window: window)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func attach(store: UsageStore) {
+        languageObserver = store.$language.removeDuplicates().sink { [weak self] in self?.window?.title = AUVThemeEditorSurface.title($0) }
+        content.setContent { [weak store] in
+            guard let store else { return NSViewController() }
+            let controller = NSHostingController(rootView: AUVThemeEditorSurface(language: store.language, languages: store.$language.eraseToAnyPublisher()))
+            controller.sizingOptions = []
+            return controller
+        }
+    }
+
+    func show() {
+        content.install()
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func tearDown() {
+        languageObserver = nil
+        content.tearDown()
+        window?.orderOut(nil)
+        window?.contentViewController = nil
+        close()
     }
 }
 

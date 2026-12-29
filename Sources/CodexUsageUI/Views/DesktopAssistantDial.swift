@@ -6,6 +6,8 @@ struct DesktopAssistantDial: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
+    @ObservedObject private var themes = AUVThemeStore.shared
+
     let card: DesktopAssistantCard
     let appearanceOverride: DesktopAssistantAppearanceOverride?
     let showsLogo: Bool
@@ -20,12 +22,21 @@ struct DesktopAssistantDial: View {
     }
 
     var body: some View {
+        if let gauge = card.gauge {
+            UsageGaugeMover(agent: card.id, reading: gauge) { dial($0?.reading ?? gauge, moving: $0 != nil) }
+        } else {
+            dial(nil, moving: false)
+        }
+    }
+
+    private func dial(_ gauge: UsageGaugeReading?, moving: Bool) -> some View {
         ZStack {
-            if showsLevel { level }
-            Text(Self.figure(card))
+            if showsLevel { level(gauge) }
+            Text(moving && gauge?.lead != .credits && card.gauge?.primaryValueText.replacingOccurrences(of: "%", with: "") == Self.figure(card)
+                 ? (gauge?.primaryValueText.replacingOccurrences(of: "%", with: "") ?? "") : Self.figure(card))
                 .font(figureFont)
                 .foregroundStyle(isLow && card.gauge?.lead == .credits
-                                 ? AUVLookPalette.lowFigure(isDark: isDark) : AUVLookPalette.ink(isDark: isDark))
+                                 ? AUVLookPalette.lowFigure(isDark: isDark) : inkColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .frame(width: d * 0.66)
@@ -48,6 +59,19 @@ struct DesktopAssistantDial: View {
     }
 
     private var isLow: Bool { card.isRunningLow }
+
+    /// A dial has room for a theme's colours and icon only.
+    private var palette: AUVThemePalette? {
+        themes.theme(for: card.id).map { theme in
+            AUVThemePalette(theme: theme, isDark: theme.shade == .dark || (theme.shade == .system && isDark), hue: themes.info(theme.art)?.hue)
+        }
+    }
+    private var inkColor: Color {
+        guard let palette else { return AUVLookPalette.ink(isDark: isDark) }
+        if let own = AUVThemeColor(hex: palette.inks.figure) { return own.color }
+        // Whichever the ground carries, whatever colour a person gave it.
+        return Color(cgColor: (palette.ground.luminance > 0.3 ? AUVThemePalette.nearBlack : AUVThemePalette.nearWhite).cg())
+    }
 
     /// The figure without its percent sign: the dial already says it is a
     /// level, and at this size the digits need the room.
@@ -90,19 +114,19 @@ struct DesktopAssistantDial: View {
 
     // MARK: Level
 
-    private var fraction: Double? { card.gauge?.primaryFraction ?? card.tintFraction }
-    private var tier: UsageGaugeTier {
-        guard let gauge = card.gauge else { return .forRemaining(card.remainingPercent) }
+    private func tier(_ gauge: UsageGaugeReading?) -> UsageGaugeTier {
+        guard let gauge else { return .forRemaining(card.remainingPercent) }
         // Credits with no full scale have no level: a whole ring in the
         // capsule's blue, unless few are left.
         return gauge.lead == .credits && gauge.primaryFraction == nil && !gauge.creditsAreLow ? .unlimited : gauge.primaryTier
     }
 
-    private var level: some View {
+    private func level(_ gauge: UsageGaugeReading?) -> some View {
+        let tier = tier(gauge)
         let width = d * 0.085
         let style = StrokeStyle(lineWidth: width, lineCap: AUVLook.current == .brutalist ? .butt : .round)
-        let color = AUVLookPalette.tier(tier, isDark: isDark)
-        let shown = fraction ?? (card.gauge?.lead == .credits ? 1 : 0)
+        let color = palette.map { Color(cgColor: $0.frame(tier).cg()) } ?? AUVLookPalette.tier(tier, isDark: isDark)
+        let shown = gauge?.primaryFraction ?? card.tintFraction ?? (gauge?.lead == .credits ? 1 : 0)
         func arc(_ from: Double, _ to: Double) -> some Shape {
             Circle().inset(by: width).trim(from: Self.sweep * from, to: Self.sweep * to)
         }
@@ -121,7 +145,9 @@ struct DesktopAssistantDial: View {
 
     @ViewBuilder
     private var ground: some View {
-        if let surface = AUVLookPalette.surface(isDark: isDark) {
+        if let palette {
+            Color(cgColor: palette.ground.cg(usesReduceTransparency ? 1 : palette.theme.groundOpacity / 100))
+        } else if let surface = AUVLookPalette.surface(isDark: isDark) {
             surface
         } else if usesReduceTransparency {
             Color(nsColor: .windowBackgroundColor)
@@ -135,7 +161,7 @@ struct DesktopAssistantDial: View {
     private var logoTint: Color {
         switch card.connectionState {
         case .connected:
-            card.sourceMark == .manual ? .secondary
+            palette != nil ? inkColor : card.sourceMark == .manual ? .secondary
                 : AgentConnectionIndicatorPalette.connected(isDark: isDark, increasedLightContrast: true)
         case .reconnecting, .stale: .orange
         case .disconnected, .unavailable: .secondary

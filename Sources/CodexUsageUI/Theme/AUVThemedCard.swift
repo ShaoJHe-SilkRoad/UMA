@@ -1,0 +1,321 @@
+import SwiftUI
+
+/// A card in a person's own theme, in place of `UsageGaugeCardFace`.
+struct AUVThemedCard: View {
+    let theme: AUVTheme
+    let reading: UsageGaugeReading
+    let providerID: String
+    let size: CGSize
+    let title: String?
+    let primaryResetText: String
+    let secondaryText: String
+    let statusColor: Color?
+    let showsLogo: Bool
+
+    @ObservedObject private var cheer = UsageCheer.shared
+    @Environment(\.auvThemeCheers) private var cheers
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.auvThemeCardGround) private var ground
+    @Environment(\.auvThemeScheme) private var scheme
+
+    var body: some View {
+        UsageGaugeMover(agent: providerID, reading: reading, look: .standard) { moment in
+            AUVThemePicture(scene: scene(moment), glint: moment.flatMap { $0.kind == .glint ? $0 : nil })
+        }
+    }
+
+    private func scene(_ moment: UsageGaugeMoment?) -> AUVThemeScene {
+        let reading = moment?.reading ?? reading
+        var scene = AUVThemeScene(theme: theme, size: size)
+        let isDark = theme.shade == .dark || (theme.shade == .system && scheme ?? (colorScheme == .dark))
+        if theme.inks(isDark).ground.isEmpty, let ground { scene.theme.groundColor = ground.hex }
+        scene.providerID = providerID
+        scene.showsLogo = showsLogo
+        scene.trouble = .init(statusColor: statusColor, isDark: colorScheme == .dark)
+        scene.title = title
+        scene.reset = primaryResetText
+        scene.resetIsTime = reading.lead == .fiveHour || reading.lead == .sevenDay
+        scene.secondReset = secondaryText
+        scene.take(reading, moment, cheers: cheers || cheer.holds(providerID))
+        return scene
+    }
+}
+
+/// The Minimalist capsule in a person's own theme.
+struct AUVThemedCapsule: View {
+    let theme: AUVTheme
+    let reading: UsageGaugeReading
+    let providerID: String
+    let size: CGSize
+    let value: String
+    let statusColor: Color?
+    let showsLogo: Bool
+    let showsLevel: Bool
+    let moment: UsageGaugeMoment?
+
+    @ObservedObject private var cheer = UsageCheer.shared
+    @Environment(\.auvThemeCheers) private var cheers
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        var scene = AUVThemeScene(kind: .capsule, theme: theme, size: size)
+        scene.providerID = providerID
+        scene.showsLogo = showsLogo
+        scene.showsLevel = showsLevel
+        scene.trouble = .init(statusColor: statusColor, isDark: colorScheme == .dark)
+        scene.take(reading, moment, cheers: cheers || cheer.holds(providerID))
+        scene.value = value
+        return AUVThemePicture(scene: scene)
+    }
+}
+
+extension AUVThemeScene {
+    mutating func take(_ reading: UsageGaugeReading, _ moment: UsageGaugeMoment?, cheers: Bool = false) {
+        value = reading.primaryValueText
+        unit = reading.lead == .unlimited ? "API" : reading.primaryLabel
+        week = reading.secondaryValueText
+        share = reading.primaryFraction
+        weekShare = reading.barFraction
+        tier = reading.primaryTier
+        weekTier = reading.barTier
+        isSingle = reading.lead == .sevenDay || reading.lead == .unlimited || reading.lead == .unavailable
+        pose = Self.pose(reading, cheers: cheers)
+        if let moment, moment.isRefill {
+            heat = moment.heat
+            seconds = moment.seconds
+        }
+    }
+
+    /// Plenty, half, nearly out, as the colours divide them; cheering only
+    /// from the reading that filled it up to the next.
+    static func pose(_ reading: UsageGaugeReading, cheers: Bool = false) -> Int {
+        if cheers, !reading.isOutdated, reading.lead != .unavailable { return 3 }
+        switch reading.lead {
+        case .unlimited: return 0
+        case .unavailable: return 2
+        case .fiveHour, .sevenDay, .credits:
+            guard let percent = reading.primary?.remainingPercent else { return reading.creditsAreLow ? 2 : 0 }
+            return percent > 50 ? 0 : percent >= 20 ? 1 : 2
+        }
+    }
+}
+
+extension AUVThemeScene.Trouble {
+    /// The colour a card would give the logo, back to what it means.
+    init(statusColor: Color?, isDark: Bool) {
+        switch statusColor {
+        case .some(.red): self = .failed
+        case .some(.orange): self = .waiting
+        case .some(.secondary): self = .off
+        default: self = .none
+        }
+    }
+}
+
+/// One scene as a picture; while its panel is dragged, as three with a
+/// flowing level between them.
+struct AUVThemePicture: View {
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.auvUsageFlow) private var flow
+    @Environment(\.auvThemeScheme) private var scheme
+    @Environment(\.auvThemeMoves) private var moves
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var store = AUVThemeStore.shared
+
+    var scene: AUVThemeScene
+    var glint: UsageGaugeMoment?
+
+    var body: some View {
+        let scene = finished
+        Group {
+            if let flow, scene.heat == 0 {
+                Flowing(flow: flow, scene: scene, moves: canMove)
+            } else {
+                Self.resting(scene, moves: canMove)
+            }
+        }
+        .frame(width: scene.size.width, height: scene.size.height, alignment: .topLeading)
+        .overlay {
+            if let glint {
+                UsageGaugeGlint(moment: glint, size: scene.size, ink: .white, isDark: scene.isDark)
+                    .clipShape(RoundedRectangle(cornerRadius: scene.cornerRadius))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// A card that is grey stands still: what it shows is old.
+    private var canMove: Bool {
+        moves && !reduceMotion && scene.heat == 0 && scene.theme.moves && scene.theme.showsCharacter
+            && scene.tier != .outdated && scene.tier != .unavailable && store.info(scene.theme.art)?.hasCharacter == true
+    }
+
+    private var finished: AUVThemeScene {
+        var scene = scene
+        scene.scale = displayScale
+        switch scene.theme.shade {
+        case .system: scene.isDark = scheme ?? (colorScheme == .dark)
+        case .light: scene.isDark = false
+        case .dark: scene.isDark = true
+        }
+        if reduceTransparency { scene.theme.groundOpacity = 100 }
+        return scene
+    }
+
+    private struct Flowing: View {
+        @ObservedObject var flow: UsageFlow
+        let scene: AUVThemeScene
+        let moves: Bool
+
+        var body: some View {
+            if flow.isFlowing, scene.tier != .outdated, let parts = AUVThemePictures.parts(scene, apart: moves) {
+                ZStack(alignment: .topLeading) {
+                    AUVThemePicture.show(parts.back, scene)
+                    UsageFlowingLevel(edge: parts.edge) { AUVThemePicture.show(parts.level, scene) }
+                    if let figure = parts.figure { AUVThemeFigureView(figure: figure, size: scene.size) }
+                    AUVThemePicture.show(parts.front, scene)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: scene.cornerRadius))
+            } else {
+                AUVThemePicture.resting(scene, moves: moves)
+            }
+        }
+    }
+
+    @ViewBuilder static func resting(_ scene: AUVThemeScene, moves: Bool) -> some View {
+        if moves, let layers = AUVThemePictures.layers(scene) {
+            ZStack(alignment: .topLeading) {
+                show(layers.back, scene)
+                AUVThemeFigureView(figure: layers.figure, size: scene.size)
+                show(layers.front, scene)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: scene.cornerRadius))
+        } else {
+            still(scene)
+        }
+    }
+
+    @ViewBuilder static func still(_ scene: AUVThemeScene) -> some View {
+        if let image = AUVThemePictures.whole(scene) { show(image, scene) }
+    }
+
+    static func show(_ image: CGImage, _ scene: AUVThemeScene) -> some View {
+        Image(decorative: image, scale: scene.scale).resizable().interpolation(.none)
+            .frame(width: scene.size.width, height: scene.size.height)
+    }
+}
+
+extension AUVThemeScene {
+    var cornerRadius: CGFloat { Self.cornerRadius(theme, height: size.height, isCapsule: kind == .capsule) }
+
+    static func cornerRadius(_ theme: AUVTheme, height: CGFloat, isCapsule: Bool = false) -> CGFloat {
+        CGFloat(min(theme.radius, isCapsule ? 15 : 18)) * height / (isCapsule ? 30 : 60)
+    }
+}
+
+/// The last few cards as they were drawn, so that a view that only asks
+/// again costs nothing.
+@MainActor
+enum AUVThemePictures {
+    struct Parts {
+        let back, level, front: CGImage
+        let edge: UsageFlowEdge
+        var figure: AUVThemeFigure?
+    }
+
+    private static var kept: [AUVThemeScene: CGImage] = [:], order: [AUVThemeScene] = []
+    // Three pictures a card, so only the newest of each agent.
+    private static var keptParts: [String: (scene: AUVThemeScene, parts: Parts)] = [:]
+    static let most = 16
+
+    static func whole(_ scene: AUVThemeScene) -> CGImage? {
+        if let image = kept[scene] { return image }
+        guard let image = painter(scene)?.paint() else { return nil }
+        // A moving card never looks the same twice.
+        guard scene.heat == 0 else { return image }
+        kept[scene] = image
+        order.append(scene)
+        if order.count > most { kept[order.removeFirst()] = nil }
+        return image
+    }
+
+    struct Layers {
+        let back, front: CGImage
+        let figure: AUVThemeFigure
+    }
+
+    private static var keptLayers: [AUVThemeScene: Layers] = [:], layerOrder: [AUVThemeScene] = []
+
+    /// The card without its character, and the character; nil where there is none.
+    static func layers(_ scene: AUVThemeScene) -> Layers? {
+        if let known = keptLayers[scene] { return known }
+        guard let painter = painter(scene), let images = painter.paintParts(apart: true, flat: true),
+              let back = images[.back], let front = images[.front], let figure = painter.figure else { return nil }
+        let layers = Layers(back: back, front: front, figure: figure)
+        keptLayers[scene] = layers
+        layerOrder.append(scene)
+        if layerOrder.count > most { keptLayers[layerOrder.removeFirst()] = nil }
+        return layers
+    }
+
+    /// Nil where the level's end is not one that can flow.
+    static func parts(_ scene: AUVThemeScene, apart: Bool = false) -> Parts? {
+        if let last = keptParts[scene.providerID], last.scene == scene, (last.parts.figure != nil) == apart { return last.parts }
+        let theme = scene.theme
+        guard theme.texture == .smooth, theme.edge != .soft, theme.fill == .flat, scene.share ?? 0 < 0.995,
+              let painter = painter(scene), let images = painter.paintParts(apart: apart), let end = painter.end,
+              let back = images[.back], let level = images[.level], let front = images[.front] else { return nil }
+        let strong = Color(cgColor: end.color.cg())
+        let parts = Parts(back: back, level: level, front: front, edge: UsageFlowEdge(
+            look: .standard, start: end.start, front: end.front, width: scene.size.width, height: end.height, topRadius: end.radius,
+            color: strong.opacity(theme.fillOpacity / 100), strong: strong, isSmall: scene.kind == .capsule), figure: painter.figure)
+        keptParts[scene.providerID] = (scene, parts)
+        return parts
+    }
+
+    private struct IconKey: Hashable { let art: String; let part: AUVThemeShelf.Part; let turned: Bool; let side: Int }
+    private static var icons: [IconKey: CGImage] = [:]
+
+    /// The character's face or the person's own picture, small; nil where the
+    /// theme keeps the agent's logo.
+    static func icon(_ theme: AUVTheme, side: Int) -> CGImage? {
+        let store = AUVThemeStore.shared
+        guard side > 0, theme.avatar != .logo, let info = store.info(theme.art) else { return nil }
+        let isFace = theme.avatar == .face, pose = info.pose(0)
+        // Before avatars had a picture of their own, the card's icon was used.
+        guard let part: AUVThemeShelf.Part = isFace ? pose.map({ .pose($0) }) : info.hasAvatar == true ? .avatar : info.hasMark ? .mark : nil else { return nil }
+        let key = IconKey(art: theme.art, part: part, turned: isFace && theme.flips != theme.turned[pose ?? 0], side: side)
+        if let known = icons[key] { return known }
+        guard var image = store.shelf?.image(theme.art, part), let pixels = AUVThemePixels(side, side) else { return nil }
+        if isFace { image = image.cropping(to: AUVThemePainter.face(image)) ?? image }
+        let c = pixels.context, full = CGFloat(side), share = full / CGFloat(max(image.width, image.height))
+        if isFace { c.addEllipse(in: CGRect(x: 0, y: 0, width: side, height: side)); c.clip() }
+        if key.turned { c.translateBy(x: full, y: 0); c.scaleBy(x: -1, y: 1) }
+        c.interpolationQuality = .high
+        let size = CGSize(width: CGFloat(image.width) * share, height: CGFloat(image.height) * share)
+        c.draw(image, in: CGRect(x: (full - size.width) / 2, y: (full - size.height) / 2, width: size.width, height: size.height))
+        if icons.count > 32 { icons = [:] }
+        icons[key] = pixels.image
+        return icons[key]
+    }
+
+    /// Nothing flows any more.
+    static func forgetParts() { keptParts = [:] }
+
+    static func forget() {
+        kept = [:]
+        icons = [:]
+        order = []
+        keptLayers = [:]
+        layerOrder = []
+        keptParts = [:]
+        AUVThemePainter.forgetSprites()
+    }
+
+    private static func painter(_ scene: AUVThemeScene) -> AUVThemePainter? {
+        let store = AUVThemeStore.shared
+        return AUVThemePainter(scene, shelf: store.shelf, info: store.info(scene.theme.art))
+    }
+}

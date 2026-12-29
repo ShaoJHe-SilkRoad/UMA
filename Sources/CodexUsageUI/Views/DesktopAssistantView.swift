@@ -796,6 +796,7 @@ public struct DesktopAssistantView: View {
                         DesktopAssistantDial(card: card, appearanceOverride: appearanceOverride,
                                              showsLogo: showsStatusIndicator, showsLevel: showsPercentageRail,
                                              onSelect: onSelectCard)
+                            .transformEnvironment(\.auvUsageMotionCue) { $0.place = place(of: card) }
                     }
                 }
             }
@@ -819,9 +820,14 @@ public struct DesktopAssistantView: View {
                     showsPercentageRail: showsPercentageRail,
                     onSelect: onSelectCard
                 )
+                .transformEnvironment(\.auvUsageMotionCue) { $0.place = place(of: card) }
             }
         }
         .auvLookRoot()
+    }
+
+    private func place(of card: DesktopAssistantCard) -> Int {
+        cards.firstIndex { $0.id == card.id } ?? 0
     }
 }
 
@@ -829,6 +835,7 @@ private struct DesktopAssistantCardView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @ObservedObject private var themes = AUVThemeStore.shared
 
     let card: DesktopAssistantCard
     let density: DesktopAssistantResolvedDensity
@@ -879,14 +886,39 @@ private struct DesktopAssistantCardView: View {
                 secondaryText: UsageGaugeText.secondary(gauge, language: card.language),
                 statusColor: connectionColor
             )
-        } else if let gauge = card.gauge, density == .minimalist, !AUVLook.current.isStandard {
-            AUVLookMinimalCapsule(reading: gauge, size: size, showsLevel: showsPercentageRail) {
-                minimalistContent
-            }
         } else if let gauge = card.gauge, density == .minimalist {
+            let theme = themes.theme(for: card.id)
+            UsageGaugeMover(agent: card.id, reading: gauge, look: theme == nil ? nil : .standard) { moment in
+                if let theme {
+                    AUVThemedCapsule(theme: theme, reading: moment?.reading ?? gauge, providerID: card.id, size: size,
+                                     value: figure(in: moment) ?? card.usageText(for: .minimalist), statusColor: connectionColor,
+                                     showsLogo: showsStatusIndicator, showsLevel: showsPercentageRail, moment: moment)
+                } else {
+                    capsule(moment?.reading ?? gauge, figure: figure(in: moment))
+                }
+            }
+        } else {
+            legacySurface
+        }
+    }
+
+    /// The figure on its way; credits keep their own, short as it is written,
+    /// and so does a card that tells another figure than the gauge's first.
+    private func figure(in moment: UsageGaugeMoment?) -> String? {
+        guard let moment, moment.reading.lead != .credits, card.gauge?.primaryValueText == card.usageText(for: .minimalist) else { return nil }
+        return moment.reading.primaryValueText
+    }
+
+    @ViewBuilder
+    private func capsule(_ gauge: UsageGaugeReading, figure: String?) -> some View {
+        if !AUVLook.current.isStandard {
+            AUVLookMinimalCapsule(reading: gauge, size: size, showsLevel: showsPercentageRail) {
+                minimalistContent(figure)
+            }
+        } else {
             let left = size.height / 2
             let right: CGFloat = 7
-            minimalistContent
+            minimalistContent(figure)
                 .frame(width: size.width, height: size.height)
                 .background {
                     glassBackground
@@ -912,8 +944,6 @@ private struct DesktopAssistantCardView: View {
                         }
                 }
                 .clipShape(UsageGaugeShape(leftRadius: left, rightRadius: right))
-        } else {
-            legacySurface
         }
     }
 
@@ -923,7 +953,7 @@ private struct DesktopAssistantCardView: View {
             case .regular:
                 regularContent
             case .minimalist, .ultraSmall:
-                minimalistContent
+                minimalistContent(nil)
             }
         }
         .frame(width: size.width, height: size.height)
@@ -945,19 +975,19 @@ private struct DesktopAssistantCardView: View {
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
-    private var minimalistContent: some View {
+    private func minimalistContent(_ figure: String?) -> some View {
         HStack(spacing: DesktopAssistantMetrics.minimalistGap) {
             if showsStatusIndicator {
                 sourceMark(diameter: DesktopAssistantMetrics.minimalistConnectionDiameter)
             }
-            minimalistValueLabel
+            minimalistValueLabel(figure)
         }
         .fixedSize(horizontal: true, vertical: false)
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    private var minimalistValueLabel: some View {
-        Text(card.usageText(for: .minimalist))
+    private func minimalistValueLabel(_ figure: String?) -> some View {
+        Text(figure ?? card.usageText(for: .minimalist))
             .frame(width: minimalistMetrics.prefixWidth + minimalistMetrics.valueWidth,
                    alignment: .trailing)
         .font(DesktopAssistantMinimalistTypography.font)

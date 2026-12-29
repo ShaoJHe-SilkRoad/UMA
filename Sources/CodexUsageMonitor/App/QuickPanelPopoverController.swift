@@ -51,6 +51,9 @@ final class QuickPanelPopoverController: NSObject, NSWindowDelegate {
     private let visibilityDidChange: (Bool) -> Void
     private var diagnosticEvent: ((AppShellDiagnosticStage, Bool, String?) -> Void)?
     private var hostedContentView: NSView?
+    /// Builds what the panel shows, the first time it opens: until then it
+    /// costs neither memory nor layout.
+    private var pendingContent: (() -> Void)?
     private var contentObserver: AnyCancellable?
     private var displayPreferenceObservation: ApplicationPreferences.Observation?
     private var hasAttachedContent = false
@@ -126,7 +129,7 @@ final class QuickPanelPopoverController: NSObject, NSWindowDelegate {
         )
         contentObserver = store.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { [weak self] in
-                self?.updateContentSize(repositionIfVisible: true)
+                self?.updateVisibleContentSize()
             }
         }
         displayPreferenceObservation = preferences.observe { [weak self] change in
@@ -134,16 +137,25 @@ final class QuickPanelPopoverController: NSObject, NSWindowDelegate {
                 return
             }
             DispatchQueue.main.async { [weak self] in
-                self?.updateContentSize(repositionIfVisible: true)
+                self?.updateVisibleContentSize()
             }
         }
     }
+
+    /// A closed panel is measured when it opens.
+    private func updateVisibleContentSize() {
+        guard panel.isVisible else { return }
+        updateContentSize(repositionIfVisible: true)
+    }
+
+    var hasContentForTesting: Bool { hostedContentView != nil }
 
     func toggle() { panel.isVisible ? close() : present() }
 
     func present() {
         guard let button = statusItem?.button, button.window != nil else { return }
         guard !panel.isVisible else { return }
+        buildPendingContent()
         updateContentSize(repositionIfVisible: false)
         positionPanel(relativeTo: button)
         NSApp.activate(ignoringOtherApps: true)
@@ -182,6 +194,7 @@ final class QuickPanelPopoverController: NSObject, NSWindowDelegate {
         panel.orderOut(nil)
         panel.contentView = nil
         hostedContentView = nil
+        pendingContent = nil
     }
 
     func markRuntimeAttachmentFailed() {
@@ -251,6 +264,17 @@ final class QuickPanelPopoverController: NSObject, NSWindowDelegate {
     }
 
     private func installContent<Content: View>(_ content: Content) {
+        pendingContent = { [weak self] in self?.buildContent(content) }
+        if panel.isVisible { buildPendingContent() }
+    }
+
+    private func buildPendingContent() {
+        let build = pendingContent
+        pendingContent = nil
+        build?()
+    }
+
+    private func buildContent<Content: View>(_ content: Content) {
         let view = NSHostingView(rootView: content)
         view.frame = NSRect(
             x: 0,

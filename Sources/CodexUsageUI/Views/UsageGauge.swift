@@ -299,12 +299,12 @@ public struct UsageGaugeBackground: View {
                     let width = proxy.size.width * min(1, max(0, fraction))
                     let height = fillHeight ?? proxy.size.height
                     // One flat colour; its end turns with the outline's right corner.
-                    UnevenRoundedRectangle(
-                        topTrailingRadius: max(0, min(rightRadius, width, height)),
-                        style: .continuous
-                    )
-                    .fill(color.opacity(fillOpacity))
-                    .frame(width: width, height: height)
+                    let radius = max(0, min(rightRadius, width, height))
+                    UsageFlowingLevel(edge: UsageFlowEdge(look: .standard, start: 0, front: width, width: proxy.size.width, height: height,
+                                                          topRadius: radius, color: color.opacity(fillOpacity), strong: color, isSmall: true)) {
+                        UnevenRoundedRectangle(topTrailingRadius: radius, style: .continuous)
+                            .fill(color.opacity(fillOpacity)).frame(width: width, height: height)
+                    }
                 }
                 wrapBar(size: proxy.size, isDark: isDark)
             }
@@ -523,8 +523,9 @@ public struct UsageGaugeCardGeometry: Equatable, Sendable {
     }
 }
 
-/// The gauge card itself. Text comes in already formatted.
-public struct UsageGaugeCard: View {
+/// The gauge card at one instant. Text comes in already formatted.
+/// `UsageGaugeCard` shows it, and moves it from one reading to the next.
+public struct UsageGaugeCardFace: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.auvCardOnCanvas) private var onCanvas
 
@@ -548,10 +549,12 @@ public struct UsageGaugeCard: View {
         secondaryText: String,
         statusColor: Color? = nil,
         showsLogo: Bool = true,
-        look: AUVLook? = nil
+        look: AUVLook? = nil,
+        moment: UsageGaugeMoment? = nil
     ) {
         chosenLook = look
-        self.reading = reading
+        self.moment = moment
+        self.reading = moment?.reading ?? reading
         self.providerID = providerID
         self.size = size
         self.title = title
@@ -563,6 +566,9 @@ public struct UsageGaugeCard: View {
 
     /// Set where a look is shown that is not in use.
     private let chosenLook: AUVLook?
+    /// Set while the card moves from one reading to the next.
+    private let moment: UsageGaugeMoment?
+    private var surge: UsageGaugeMoment? { moment.flatMap { $0.isRefill ? $0 : nil } }
     private var look: AUVLook { chosenLook ?? AUVLook.current }
     private var isDark: Bool { colorScheme == .dark }
     private var isSingleBand: Bool { reading.lead == .sevenDay || reading.lead == .unlimited }
@@ -589,6 +595,7 @@ public struct UsageGaugeCard: View {
             }
             .opacity(patina)
             if look == .brutalist { structure(geometry: g) }
+            if surge?.isSlam == true { AUVLookPalette.system(reading.primaryTier, isDark: isDark) }
             if showsLogo { logo(geometry: g) }
             Group {
                 if isSingleBand {
@@ -598,8 +605,12 @@ public struct UsageGaugeCard: View {
                 }
             }
             .opacity(max(0.9, patina))
+            if let moment, moment.kind == .glint {
+                UsageGaugeGlint(moment: moment, size: size, ink: ink, isDark: isDark)
+            }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .offset(x: surge?.jolt ?? 0)
         // Composite first: without it, fills that start at the card's own
         // edge (no logo column) can be drawn outside the rounded clip.
         .compositingGroup()
@@ -698,16 +709,62 @@ public struct UsageGaugeCard: View {
         let fraction = reading.primaryFraction ?? 0
         let percent = reading.primary?.remainingPercent
         return ZStack(alignment: .topLeading) {
-            if reading.primaryFraction != nil {
-                g.fillPath(fraction: fraction).fill(fill(reading.primaryTier, percent: percent, .level))
-                if fraction < 0.995 {
-                    endBlock(CGRect(x: g.levelX, y: 0,
-                                    width: max(0, g.fillEndX(fraction: fraction) - g.levelX),
-                                    height: g.bandHeight),
-                             tier: reading.primaryTier, percent: percent)
+            if let surge {
+                surgeLevel(surge, bounds: g.fillPath(fraction: 1), rest: g.fillPath(fraction: fraction), front: g.fillEndX(fraction: fraction),
+                           height: g.bandHeight, percent: percent)
+            } else if reading.primaryFraction != nil {
+                let front = g.fillEndX(fraction: fraction), height = g.bandHeight - g.seamGap / 2
+                UsageFlowingLevel(edge: flowEdge(start: g.levelX, front: front, height: height,
+                                                 radius: g.endRadius(CGRect(x: g.levelX, y: 0, width: front - g.levelX, height: height)),
+                                                 hasBlock: fraction < 0.995, percent: percent)) {
+                    ZStack(alignment: .topLeading) {
+                        g.fillPath(fraction: fraction).fill(fill(reading.primaryTier, percent: percent, .level))
+                        if fraction < 0.995 {
+                            endBlock(CGRect(x: g.levelX, y: 0, width: max(0, front - g.levelX), height: g.bandHeight),
+                                     tier: reading.primaryTier, percent: percent)
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private static func mix(_ a: Color, _ b: Color, _ share: Double) -> Color {
+        guard share > 0, let from = NSColor(a).usingColorSpace(.sRGB),
+              let to = NSColor(b).usingColorSpace(.sRGB) else { return a }
+        return Color(nsColor: from.blended(withFraction: share, of: to) ?? from)
+    }
+
+    /// A tier's colour without the thinness of a fill.
+    private func strong(_ tier: UsageGaugeTier) -> Color {
+        switch look {
+        case .standard: UsageGaugePalette.color(tier, isDark: isDark)
+        case .wabiSabi: AUVLookPalette.dye(tier, isDark: isDark)
+        case .brutalist: AUVLookPalette.system(tier, isDark: isDark)
+        }
+    }
+
+    /// The level's end, for while the liquid flows. An old reading stands still.
+    private func flowEdge(start: CGFloat, front: CGFloat, height: CGFloat, radius: CGFloat, bottomRadius: CGFloat = 0,
+                          hasBlock: Bool, percent: Double?) -> UsageFlowEdge {
+        UsageFlowEdge(look: look, start: start, front: reading.isOutdated ? start : front, width: size.width, height: height,
+                      topRadius: radius, bottomRadius: bottomRadius,
+                      color: fill(reading.primaryTier, percent: percent, .level),
+                      strong: strong(liveTier(reading.primaryTier, percent: percent)), hasBlock: hasBlock)
+    }
+
+    /// The level on its way up, in the look's own manner.
+    private func surgeLevel(_ surge: UsageGaugeMoment, bounds: Path, rest: Path, front: CGFloat, height: CGFloat,
+                            percent: Double?) -> some View {
+        // Red turns to yellow and yellow to green on the way; Brutalist just changes.
+        let tier = reading.primaryTier, value = percent ?? 0
+        let soon = look == .brutalist ? tier : UsageGaugeTier.forRemaining(min(100, value + 9))
+        let near: Double = (value < 20 ? value - 11 : value - 41) / 9
+        let turn = soon == tier ? 0 : min(1, max(0, near))
+        return UsageGaugeSurge(moment: surge, bounds: bounds, rest: rest, front: front, height: height, width: size.width,
+                               color: Self.mix(fill(tier, percent: percent, .level), fill(soon, percent: percent, .level), turn),
+                               strong: Self.mix(strong(tier), strong(soon), turn), ink: ink)
+            .frame(width: size.width, height: h, alignment: .topLeading)
     }
 
     /// The 7D bar: one L-shaped block in one flat colour. Only the column's
@@ -737,13 +794,22 @@ public struct UsageGaugeCard: View {
     /// Its end turns with the card's corners at the top and bottom right.
     private func singleBandLevel(geometry g: UsageGaugeCardGeometry) -> some View {
         ZStack(alignment: .topLeading) {
-            if let fraction = reading.primaryFraction {
-                g.singlePath(fraction: fraction)
-                    .fill(fill(reading.primaryTier, percent: reading.primary?.remainingPercent, .level))
-                if fraction < 0.995 || reading.lead == .unlimited {
-                    let end = size.width * CGFloat(min(1, max(0, fraction)))
-                    endBlock(CGRect(x: g.levelX, y: 0, width: max(0, end - g.levelX), height: h),
-                             tier: reading.primaryTier, percent: reading.primary?.remainingPercent)
+            if let surge, let fraction = reading.primaryFraction {
+                surgeLevel(surge, bounds: g.singlePath(fraction: 1), rest: g.singlePath(fraction: fraction), front: size.width * CGFloat(min(1, max(0, fraction))),
+                           height: h, percent: reading.primary?.remainingPercent)
+            } else if let fraction = reading.primaryFraction {
+                let end = size.width * CGFloat(min(1, max(0, fraction)))
+                let percent = reading.primary?.remainingPercent, hasBlock = fraction < 0.995 || reading.lead == .unlimited
+                let radius = min(h / 2, g.endRadius(CGRect(x: g.levelX, y: 0, width: max(0, end - g.levelX), height: h)))
+                UsageFlowingLevel(edge: flowEdge(start: g.levelX, front: end, height: h, radius: radius, bottomRadius: radius,
+                                                 hasBlock: hasBlock, percent: percent)) {
+                    ZStack(alignment: .topLeading) {
+                        g.singlePath(fraction: fraction).fill(fill(reading.primaryTier, percent: percent, .level))
+                        if hasBlock {
+                            endBlock(CGRect(x: g.levelX, y: 0, width: max(0, end - g.levelX), height: h),
+                                     tier: reading.primaryTier, percent: percent)
+                        }
+                    }
                 }
             }
         }
@@ -946,6 +1012,7 @@ public struct UsageGaugeCard: View {
                 }
             }
             .padding(.top, -points * 0.14)
+            .scaleEffect(surge?.figureScale ?? 1, anchor: .bottomTrailing)
         }
         .lineLimit(1)
         .fixedSize()

@@ -176,8 +176,10 @@ public final class UsageBrowserModel: ObservableObject {
         var next = chrome
         next.chromeInstalled = chromeIsInstalled()
         next.chromeRunning = chromeIsRunning()
-        next.prepared = installer.isInstalled
         next.connected = installer.folder.isConnected
+        // Compares every file of the extension, so not at each look while it
+        // is there and answering.
+        next.prepared = (next.connected && chrome.connected && chrome.prepared) || installer.isInstalled
         next.extensionVersion = installer.folder.lastSeenExtensionVersion
         next.connectedBefore = next.extensionVersion != nil
         if next.chromeRunning, !next.connected {
