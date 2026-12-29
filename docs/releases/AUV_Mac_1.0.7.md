@@ -2,14 +2,15 @@
 
 **Universal · macOS 14+ · signed and notarized · [中文](#中文)**
 
-[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
+[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122906/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
 
-Version 1.0.7, build 2026122902, with the AUV Safari Bridge 0.15.8 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+Version 1.0.7, build 2026122906, with the AUV Safari Bridge 0.15.8 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
 
-## In the source, not in a download yet
+## New in build 2026122906 (29 December 2026)
 
 - **Larger avatars.** A character's avatar shows the face close up, larger, and level with the name beside it.
 - **Characters change now and then.** With 30% or more left, a character changes between its two calm states every two to five minutes. Sleeping stays for agents that run low, cheering for one that was filled up.
+- The Chrome extension is still 1.3.0 and the Safari Bridge 0.15.8, so there is nothing to set up again.
 
 ## New in build 2026122902 (29 December 2026)
 
@@ -57,7 +58,7 @@ After the update, Safari may ask you to tick the AUV extension again, and to all
 
 ## Verification and limits
 
-All 2,389 Mac tests passed on macOS 27.2 on Apple silicon. The Chrome extension's 37 checks passed for build 2026122401, and the extension has not changed since. Build 2026122320, whose page readers are the same, has read Claude, Gemini and LibTV through Chrome on our Mac. WorkBuddy, Grok and Jimeng were last read with build 2026122319. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple.
+All 2,391 Mac tests passed on macOS 27.2 on Apple silicon. The Chrome extension's 37 checks passed for build 2026122401, and the extension has not changed since. Build 2026122320, whose page readers are the same, has read Claude, Gemini and LibTV through Chrome on our Mac. WorkBuddy, Grok and Jimeng were last read with build 2026122319. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple.
 
 - **Jimeng:** its page gives no total and no reset time, so the card shows only what is left.
 - **Grok:** extra usage you buy is not counted.
@@ -71,14 +72,15 @@ All 2,389 Mac tests passed on macOS 27.2 on Apple silicon. The Chrome extension'
 
 **通用包 · macOS 14 及以上 · 已签名并通过公证**
 
-[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
+[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122906/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
 
-版本 1.0.7，构建号 2026122902，内含 AUV Safari 助手 0.15.8。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+版本 1.0.7，构建号 2026122906，内含 AUV Safari 助手 0.15.8。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
 
-### 源码里已有、还没有提供下载
+### 构建 2026122906 新增（2026 年 12 月 29 日）
 
 - **头像更大。** 角色头像改成脸部特写，更大，也和旁边的名字对齐。
 - **角色会不时换个姿势。** 剩余 30% 以上时，每 2 到 5 分钟在两种平静状态之间换一次。睡觉仍留给快用完的智能体，欢呼仍留给刚加满的。
+- Chrome 扩展仍是 1.3.0，Safari 助手仍是 0.15.8，不用重新设置。
 
 ### 构建 2026122902 新增（2026 年 12 月 29 日）
 
@@ -126,7 +128,7 @@ All 2,389 Mac tests passed on macOS 27.2 on Apple silicon. The Chrome extension'
 
 ### 验证与限制
 
-2,389 项 Mac 测试在 macOS 27.2 的 Apple silicon Mac 上全部通过。Chrome 扩展的 37 项检查在构建 2026122401 上全部通过，之后扩展没有改动；构建 2026122320 已在我们的 Mac 上通过 Chrome 读过 Claude、Gemini 和 LibTV，WorkBuddy、Grok 和即梦上次是用构建 2026122319 读的；读取网页的代码都和这个构建相同。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。
+2,391 项 Mac 测试在 macOS 27.2 的 Apple silicon Mac 上全部通过。Chrome 扩展的 37 项检查在构建 2026122401 上全部通过，之后扩展没有改动；构建 2026122320 已在我们的 Mac 上通过 Chrome 读过 Claude、Gemini 和 LibTV，WorkBuddy、Grok 和即梦上次是用构建 2026122319 读的；读取网页的代码都和这个构建相同。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。
 
 - **即梦：** 网页不给总额和重置时间，卡片只显示剩余。
 - **Grok：** 另外购买的用量不算在内。

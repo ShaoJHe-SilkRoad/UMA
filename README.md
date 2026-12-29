@@ -6,7 +6,7 @@
 
 | Platform | Download | Requirements |
 | --- | --- | --- |
-| macOS | [Download for Mac — 1.0.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg) | macOS 14+ · Apple silicon and Intel · Universal app · DMG · signed and notarized |
+| macOS | [Download for Mac — 1.0.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122906/AUV_Mac_1.0.7_Universal.dmg) | macOS 14+ · Apple silicon and Intel · Universal app · DMG · signed and notarized |
 | Windows | [Download for Windows — 0.18.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v0.18.7-win/AUV_Win_0.18.7.zip) | Windows 11 · x64 · portable ZIP · **unsigned** |
 
 [Install or upgrade](docs/INSTALLATION.md) · [User manual](docs/USER_MANUAL.md) · [Mac release notes](docs/releases/AUV_Mac_1.0.7.md) · [Mac compatibility](docs/MAC_COMPATIBILITY.md) · [Watch the 56-second video](https://shaotinghe.com/auv/install/) · [中文](#中文)
@@ -15,7 +15,7 @@
 
 ## Build from source
 
-The source here is **AUV for Mac 1.0.7**: the code of the download above, and [what has been added since](docs/releases/AUV_Mac_1.0.7.md).
+The source here is **AUV for Mac 1.0.7**, the same code as the download above.
 
 To build and open it you need Xcode 27 or later:
 
@@ -68,11 +68,11 @@ Supports English and Chinese, light and dark appearance, three looks (Standard, 
 
 ## Get started on Mac
 
-1. [Download the DMG](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg) and double-click it to open it.
-2. Drag **`AUV.app`** onto the **Applications** shortcut beside it, so it goes to Applications on your Mac's internal disk. A [ZIP](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.zip) is also available. An older `UMA.app` in Applications goes to the Trash when the new AUV first opens.
+1. [Download the DMG](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122906/AUV_Mac_1.0.7_Universal.dmg) and double-click it to open it.
+2. Drag **`AUV.app`** onto the **Applications** shortcut beside it, so it goes to Applications on your Mac's internal disk. A [ZIP](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122906/AUV_Mac_1.0.7_Universal.zip) is also available. An older `UMA.app` in Applications goes to the Trash when the new AUV first opens.
 3. Open AUV. To see Codex allowance, install and sign in to the official Codex app with your ChatGPT account, then allow the local connection in AUV and choose **Scan for Agents**, then **Refresh All**.
 
-Upgrading? Quit the old AUV before replacing it. Keep your saved settings. Version **1.0.7**, build **2026122902**, is Developer ID signed and Apple notarized.
+Upgrading? Quit the old AUV before replacing it. Keep your saved settings. Version **1.0.7**, build **2026122906**, is Developer ID signed and Apple notarized.
 
 The package includes Apple silicon and Intel versions. Package checks ran on macOS 27.2 on Apple silicon, including the Intel executable through Rosetta 2. Physical Intel Macs and macOS 14/15 have not yet been tested. [Compatibility details](docs/MAC_COMPATIBILITY.md).
 
@@ -129,7 +129,7 @@ AUV owes thanks to two people:
 
 | 平台 | 下载 | 要求 |
 | --- | --- | --- |
-| macOS | [下载 Mac 版 · 1.0.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg) | macOS 14 及以上 · Apple silicon 和 Intel · 通用包 · DMG · 已签名并通过公证 |
+| macOS | [下载 Mac 版 · 1.0.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122906/AUV_Mac_1.0.7_Universal.dmg) | macOS 14 及以上 · Apple silicon 和 Intel · 通用包 · DMG · 已签名并通过公证 |
 | Windows | [下载 Windows 版 · 0.18.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v0.18.7-win/AUV_Win_0.18.7.zip) | Windows 11 · x64 · 便携 ZIP · **未签名** |
 
 [安装与升级](docs/INSTALLATION.md#中文安装指南) · [用户手册](docs/USER_MANUAL.md#中文) · [Mac 更新说明](docs/releases/AUV_Mac_1.0.7.md#中文) · [Mac 兼容性](docs/MAC_COMPATIBILITY.md#中文) · [看 56 秒介绍视频](https://shaotinghe.com/auv/install/#中文安装指南)
@@ -138,7 +138,7 @@ AUV owes thanks to two people:
 
 ### 从源码构建
 
-这里的源码是 **AUV Mac 1.0.7**：上方可下载版本的代码，加上[之后的改动](docs/releases/AUV_Mac_1.0.7.md#中文)。
+这里的源码是 **AUV Mac 1.0.7**，与上方可下载的版本是同一份代码。
 
 构建并打开需要 Xcode 27 或更高版本：
 
@@ -191,11 +191,11 @@ AUV owes thanks to two people:
 
 ### Mac 快速开始
 
-1. [下载 DMG](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.dmg)，双击打开。
-2. 将 **`AUV.app`** 拖到旁边的 **Applications** 快捷方式上，即放入 Mac 内置盘的**“应用程序”**文件夹。也可下载 [ZIP](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122902/AUV_Mac_1.0.7_Universal.zip)。“应用程序”里旧的 `UMA.app` 会在新版第一次打开时移到废纸篓。
+1. [下载 DMG](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122906/AUV_Mac_1.0.7_Universal.dmg)，双击打开。
+2. 将 **`AUV.app`** 拖到旁边的 **Applications** 快捷方式上，即放入 Mac 内置盘的**“应用程序”**文件夹。也可下载 [ZIP](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122906/AUV_Mac_1.0.7_Universal.zip)。“应用程序”里旧的 `UMA.app` 会在新版第一次打开时移到废纸篓。
 3. 打开 AUV。查看 Codex 额度时，先安装官方 Codex 并用 ChatGPT 账户登录，再在 AUV 中允许本机连接，点击**“扫描智能体”**，再点**“全部刷新”**。
 
-升级前先正常退出旧版，再替换应用，保留已有设置。当前 Mac 版本为 **1.0.7**，构建号 **2026122902**，已完成 Developer ID 签名和 Apple 公证。
+升级前先正常退出旧版，再替换应用，保留已有设置。当前 Mac 版本为 **1.0.7**，构建号 **2026122906**，已完成 Developer ID 签名和 Apple 公证。
 
 通用包包含 Apple silicon 与 Intel 版本。包验证在 macOS 27.2 的 Apple silicon Mac 上进行，并通过 Rosetta 2 运行 Intel 程序。尚未在 Intel 实机或 macOS 14/15 上测试。[兼容性详情](docs/MAC_COMPATIBILITY.md#中文)。
 
