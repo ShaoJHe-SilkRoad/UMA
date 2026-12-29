@@ -54,10 +54,10 @@ For the DMG in Downloads, run:
 shasum -a 256 ~/Downloads/AUV_Mac_1.0.7_Universal.dmg
 ```
 
-Expected SHA-256 (for the ZIP: `4c4dc78cb90f78ff36e37acd1bb9e4edbcdcd39d963c196112e4846047876cfe`):
+Expected SHA-256 (for the ZIP: `4a1542e8b7726bcc92ebdf24c98ed739fcda34398f1e2d0d7518a1ad24662a37`):
 
 ```text
-32c0982a6436c8b4d2abf770dc67d2116f6168c300df440dedac815e28e21f27
+03f6aca5b69c68adba601e87f6c860adda1660e907332fe7b1faa7d5974cac3a
 ```
 
 [Mac release notes](releases/AUV_Mac_1.0.7.md) · [Release downloads](https://github.com/ShaoJHe-SilkRoad/UMA/releases/tag/v1.0.7-2026122906)
@@ -146,10 +146,10 @@ DMG 位于“下载”文件夹时，在终端运行：
 shasum -a 256 ~/Downloads/AUV_Mac_1.0.7_Universal.dmg
 ```
 
-SHA-256 应为（ZIP 为 `4c4dc78cb90f78ff36e37acd1bb9e4edbcdcd39d963c196112e4846047876cfe`）：
+SHA-256 应为（ZIP 为 `4a1542e8b7726bcc92ebdf24c98ed739fcda34398f1e2d0d7518a1ad24662a37`）：
 
 ```text
-32c0982a6436c8b4d2abf770dc67d2116f6168c300df440dedac815e28e21f27
+03f6aca5b69c68adba601e87f6c860adda1660e907332fe7b1faa7d5974cac3a
 ```
 
 [Mac 更新说明](releases/AUV_Mac_1.0.7.md#中文) · [发布下载页](https://github.com/ShaoJHe-SilkRoad/UMA/releases/tag/v1.0.7-2026122906)
