@@ -10,7 +10,7 @@ extension AppLanguage {
     var libTVWebQuotaScope: String {
         self == .english
             ? "LibTV spends the credits of your LiblibAI account. The card shows every credit you can spend now; the bar shows the subscription credits left of a month's grant, and when they next reset."
-            : "LibTV 用的是你 LiblibAI 账户的积分。卡片显示现在能用的全部积分；色条是会员订阅积分还剩一个月的多少，并显示下次重置时间。"
+            : "LibTV 用的是您 LiblibAI 账户的积分。卡片显示现在能用的全部积分；色条是会员订阅积分还剩一个月的多少，并显示下次重置时间。"
     }
 
     var libTVWebPrivacySummary: String {
@@ -53,7 +53,7 @@ extension AppLanguage {
         let number = Self.credits(scale)
         return switch (self, source) {
         case (.english, .chosen): "Full bar: \(number) a month, as you chose."
-        case (_, .chosen): "满格：每月 \(number)，你选的。"
+        case (_, .chosen): "满格：每月 \(number)，您选的。"
         case (.english, .detected): "Full bar: \(number) a month, worked out at the last reset."
         case (_, .detected): "满格：每月 \(number)，上次重置时自动识别。"
         case (.english, .plan): "Full bar: \(number) a month, your plan's grant."

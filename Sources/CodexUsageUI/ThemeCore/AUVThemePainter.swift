@@ -39,8 +39,10 @@ struct AUVThemeScene: Hashable {
     var weekTier = UsageGaugeTier.plenty
     /// One window only: no band of its own for a second.
     var isSingle = false
-    /// Which of the four poses.
+    /// Plenty, half, nearly out, filled up, nothing left; and which of its two pictures.
     var pose = 0
+    var version = 0
+    var isDown: Bool { pose == 2 || pose == 4 }
     /// The two calm states take turns, and the figure stays put meanwhile.
     var turns = false
     /// 1 while the level rushes, and how long it has.
@@ -177,12 +179,16 @@ final class AUVThemePainter {
         c.clip()
     }
 
-    private func picture(_ part: AUVThemeShelf.Part) -> CGImage? { shelf?.image(t.art, part) }
+    /// A face as its person set it in the circle.
+    private func picture(_ part: AUVThemeShelf.Part) -> CGImage? {
+        guard let image = shelf?.image(t.art, part), case .face = part, let place = t.placed[part.file] else { return shelf?.image(t.art, part) }
+        return AUVThemeFace.framed(image, AUVThemeFace.outer(image), place) ?? image
+    }
 
     /// A picture no larger than it is drawn, and kept: while the level moves
     /// the card is drawn sixty times a second.
     private func ready(_ part: AUVThemeShelf.Part, width: CGFloat, height: CGFloat, crop: (CGImage) -> CGRect? = { _ in nil }) -> CGImage? {
-        let key = ReadyKey(art: t.art, part: part, width: Int((width * k).rounded(.up)), height: Int((height * k).rounded(.up)))
+        let key = ReadyKey(art: t.art, place: t.placed[part.file], part: part, width: Int((width * k).rounded(.up)), height: Int((height * k).rounded(.up)))
         if let kept = Self.readies[key] { return kept }
         guard var image = picture(part) else { return nil }
         image = crop(image).flatMap(image.cropping) ?? image
@@ -193,7 +199,7 @@ final class AUVThemePainter {
         return image
     }
 
-    private struct ReadyKey: Hashable { let art: String; let part: AUVThemeShelf.Part; let width, height: Int }
+    private struct ReadyKey: Hashable { let art: String; var place: AUVTheme.Place?; let part: AUVThemeShelf.Part; let width, height: Int }
     private static var readies: [ReadyKey: CGImage] = [:]
 
     private func cover(_ c: CGContext, _ image: CGImage) {
@@ -342,7 +348,7 @@ final class AUVThemePainter {
     // MARK: The character
 
     private struct Sprite { let image: CGImage; let width, height: CGFloat }
-    private struct SpriteKey: Hashable { let art: String; let part: AUVThemeShelf.Part; let height, cell: Int; let crop: Double; let sticker, tired, isHead: Bool }
+    private struct SpriteKey: Hashable { let art: String; var place: AUVTheme.Place?; let part: AUVThemeShelf.Part; let height, cell: Int; let crop: Double; let sticker, tired, isHead: Bool }
     private final class Kept { let sprites: [Sprite]; init(_ sprites: [Sprite]) { self.sprites = sprites } }
     private static var sprites: [SpriteKey: Kept] = [:]
     private static var order: [SpriteKey] = []
@@ -355,7 +361,7 @@ final class AUVThemePainter {
     /// and shoulders alone.
     private func sprites(_ part: AUVThemeShelf.Part, height: CGFloat, tired: Bool, crop: Double, isHead: Bool = false) -> [Sprite] {
         let cells = isPixel ? Int((height / g).rounded()) : Int((height * k).rounded())
-        let key = SpriteKey(art: t.art, part: part, height: cells, cell: cell, crop: crop, sticker: t.sticker, tired: tired, isHead: isHead)
+        let key = SpriteKey(art: t.art, place: t.placed[part.file], part: part, height: cells, cell: cell, crop: crop, sticker: t.sticker, tired: tired, isHead: isHead)
         if let kept = Self.sprites[key] { return kept.sprites }
         guard cells > 6, let whole = picture(part) else { return [] }
         var frames = [whole]
@@ -689,9 +695,11 @@ final class AUVThemePainter {
             }
             if round { layer(.front, 1, draw) } else { on(.front, draw) }
         }
-        if t.icon == .face, let art, let pose = art.pose(0), let image = ready(.pose(pose), width: size * 1.35, height: size * 1.35, crop: AUVThemeFace.inside) {
+        if t.icon == .face, let art, let face = art.face(s.pose, s.version), let image = ready(.face(face), width: size * 1.35, height: size * 1.35) {
+            place(image, nil, size * 1.35, round: true, turned: t.isTurned(.face(face)))
+        } else if t.icon == .face, let art, let pose = art.pose(0), let image = ready(.pose(pose), width: size * 1.35, height: size * 1.35, crop: AUVThemeFace.inside) {
             place(image, nil,
-                  size * 1.35, round: true, turned: t.flips != t.turned[pose])
+                  size * 1.35, round: true, turned: t.isTurned(pose))
         } else if t.icon == .own, art?.hasMark == true, let image = ready(.mark, width: size * 1.35, height: size * 1.35) {
             place(image, nil, size * 1.35)
         } else {
@@ -782,8 +790,8 @@ final class AUVThemePainter {
         let valueWidth = before + digitWidth + after
 
         // The character first: the words leave it its room.
-        let isAlone = art?.single != nil, tired = isOutdated || (isAlone && s.pose == 2)
-        let pose = t.showsCharacter ? art?.pose(s.pose) : nil
+        let isAlone = art?.single != nil, tired = isOutdated || (isAlone && s.isDown)
+        let pose = t.showsCharacter ? art?.pose(s.pose, s.version) : nil
         let tall = min(h - 1, (band - 1) * CGFloat(pose.map(t.size) ?? t.characterSize) / 100), crop = pose.map(t.crop) ?? 100
         let source = pose.map(moving), figures = source.map { sprites($0.part, height: tall, tired: tired, crop: crop) } ?? [], figure = figures.first
 
@@ -810,7 +818,7 @@ final class AUVThemePainter {
                 if x < clear { x = max(clear, front + 2) }
                 x = max(min(x, wall - width), pad - 4)
                 // Where a person moved it, but not over the words.
-                let shift = width * CGFloat(t.shifts[pose]) / 100
+                let shift = width * CGFloat(t.shift(pose)) / 100
                 if shift != 0 { x = max(min(x + shift, wall - width), min(x, max(clear, pad - 4))) }
                 return x
             }
@@ -821,11 +829,11 @@ final class AUVThemePainter {
                 hop = (hop / g).rounded() * g
             }
             if let source {
-                stand(figures, source.part, crop: crop, x: x, foot: isPixel ? (foot / g).rounded() * g - hop : foot - hop, corner: corner, turned: t.flips != t.turned[pose],
-                      tilt: (isAlone && s.pose == 2 ? 0.12 : 0) + heat * 0.12 * CGFloat(sin(s.seconds * 11)), pace: source.pace, isGrey: tired)
+                stand(figures, source.part, crop: crop, x: x, foot: isPixel ? (foot / g).rounded() * g - hop : foot - hop, corner: corner, turned: t.isTurned(pose),
+                      tilt: (isAlone && s.isDown ? 0.12 : 0) + heat * 0.12 * CGFloat(sin(s.seconds * 11)), pace: source.pace, isGrey: tired)
             }
             characterEnd = x + sprite.width
-            if s.turns, pose < 2, let other = art?.pose(1 - pose), other == 1 - pose,
+            if s.turns, let other = art?.other(than: pose, state: s.pose),
                let wide = sprites(moving(other).part, height: min(h - 1, (band - 1) * CGFloat(t.size(other)) / 100), tired: tired, crop: t.crop(other)).first?.width {
                 characterEnd = max(x + sprite.width, start(wide, other) + wide)
             }
@@ -900,12 +908,14 @@ final class AUVThemePainter {
         let isGrey = s.tier == .outdated || s.tier == .unavailable, foot = h - line
         var small: (part: AUVThemeShelf.Part, sprites: [Sprite], turned: Bool, pace: Double)?
         if hasIcon, t.showsCharacter, let art {
-            if let mini = art.mini(s.pose) {
+            if let mini = art.mini(s.pose == 4 ? 2 : s.pose) {
                 small = (.mini(mini), sprites(.mini(mini), height: foot - 1.5, tired: isGrey, crop: 100), t.flips, 1)
-            } else if let pose = art.pose(s.pose) {
+            } else if let face = art.face(s.pose, s.version) {
+                small = (.face(face), sprites(.face(face), height: foot - 1.5, tired: isGrey, crop: 100), t.isTurned(.face(face)), 1)
+            } else if let pose = art.pose(s.pose, s.version) {
                 let source = moving(pose)
-                small = (source.part, sprites(source.part, height: foot - 2, tired: isGrey || (art.single != nil && s.pose == 2), crop: t.crop(pose), isHead: true),
-                         t.flips != t.turned[pose], source.pace)
+                small = (source.part, sprites(source.part, height: foot - 2, tired: isGrey || (art.single != nil && s.isDown), crop: t.crop(pose), isHead: true),
+                         t.isTurned(pose), source.pace)
             }
             if let wide = small?.sprites.first?.width { iconEnd = 4 + wide + 3 } else { small = nil }
             // Large cells make wide figures: those come first.
@@ -913,7 +923,7 @@ final class AUVThemePainter {
         }
         if let small {
             let foot = isPixel ? (foot / g).rounded(.down) * g : foot
-            stand(small.sprites, small.part, crop: 100, x: isPixel ? (4 / g).rounded() * g : 4, foot: foot, corner: corner, turned: small.turned, pace: small.pace, isGrey: isGrey || s.pose == 2)
+            stand(small.sprites, small.part, crop: 100, x: isPixel ? (4 / g).rounded() * g : 4, foot: foot, corner: corner, turned: small.turned, pace: small.pace, isGrey: isGrey || s.isDown)
         }
         let room = w - (hasIcon ? iconEnd : 8) - 6
         while size > 9, figureWidth(s.value, size) > room { size -= 0.5 }

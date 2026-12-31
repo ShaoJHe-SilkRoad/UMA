@@ -445,6 +445,7 @@ public struct UsageMonitorRuntime {
         let startupTask: Task<Void, Never>?
         if startProviders {
             startupTask = Task { @MainActor in
+                await AUVConsent.app.wait()
                 guard !Task.isCancelled else { return }
                 let shouldStartClaude = claudeConsent.consentGranted
                 // Local Smart Mode owns one local file monitor and no recurring

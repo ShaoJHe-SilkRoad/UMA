@@ -168,6 +168,11 @@ struct SafariBridgeNoticeTests {
         #expect(SafariBridgeNoticeView.notice(status: .ready, manages: true, usesSafari: true,
                                               versions: (bundled: "0.15.6", installed: ["0.15.6"]),
                                               extensionStateUnknown: true, companionSilent: true) == .extensionSilent)
+        // Safari doesn't list the extension: there is nothing to tick yet.
+        #expect(SafariBridgeNoticeView.notice(status: .ready, manages: true, usesSafari: true,
+                                              versions: (bundled: "0.15.6", installed: ["0.15.6"]),
+                                              restoredRecently: true, extensionNotFound: true,
+                                              companionSilent: true) == .notFoundInSafari)
         #expect(n(outdated: true, sites: true) == .oldExtensionRunning)
         #expect(n(sites: true, silent: true) == .allowSites)
         #expect(n(silent: true) == .extensionSilent)

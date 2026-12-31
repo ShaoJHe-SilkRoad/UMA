@@ -14,7 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let wakeNotificationCenter: NotificationCenter
     private let terminationReply: @MainActor (NSApplication) -> Void
     private let storageAutomation: (any SectoriumAutomationLifecycle)?
-    private let installNotice: (@MainActor (@escaping @MainActor () -> AppLanguage) -> Void)?
+    private let setupComesFirst: @MainActor () -> Bool
+    private let afterLaunch: (@MainActor () -> Void)?
     private var hasStarted = false
     private var isDisconnectingForTermination = false
     private(set) var wakeObserver: CodexWakeRefreshObserver?
@@ -33,16 +34,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     store?.language ?? .systemMatch()
                 }
                 runtime.startUsageBrowser()
+                runtime.followSignIns()
+                AUVUpdateModel.shared.start()
                 return runtime
             },
             wakeNotificationCenter: NSWorkspace.shared.notificationCenter,
             shellCoordinator: AppShellCoordinator(),
             shellDiagnosticRequested: CommandLine.arguments.contains("--diagnose-app-shell"),
             storageAutomation: SectoriumAutomationSession.live(),
-            installNotice: {
-                AUVLegacyAppCleanup.run()
-                AUVInstallNoticePresenter.presentIfNeeded(language: $0)
-            }
+            setupComesFirst: {
+                let first = AUVSetupGuide.comesFirst()
+                // Before anything of AUV's runs: nothing is read or installed
+                // until the privacy notice is agreed to.
+                if first, !AUVSetupGuide.hasAgreed() { AUVConsent.app.hold() }
+                return first
+            },
+            afterLaunch: { AUVLegacyAppCleanup.run() }
         )
     }
 
@@ -54,7 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shellCoordinator: AppShellCoordinator? = nil,
         shellDiagnosticRequested: Bool = false,
         storageAutomation: (any SectoriumAutomationLifecycle)? = nil,
-        installNotice: (@MainActor (@escaping @MainActor () -> AppLanguage) -> Void)? = nil,
+        setupComesFirst: @escaping @MainActor () -> Bool = { false },
+        afterLaunch: (@MainActor () -> Void)? = nil,
         terminationReply: @escaping @MainActor (NSApplication) -> Void = {
             $0.reply(toApplicationShouldTerminate: true)
         }
@@ -65,18 +73,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.shellDiagnosticRequested = shellDiagnosticRequested
         self.terminationReply = terminationReply
         self.storageAutomation = storageAutomation
-        self.installNotice = installNotice
+        self.setupComesFirst = setupComesFirst
+        self.afterLaunch = afterLaunch
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !hasStarted, !isDisconnectingForTermination else { return }
         hasStarted = true
-        if !shellDiagnosticRequested { storageAutomation?.start() }
         if let shellCoordinator {
             NSApp.setActivationPolicy(.regular)
             NSApp.unhide(nil)
-            shellCoordinator.start(presentMainWindow: !shellDiagnosticRequested)
+            // Until the person is through the guide, it is AUV's only window.
+            if !shellDiagnosticRequested { shellCoordinator.waitsForSetup = setupComesFirst() }
+            shellCoordinator.start(presentMainWindow: !shellDiagnosticRequested && !shellCoordinator.waitsForSetup)
+        }
+        if !shellDiagnosticRequested {
+            AUVConsent.app.whenGiven { [weak self] in
+                if let self, !self.isDisconnectingForTermination { self.storageAutomation?.start() }
+            }
         }
         // The status item exists before provider composition begins. A failed
         // or slow provider construction can never own the macOS shell.
@@ -94,9 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if self.shellDiagnosticRequested {
                     await self.finishShellDiagnostic(runtimeAttached: true)
                 } else {
-                    self.installNotice? { [weak store = runtime.store] in
-                        store?.language ?? .systemMatch()
-                    }
+                    self.shellCoordinator?.welcome()
+                    AUVConsent.app.whenGiven { [weak self] in self?.afterLaunch?() }
                 }
             } catch {
                 self.shellCoordinator?.recordRuntimeAttachmentFailure()
@@ -224,6 +238,10 @@ enum CodexUsageMonitorApp {
             }
             application.setActivationPolicy(.accessory)
             application.run()
+            return
+        }
+        if AUVDiskCopy.takesOver, !CommandLine.arguments.contains("--diagnose-app-shell") {
+            AUVDiskCopy.run(application)
             return
         }
         let delegate = AppDelegate()

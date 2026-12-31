@@ -42,6 +42,36 @@ struct ClaudeUsageExtractorFixtureTests {
         ))
     }
 
+    /// Safari reads background scripts in the Mac's own text encoding. On a Mac
+    /// set to Chinese this once left two readers with broken regular expressions
+    /// and the extension never started (MacBook, 2026-12-30).
+    @Test("The packaged reader reads a Chinese page in every Mac's text encoding",
+          arguments: PackagedExtensionScript.encodings)
+    func packagedReaderIgnoresTheTextEncoding(_ encoding: CFStringEncodings) async throws {
+        let expected = try await extract(fixture: "chinese")
+        #expect(expected.status == "success")
+        #expect(try await extract(fixture: "chinese", packagedReadIn: encoding) == expected)
+    }
+
+    @Test("Every extension script is plain ASCII once packaged")
+    func packagedScriptsAreASCII() throws {
+        let folder = Self.repositoryRoot.appendingPathComponent("BrowserExtension/Shared")
+        let scripts = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "js" }
+        #expect(scripts.count >= 11)
+        for script in scripts {
+            #expect(try PackagedExtensionScript.data(script).allSatisfy { $0 < 128 }, "\(script.lastPathComponent)")
+        }
+        let packaging = try String(
+            contentsOf: Self.repositoryRoot.appendingPathComponent("script/package_uma_safari_host_production.sh"),
+            encoding: .utf8
+        )
+        let escaping = try #require(packaging.range(of: "ascii_extension_scripts.rb"))
+        let signing = try #require(packaging.range(of: "\nsign --identifier"))
+        #expect(escaping.lowerBound < signing.lowerBound)
+        #expect(packaging.contains("PRODUCTION_SCRIPT_NOT_ASCII"))
+    }
+
     /// A 5-hour reset can be at most five hours away. "Resets at 6:40 PM"
     /// read at 9 AM would be nearly ten hours ahead, so it is left unknown
     /// rather than shown as a wrong time.
@@ -94,6 +124,66 @@ struct ClaudeUsageExtractorFixtureTests {
             weeklyReset: Self.weeklyReset,
             plan: "max"
         ))
+    }
+
+    /// The page in another language. Its structure is the live page's; the
+    /// words are partly from Claude's help pages and otherwise the likely ones,
+    /// so each is also read with row names no reader knows: then only the
+    /// page's own marking tells the rows apart.
+    struct Wording: Sendable, CustomTestStringConvertible {
+        let language, heading, session, week, percent, used, sessionReset, weeklyReset: String
+        var testDescription: String { language }
+    }
+
+    nonisolated static let wordings = [
+        Wording(language: "zh-Hant", heading: "您的用量", session: "目前工作階段", week: "本週", percent: "%@%",
+                used: "已使用 %@%", sessionReset: "下午6:40 重設", weeklyReset: "週六上午9:00重設"),
+        Wording(language: "fr", heading: "Votre utilisation", session: "Session actuelle", week: "Cette semaine", percent: "%@\u{202F}%",
+                used: "%@\u{202F}% utilisés", sessionReset: "Réinitialisation à 18:40", weeklyReset: "Réinitialisation sam. 09:00"),
+        Wording(language: "de", heading: "Ihre Nutzung", session: "Aktuelle Sitzung", week: "Diese Woche", percent: "%@\u{00A0}%",
+                used: "%@\u{00A0}% verwendet", sessionReset: "Wird um 18:40 zurückgesetzt", weeklyReset: "Wird am Samstag um 09:00 zurückgesetzt"),
+        Wording(language: "ja", heading: "使用状況", session: "現在のセッション", week: "今週", percent: "%@%",
+                used: "%@% 使用済み", sessionReset: "18:40にリセット", weeklyReset: "土曜日 9:00にリセット"),
+        Wording(language: "ko", heading: "사용량", session: "현재 세션", week: "이번 주", percent: "%@%",
+                used: "%@% 사용됨", sessionReset: "오후 6:40에 재설정", weeklyReset: "토요일 오전 9:00에 재설정"),
+    ]
+
+    @Test("The page is read in every supported language, also with row names it does not know",
+          arguments: wordings, [false, true])
+    func otherLanguages(wording: Wording, unknownNames: Bool) async throws {
+        func share(_ pattern: String, _ value: String) -> String { pattern.replacingOccurrences(of: "%@", with: value) }
+        let outcome = try await extract(fixture: "chinese") { page in
+            for (from, to) in [
+                ("<html>", "<html lang=\"\(wording.language)\">"),
+                ("您的用量", unknownNames ? "Xyz" : wording.heading),
+                ("当前会话", unknownNames ? "Abcde" : wording.session),
+                ("本周", unknownNames ? "Fghij" : wording.week),
+                ("8% used", share(wording.used, "8")), ("14% used", share(wording.used, "14")),
+                (">8%<", ">\(share(unknownNames ? wording.percent : wording.used, "8"))<"),
+                (">14%<", ">\(share(unknownNames ? wording.percent : wording.used, "14"))<"),
+                ("周二18:40 重置", wording.sessionReset),
+                ("星期六<span>09:00</span> 重置", wording.weeklyReset),
+            ] {
+                #expect(page.contains(from), "\(from)")
+                page = page.replacingOccurrences(of: from, with: to)
+            }
+        }
+        #expect(outcome == Outcome(
+            status: "success", fiveHour: 8, weekly: 14,
+            fiveHourReset: Self.sessionReset, weeklyReset: Self.weeklyReset, plan: "max"
+        ))
+    }
+
+    @Test("What is left is never read as used, in any language")
+    func remainingShareInOtherLanguages() async throws {
+        for text in ["92% left", "92 % restants", "92 % verfügbar", "92 % nicht genutzt", "残り92%", "92% 使用可能", "92% 未使用",
+                     "92% 남음", "92% 사용 가능", "剩余 92%", "剩餘 92%", "未使用 92%", "92 % non utilisés"] {
+            #expect(try await evaluate("finitePercentage", text) == nil, "\(text)")
+        }
+        for text in ["8%", "8 %", "8\u{202F}% utilisés", "8\u{00A0}% genutzt", "8% 使用済み", "8% 사용됨", "已使用 8%", "8％"] {
+            #expect(try await evaluate("finitePercentage", text) == "8", "\(text)")
+        }
+        #expect(try await evaluate("finitePercentage", "8,5 % verwendet") == "8.5")
     }
 
     @Test("Rows that cannot be told apart are not guessed")
@@ -160,6 +250,34 @@ struct ClaudeUsageExtractorFixtureTests {
             ("周六 25:00 重置", nil),
             ("于 12月25日 GMT-4 03:59 到期", nil),
             ("1月3日 结束", nil),
+            ("將於週六上午9:00重設", Self.localDate(day: 31, hour: 9)),
+            ("10月31日週六 上午9:00重設", Self.localDate(day: 31, hour: 9)),
+            ("2 小時後重設", nil),
+            ("Réinitialisation samedi à 9:00", Self.localDate(day: 31, hour: 9)),
+            ("Se réinitialise mar. 14:00", Self.localDate(month: 11, day: 3, hour: 14)),
+            ("Réinitialisation à 18 h 40", Self.localDate(day: 27, hour: 18, minute: 40)),
+            ("Réinitialisation demain à 9 h", Self.localDate(day: 28, hour: 9)),
+            ("Réinitialisation sam. 31 oct. à 9:00", Self.localDate(day: 31, hour: 9)),
+            ("Réinitialisation ven. 31 oct. à 9:00", nil),
+            ("Réinitialisation dans 2 h 17 min", nil),
+            ("Réinitialisation dans 2 h", nil),
+            ("Réinitialiser gratuitement", nil),
+            ("Wird am Samstag um 09:00 Uhr zurückgesetzt", Self.localDate(day: 31, hour: 9)),
+            ("Setzt sich morgen um 9 Uhr zurück", Self.localDate(day: 28, hour: 9)),
+            ("Zurücksetzung Sa., 31. Okt., 9:00", Self.localDate(day: 31, hour: 9)),
+            ("Zurücksetzung am 31.10.2026, 09:00", Self.localDate(day: 31, hour: 9)),
+            ("Reset in 2 Std. 17 Min.", nil),
+            ("Kostenlos zurücksetzen", nil),
+            ("土曜日 9:00にリセット", Self.localDate(day: 31, hour: 9)),
+            ("10月31日(土) 午前9:00にリセットされます", Self.localDate(day: 31, hour: 9)),
+            ("リセット：明日 9:00", Self.localDate(day: 28, hour: 9)),
+            ("2時間17分後にリセット", nil),
+            ("無料でリセット", nil),
+            ("토요일 오전 9:00에 재설정", Self.localDate(day: 31, hour: 9)),
+            ("10월 31일 (토) 오전 9:00에 초기화됩니다", Self.localDate(day: 31, hour: 9)),
+            ("오후 6시 40분에 초기화", Self.localDate(day: 27, hour: 18, minute: 40)),
+            ("2시간 17분 후 초기화", nil),
+            ("무료로 재설정", nil),
         ]
         for (text, expected) in cases {
             let read = try await readResetText(text)
@@ -256,6 +374,10 @@ struct ClaudeUsageExtractorFixtureTests {
     }
 
     private func readResetText(_ text: String) async throws -> String? {
+        try await evaluate("textResetDate", text)
+    }
+
+    private func evaluate(_ function: String, _ text: String) async throws -> String? {
         let extractor = try String(contentsOf: Self.extractorURL, encoding: .utf8)
         let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
         let literal = String(
@@ -265,8 +387,8 @@ struct ClaudeUsageExtractorFixtureTests {
         let script = extractor + """
 
         ;(() => {
-          const d = UMAClaudeUsageExtractor.textResetDate(\(literal)[0], \(Self.jsDate(Self.pageNow)));
-          return d ? d.toISOString() : "";
+          const d = UMAClaudeUsageExtractor.\(function)(\(literal)[0], \(Self.jsDate(Self.pageNow)));
+          return d === null ? "" : d.toISOString ? d.toISOString() : String(d);
         })()
         """
         let result = try await webView.evaluateJavaScript(script) as? String
@@ -287,14 +409,18 @@ struct ClaudeUsageExtractorFixtureTests {
     private func extract(
         fixture: String,
         location: String = usageLocation,
-        now: Date = pageNow
+        now: Date = pageNow,
+        packagedReadIn encoding: CFStringEncodings? = nil,
+        changing change: (inout String) -> Void = { _ in }
     ) async throws -> Outcome {
         let root = Self.repositoryRoot
-        let html = try String(
+        var html = try String(
             contentsOf: root.appendingPathComponent("Tests/Fixtures/ClaudeUsage/\(fixture).html"),
             encoding: .utf8
         )
-        let extractor = try String(contentsOf: Self.extractorURL, encoding: .utf8)
+        change(&html)
+        let extractor = try encoding.map { try PackagedExtensionScript.read(Self.extractorURL, in: $0) }
+            ?? String(contentsOf: Self.extractorURL, encoding: .utf8)
         let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         let loaded = FixtureLoadObserver()
         webView.navigationDelegate = loaded
@@ -352,5 +478,35 @@ private final class FixtureLoadObserver: NSObject, WKNavigationDelegate {
         finished = true
         continuation?.resume(throwing: error)
         continuation = nil
+    }
+}
+
+/// An extension script as the Safari helper ships it, run through the same step
+/// as the packaging script.
+enum PackagedExtensionScript {
+    /// Japanese is the variant web pages use, where 0x5C is a backslash.
+    static let encodings: [CFStringEncodings] = [.GB_18030_2000, .dosJapanese, .big5, .EUC_KR]
+
+    static func data(_ source: URL) throws -> Data {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).js")
+        defer { try? FileManager.default.removeItem(at: copy) }
+        try FileManager.default.copyItem(at: source, to: copy)
+        let ruby = Process()
+        ruby.executableURL = URL(fileURLWithPath: "/usr/bin/ruby")
+        ruby.arguments = [root.appendingPathComponent("script/ascii_extension_scripts.rb").path, copy.path]
+        try ruby.run()
+        ruby.waitUntilExit()
+        guard ruby.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+        return try Data(contentsOf: copy)
+    }
+
+    static func read(_ source: URL, in encoding: CFStringEncodings) throws -> String {
+        let value = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(encoding.rawValue))
+        guard let text = String(data: try data(source), encoding: String.Encoding(rawValue: value)) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding)
+        }
+        return text
     }
 }

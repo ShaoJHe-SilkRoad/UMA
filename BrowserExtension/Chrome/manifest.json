@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AUV Browser Companion",
-  "version": "1.3.0",
+  "version": "1.4.4",
   "description": "__MSG_description__",
   "default_locale": "en",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnjL+6ZOcUKF10Ydnm04FiCl1AWSJC2+/JBwxqZ4Lk+yzh860Hf5UPBmrYKtZdQPMb3QBquD/y/P0lmgoT8aMwIUZSZY4ALXZ6h+cfp2asy5h6XTe0jPhB9d4cbenV0os4Dnrt+vm7V+dYRBUop+Wq5+S4ncY4SW4r2873R2HxyTeTWCXmF2qVoJ9BTfpfG5eaZ1s+/TBpKzItNP0mGG86IBddNNBJ+JUTYSktRbcj92vGVJSaos19+t4Y8gJSRSYgUeFhkSeurhSWymkn7g1k+3NKUFTieBrTdShc8FEzhw9G9JeG5IZVjGNKrfAAPvEKWoAW4zJi49imbPki/L5uwIDAQAB",

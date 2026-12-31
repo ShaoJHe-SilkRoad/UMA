@@ -48,9 +48,9 @@ func render(scale: CGFloat) -> Data {
     }
     line("Agent Usage Viewer", .systemFont(ofSize: 24, weight: .semibold),
          NSColor(calibratedWhite: 0.12, alpha: 1), top: 46)
-    line("将左边的应用拖到 Applications 完成安装", .systemFont(ofSize: 17, weight: .semibold),
+    line("① 将 AUV 拖到 Applications　② 从 Applications 打开", .systemFont(ofSize: 17, weight: .semibold),
          NSColor(calibratedWhite: 0.15, alpha: 1), top: 300)
-    line("Drag the app on the left onto Applications to install", .systemFont(ofSize: 13, weight: .regular),
+    line("1. Drag AUV onto Applications   2. Open it from there", .systemFont(ofSize: 13, weight: .regular),
          NSColor(calibratedWhite: 0.42, alpha: 1), top: 328)
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!

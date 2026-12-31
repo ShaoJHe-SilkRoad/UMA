@@ -10,11 +10,11 @@ extension AppLanguage {
     var connectionConsentBody: String {
         c(
             "Codex Usage Monitor connects to the local Codex service to request account status, usage limits, and a token-usage summary. Local session metadata is collected separately. It does not read or store your password or authentication tokens. Codex manages sign-in.",
-            "Codex 用量监视器会连接本机 Codex 服务，请求账户状态、用量限额和 Token 用量摘要。本机会话元数据会单独收集。它不会读取或存储你的密码或身份验证令牌。登录由 Codex 管理。"
+            "Codex 用量监视器会连接本机 Codex 服务，请求账户状态、用量限额和 Token 用量摘要。本机会话元数据会单独收集。它不会读取或存储您的密码或身份验证令牌。登录由 Codex 管理。"
         )
     }
-    var connectionConsentAnnouncement: String { c("Permission is required before connecting.", "连接前需要你的许可。") }
-    var connectionReconnectAnnouncement: String { c("The monitor is disconnected. You can reconnect.", "监视器已断开，你可以重新连接。") }
+    var connectionConsentAnnouncement: String { c("Permission is required before connecting.", "连接前需要您的许可。") }
+    var connectionReconnectAnnouncement: String { c("The monitor is disconnected. You can reconnect.", "监视器已断开，您可以重新连接。") }
     var connectionNotNow: String { c("Not Now", "暂不") }
     var connectionConnect: String { c("Connect", "连接") }
     var connectionLocatingTitle: String { c("Locating Codex", "正在查找 Codex") }
@@ -37,7 +37,7 @@ extension AppLanguage {
     var connectionCheckAgain: String { c("Check Again", "再次检查") }
     var connectionCancel: String { c("Cancel", "取消") }
     var connectionLoadingLimitsTitle: String { c("Loading limits", "正在加载限额") }
-    var connectionLoadingLimitsBody: String { c("Reading your current Codex limits.", "正在读取你当前的 Codex 限额。") }
+    var connectionLoadingLimitsBody: String { c("Reading your current Codex limits.", "正在读取您当前的 Codex 限额。") }
     var connectionLoadingUsageTitle: String { c("Loading usage", "正在加载用量") }
     var connectionLoadingUsageBody: String { c("Reading your token summary.", "正在读取 Token 用量摘要。") }
     var connectionLoadingActivityTitle: String { c("Loading optional activity", "正在加载可选活动") }
@@ -51,7 +51,7 @@ extension AppLanguage {
     var connectionRetry: String { c("Retry", "重试") }
     var connectionDisconnect: String { c("Disconnect Monitor", "断开监视器") }
     var connectionReconnect: String { c("Reconnect", "重新连接") }
-    var connectionDisconnectNote: String { c("Disconnecting the monitor does not sign you out of Codex.", "断开监视器不会退出你的 Codex 登录。") }
+    var connectionDisconnectNote: String { c("Disconnecting the monitor does not sign you out of Codex.", "断开监视器不会退出您的 Codex 登录。") }
     var connectionTechnicalDetail: String { c("Diagnostic code", "诊断代码") }
 
     func connectionFailureCopy(for failure: CodexUsageClientFailure) -> CodexFailureCopy {
@@ -87,7 +87,7 @@ extension AppLanguage {
             chinese = ("账户检查超时", "Codex 未能完成登录检查。")
         case .accountAuthorizationRequired:
             english = ("Sign-in required", "Codex needs you to sign in before usage can load.", "sign-in-required", false)
-            chinese = ("需要登录", "Codex 需要你登录后才能加载用量。")
+            chinese = ("需要登录", "Codex 需要您登录后才能加载用量。")
         case .accountAuthorizationCanceled:
             english = ("Sign-in canceled", "No account data was loaded.", "sign-in-canceled", true)
             chinese = ("登录已取消", "未加载任何账户数据。")
@@ -114,7 +114,7 @@ extension AppLanguage {
             chinese = ("用量数据不完整", "缺少必要的用量数值。")
         case .optionalDataUnavailable:
             english = ("Recent activity unavailable", "Your usage limits remain available.", "optional-activity-unavailable", true)
-            chinese = ("最近活动不可用", "你的用量限额仍然可用。")
+            chinese = ("最近活动不可用", "您的用量限额仍然可用。")
         case .unknownSafeError:
             english = ("Could not load usage", "Try again when Codex is ready.", "unknown-safe-failure", true)
             chinese = ("无法加载用量", "请在 Codex 就绪后重试。")

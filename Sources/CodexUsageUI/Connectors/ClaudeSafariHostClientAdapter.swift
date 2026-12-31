@@ -5,6 +5,11 @@ import ClaudeSafariHostIPC
 import Foundation
 import OSLog
 
+struct SafariExtensionAnswer: Equatable, Sendable {
+    let state: ClaudeSafariExtensionState
+    let settingsShown: Bool
+}
+
 actor ClaudeSafariHostClientAdapter {
     /// The Host owns two explicit ten-second verification phases. This outer
     /// deadline bounds the complete transaction and mailbox delivery only;
@@ -55,17 +60,16 @@ actor ClaudeSafariHostClientAdapter {
     private static let log = Logger(subsystem: "com.silkrd.uma", category: "bridge-queue")
     private var idleWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
     private var waiters: [String: CheckedContinuation<ClaudeSafariHostVerificationTrace, Never>] = [:]
+    private var extensionWaiters: [String: CheckedContinuation<SafariExtensionAnswer?, Never>] = [:]
     private var acceptedResponseIDs: Set<String> = []
     private var acceptedResponseIDOrder: [String] = []
     private var controlRequestIDs: Set<String> = []
     private var controlRequestIDOrder: [String] = []
     private var activeWorkRequestIDs: Set<String> = []
-    /// The app that was in front when a read opened a temporary browser window,
+    /// The app that was in front when a read opened a browser window in the Dock,
     /// so it can be brought back if the browser took the front while reading.
     private var focusReturnTargets: [String: pid_t] = [:]
-    /// The placement each read in flight was sent with, and what decides the
-    /// next one: after a silent background tab, one read in a temporary window.
-    private var workPlacements: [String: ClaudeSafariHostIPCProviderPlacement] = [:]
+    /// Decides where each read's page opens, from how the last ones ended.
     private var placementPolicy = ClaudeSafariReadPlacementPolicy()
 
     init?(
@@ -241,7 +245,6 @@ actor ClaudeSafariHostClientAdapter {
         activeWorkRequestIDs.removeAll()
         workProviders.removeAll()
         focusReturnTargets.removeAll()
-        workPlacements.removeAll()
         for waiter in idleWaiters.values { waiter.resume(returning: false) }
         idleWaiters.removeAll()
         readQueue = SafariBridgeReadQueue()
@@ -249,6 +252,9 @@ actor ClaudeSafariHostClientAdapter {
     }
 
     private func resumeVerificationWaiters() {
+        let asked = extensionWaiters.values
+        extensionWaiters.removeAll()
+        for waiter in asked { waiter.resume(returning: nil) }
         let active = waiters.values
         waiters.removeAll()
         for waiter in active {
@@ -275,6 +281,35 @@ actor ClaudeSafariHostClientAdapter {
         }
     }
 
+    /// How long the helper may take: Safari can need a moment to find a copy
+    /// just installed, and the helper asks it a few times.
+    static let extensionQuestionDeadline: Duration = .seconds(50)
+
+    /// What Safari says about AUV's extension, asked by the helper, the only
+    /// app Safari answers. Nil when Safari is not the browser in use or the
+    /// helper gives no answer.
+    func askAboutExtension(showingSettings: Bool = false) async -> SafariExtensionAnswer? {
+        guard connection.browser == .safari, listen() else { return nil }
+        let asked = connection
+        guard await asked.ready() == .ready, connection.browser == .safari else { return nil }
+        let request = ClaudeSafariHostIPCRequest(
+            runtimeGenerationID: generation,
+            operation: showingSettings ? .showExtensionSettings : .extensionState
+        )
+        return await withCheckedContinuation { continuation in
+            extensionWaiters[request.requestID] = continuation
+            do { try client.submit(request) }
+            catch {
+                extensionWaiters.removeValue(forKey: request.requestID)?.resume(returning: nil)
+                return
+            }
+            Task {
+                try? await Task.sleep(for: Self.extensionQuestionDeadline)
+                self.extensionWaiters.removeValue(forKey: request.requestID)?.resume(returning: nil)
+            }
+        }
+    }
+
     func verify() async -> ClaudeBrowserCompanionVerification {
         await diagnose().verification
     }
@@ -287,7 +322,7 @@ actor ClaudeSafariHostClientAdapter {
         }
         // The Host refuses a check while a page is being read, and Claude's
         // sync would then end before it began. A Gemini read is over soon.
-        // Chrome's helper answers a check at any time.
+        // A helper that reads several sites answers a check at any time.
         for _ in 0..<3 where connection.concurrentReads == 1 && SafariBridgeReadQueue.checkWaits(activeProviders: Array(workProviders.values)) {
             guard await waitForIdleBridge(.claude) else { break }
         }
@@ -356,7 +391,7 @@ actor ClaudeSafariHostClientAdapter {
         guard !readQueue.waiting.isEmpty else { return }
         Task {
             try? await Task.sleep(for: Self.readAfterCheckGrace)
-            self.wakeNextWaitingRead()
+            self.wakeWaitingReads()
         }
     }
 
@@ -402,12 +437,12 @@ actor ClaudeSafariHostClientAdapter {
         guard readiness == .ready else {
             activeWorkRequestIDs.remove(normalizedRequestID)
             workProviders.removeValue(forKey: normalizedRequestID)
-            wakeNextWaitingRead()
+            wakeWaitingReads()
             return readiness == .companionUnavailable ? .companionUnavailable : .browserUnavailable
         }
         let operation: ClaudeSafariHostIPCOperation = oneShot ? .accuracySync : .automaticRefresh
         let placement = placementPolicy.placementForNextRead(
-            hasWindowOnCurrentDesktop: connection.hasWindowOnCurrentDesktop()
+            of: provider, hasWindowOnCurrentDesktop: connection.hasWindowOnCurrentDesktop()
         )
         if placement == .temporaryWindow,
            let front = NSWorkspace.shared.frontmostApplication,
@@ -417,7 +452,6 @@ actor ClaudeSafariHostClientAdapter {
         // Register before publishing the request file. The Host may consume and
         // answer immediately on a warm App Group listener; no valid terminal
         // response may arrive before the adapter recognizes its request ID.
-        workPlacements[normalizedRequestID] = placement
         do {
             try client.submit(.init(
                 requestID: normalizedRequestID,
@@ -432,9 +466,8 @@ actor ClaudeSafariHostClientAdapter {
         } catch {
             activeWorkRequestIDs.remove(normalizedRequestID)
             focusReturnTargets.removeValue(forKey: normalizedRequestID)
-            workPlacements.removeValue(forKey: normalizedRequestID)
             workProviders.removeValue(forKey: normalizedRequestID)
-            wakeNextWaitingRead()
+            wakeWaitingReads()
             return .workDispatchFailed
         }
     }
@@ -460,12 +493,27 @@ actor ClaudeSafariHostClientAdapter {
         idleWaiters.removeValue(forKey: id)?.resume(returning: false)
     }
 
-    private func wakeNextWaitingRead() {
-        guard activeWorkRequestIDs.count < connection.concurrentReads,
-              connection.concurrentReads > 1 || (waiters.isEmpty && checksStarting == 0),
-              let ticket = readQueue.next() else { return }
-        Self.log.notice("\(ticket.provider.rawValue, privacy: .public) read's turn")
-        idleWaiters.removeValue(forKey: ticket.id)?.resume(returning: true)
+    /// Wakes as many waiting reads as there is room for. Each asks for its place
+    /// again itself.
+    private func wakeWaitingReads() {
+        guard connection.concurrentReads > 1 || (waiters.isEmpty && checksStarting == 0) else { return }
+        for _ in 0..<max(0, connection.concurrentReads - activeWorkRequestIDs.count) {
+            guard let ticket = readQueue.next() else { return }
+            Self.log.notice("\(ticket.provider.rawValue, privacy: .public) read's turn")
+            idleWaiters.removeValue(forKey: ticket.id)?.resume(returning: true)
+        }
+    }
+
+    /// The Safari Bridge says in its answers how many sites it reads at a time.
+    /// One that does not say reads one; Chrome's bridge comes inside AUV.
+    private func learnConcurrentReads(from response: ClaudeSafariHostIPCResponse) {
+        guard connection.browser == .safari, response.runtimeGenerationID == generation,
+              let descriptor = response.runtimeDescriptor else { return }
+        let reads = min(descriptor.concurrentReads ?? 1, ClaudeSafariHostReadPolicy.maximumConcurrentReads)
+        guard reads != connection.concurrentReads else { return }
+        Self.log.notice("Safari Bridge reads \(reads, privacy: .public) at a time")
+        connection.concurrentReads = reads
+        wakeWaitingReads()
     }
 
     func close(_ requestID: String) async {
@@ -490,13 +538,12 @@ actor ClaudeSafariHostClientAdapter {
     /// Records how a read ended before it is forgotten, so the next read's
     /// placement can follow it.
     private func finishWork(_ requestID: String, endedWith status: ClaudeBrowserAutomationStatus) {
-        placementPolicy.readEnded(status, placement: workPlacements[requestID])
+        if let provider = workProviders[requestID] { placementPolicy.readEnded(status, of: provider) }
         finishWork(requestID)
     }
 
     @discardableResult
     private func finishWork(_ requestID: String) -> Bool {
-        workPlacements.removeValue(forKey: requestID)
         if let provider = workProviders.removeValue(forKey: requestID) {
             Self.log.notice("\(provider.rawValue, privacy: .public) read ended")
         }
@@ -504,11 +551,11 @@ actor ClaudeSafariHostClientAdapter {
         if let target = focusReturnTargets.removeValue(forKey: requestID) {
             Self.returnFocus(to: target, from: connection.browser)
         }
-        wakeNextWaitingRead()
+        wakeWaitingReads()
         return wasActive
     }
 
-    /// Brings back the app that was in front before a temporary browser window
+    /// Brings back the app that was in front before a read's browser window
     /// opened, but only if the browser is in front now: anything the person
     /// switched to in the meantime is left alone.
     private static func returnFocus(to processIdentifier: pid_t, from browser: UsageBrowser) {
@@ -546,9 +593,16 @@ actor ClaudeSafariHostClientAdapter {
             return
         }
         guard acceptedResponseIDs.insert(response.responseID).inserted else { return }
+        learnConcurrentReads(from: response)
         acceptedResponseIDOrder.append(response.responseID)
         if acceptedResponseIDOrder.count > 64 {
             acceptedResponseIDs.remove(acceptedResponseIDOrder.removeFirst())
+        }
+        if let waiter = extensionWaiters.removeValue(forKey: response.requestID) {
+            waiter.resume(returning: response.extensionState.map {
+                SafariExtensionAnswer(state: $0, settingsShown: response.settingsShown ?? false)
+            })
+            return
         }
         if controlRequestIDs.contains(response.requestID) {
             forgetControlRequest(response.requestID)

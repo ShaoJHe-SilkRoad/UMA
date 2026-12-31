@@ -18,6 +18,27 @@ enum AUVThemeFace {
         return CGRect(x: min(max(0, head.midX - side / 2), w - side), y: min(max(0, head.midY - side / 2), h - side), width: side, height: side)
     }
 
+    /// A square round a picture that is a face already.
+    static func outer(_ image: CGImage) -> CGRect {
+        let w = CGFloat(image.width), h = CGFloat(image.height), side = max(w, h)
+        return CGRect(x: (w - side) / 2, y: h - side, width: side, height: side)
+    }
+
+    /// The square a person moved and sized, with nothing where the picture ends.
+    static func framed(_ image: CGImage, _ base: CGRect, _ place: AUVTheme.Place) -> CGImage? {
+        let area = area(base, place), side = max(8, min(1400, Int(area.width.rounded())))
+        guard area.width > 1, let out = AUVThemePixels(side, side) else { return nil }
+        let k = CGFloat(side) / area.width, h = CGFloat(image.height)
+        out.context.draw(image, in: CGRect(x: -area.minX * k, y: (area.maxY - h) * k, width: CGFloat(image.width) * k, height: h * k))
+        return out.image
+    }
+
+    /// Larger means less of the picture; moved right, the figure goes right.
+    static func area(_ base: CGRect, _ place: AUVTheme.Place) -> CGRect {
+        let side = base.width * 100 / CGFloat(place.zoom)
+        return CGRect(x: base.midX - side / 2 - side * CGFloat(place.x) / 100, y: base.midY - side / 2 - side * CGFloat(place.y) / 100, width: side, height: side)
+    }
+
     private static func isSkin(_ p: UnsafeMutablePointer<UInt8>) -> Bool {
         let r = Int(p[0]), g = Int(p[1]), b = Int(p[2])
         guard p[3] > 230, r > 205, r > g, g >= b, (14...105).contains(r - b), r - g >= 7 else { return false }

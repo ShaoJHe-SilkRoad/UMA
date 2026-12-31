@@ -90,10 +90,6 @@ struct AUVThemePage: Equatable, Sendable {
     var shape: AUVThemePanelShape { AUVThemePanelShape(radius: radius, cell: cell) }
 }
 
-extension AUVThemeColor {
-    var color: Color { Color(cgColor: cg()) }
-}
-
 extension AUVThemeStore {
     /// `providerID` nil: what all agents share, for places that show several.
     /// `keepsShade` for a mark on a page that is not the agent's own.
@@ -109,7 +105,23 @@ extension AUVThemeStore {
                 theme[keyPath: set] = own
             }
         }
+        // A poster colours the whole window; what is around it goes along.
+        if !keepsShade, providerID != nil, let ink = posterInk(theme) {
+            var inks = AUVTheme.Inks()
+            var accent = ink.main
+            for _ in 0..<40 where AUVThemeColor.contrast(accent.luminance, ink.ground.luminance) < 5 { accent = accent.mixed(with: ink.ground.isDeep ? AUVThemeColor(1, 1, 1) : AUVThemeColor(0, 0, 0), 0.05) }
+            (inks.main, inks.page, inks.accent) = (ink.main.hex, ink.ground.hex, accent.hex)
+            (theme.light, theme.dark) = (inks, inks)
+        }
         return AUVThemePage(AUVThemePalette(theme: theme, isDark: theme.shade == .dark || (theme.shade == .system && isDark), hue: info(theme.art)?.hue))
+    }
+}
+
+extension AUVThemeStore {
+    /// The colours of the poster this theme makes of a page, if it makes one.
+    func posterInk(_ theme: AUVTheme) -> AUVPosterInk? {
+        guard theme.portrait.poster != nil, theme.showsCharacter, let info = info(theme.art), let part = AUVPosterFace.toned(info) else { return nil }
+        return AUVPosterInk(theme, tone: AUVPosterStore.tone(theme.art) { self.shelf?.image(theme.art, part) }, style: theme.portrait.poster)
     }
 }
 
@@ -244,11 +256,13 @@ struct AUVThemedLogo: View {
     let diameter: CGFloat
     /// A face needs more room than a logo to be told apart.
     var faceDiameter: CGFloat?
+    /// How much is left, for a face that shows it.
+    var state = 0
 
     var body: some View {
         if let theme = store.theme(for: providerID) {
             let size = faceDiameter ?? diameter
-            if let image = AUVThemePictures.icon(theme, side: Int((size * displayScale).rounded(.up))) {
+            if let image = AUVThemePictures.icon(theme, side: Int((size * displayScale).rounded(.up)), state: state) {
                 Image(decorative: image, scale: displayScale).resizable().interpolation(.high)
                     .frame(width: size, height: size)
                     .background {

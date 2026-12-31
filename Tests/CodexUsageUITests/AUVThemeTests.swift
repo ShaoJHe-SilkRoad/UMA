@@ -78,7 +78,7 @@ struct AUVThemeTests {
         #expect(theme.art.isEmpty && theme.texture == .smooth && theme.cell == .coarse)
         #expect(theme.mainColor.isEmpty && theme.groundColor.isEmpty && theme.frameColor == "#A1b2C3")
         #expect(theme.fillOpacity == 100 && theme.groundOpacity == 0 && theme.radius == 14 && theme.characterSize == 130)
-        #expect(theme.turned == [false, false, false, false] && theme.frame == .line)
+        #expect(theme.turned == AUVTheme.even(false) && theme.frame == .line)
         #expect(try JSONDecoder().decode(AUVTheme.self, from: JSONEncoder().encode(theme)) == theme)
     }
 
@@ -268,9 +268,8 @@ struct AUVThemeTests {
         #expect(other.themes == before)
 
         // Pictures that are none are left out, the rest is taken.
-        var loose = try #require(JSONSerialization.jsonObject(with: file) as? [String: Any])
-        loose["pictures"] = [art: ["pose0.png": Data("junk".utf8).base64EncodedString()]]
-        try other.unpack(try JSONSerialization.data(withJSONObject: loose))
+        let loose = try #require(AUVThemeZip.open(file)).map { $0.name.hasSuffix(".json") ? $0 : AUVThemeZip.Entry(name: $0.name, data: Data("junk".utf8)) }
+        try other.unpack(AUVThemeZip.pack(loose))
         #expect(other.themes.all.theme.art.isEmpty && other.themes.all.theme.edge == .cloud)
         other.undo()
         #expect(other.themes == before)
@@ -292,7 +291,7 @@ struct AUVThemeTests {
         store.changePrompt { $0.style = .pixel }
         await editor.take(try AUVThemeShelf.png(try sheet(.green)))
         theme = editor.slot.theme
-        #expect(theme.frame == .wrap && theme.texture == .pixel && theme.edge == .pixel && theme.turned == [false, false, false, false])
+        #expect(theme.frame == .wrap && theme.texture == .pixel && theme.edge == .pixel && theme.turned == AUVTheme.even(false))
 
         let before = store.themes
         await editor.take(Data("no picture".utf8))
@@ -410,16 +409,16 @@ struct AUVThemeTests {
     @Test("Poses and colours change at the same readings")
     func posesFollowColours() {
         for percent in stride(from: 0.0, through: 100, by: 0.5) {
-            let pose = AUVThemeScene.pose(reading(percent))
+            let pose = AUVThemeScene.pick(reading(percent)).state
             switch UsageGaugeTier.forRemaining(percent) {
-            case .low: #expect(pose == 2)
+            case .low: #expect(pose == (percent < 0.5 ? 4 : 2))
             case .caution: #expect(pose == 1)
             // Full is everyday too: it cheers only when it has just come back.
             default: #expect(pose == 0)
             }
-            #expect(AUVThemeScene.pose(reading(percent), cheers: true) == 3)
+            #expect(AUVThemeScene.pick(reading(percent), cheers: true).state == 3)
         }
-        #expect(AUVThemeScene.pose(.credits(text: "3", unit: "", isLow: true, refreshesAt: nil)) == 2)
+        #expect(AUVThemeScene.pick(.credits(text: "3", unit: "", isLow: true, refreshesAt: nil)).state == 2)
     }
 
     @Test("While dragged only a plain level flows, and still cards are drawn once")
@@ -683,7 +682,9 @@ struct AUVThemeTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try jpeg.write(to: file)
         await editor.take(AUVDraggedPicture(board([file as NSURL])))
-        #expect(editor.note == .single && editor.slot.mode == .own && !editor.slot.theme.art.isEmpty)
+        // From head to foot, it is the whole figure; its upper half goes on the cards.
+        let info = try #require(store.info(editor.slot.theme.art))
+        #expect(info.body() == 0 && info.has(0) && editor.slot.mode == .own && editor.note != .notAPicture)
         #expect(editor.tab == .make, "where the answer is written")
         #expect(editor.slot.theme.characterCrop < 60, "a tall figure shows its face, not its feet")
 

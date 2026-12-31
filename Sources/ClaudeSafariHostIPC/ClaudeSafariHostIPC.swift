@@ -49,11 +49,63 @@ public enum ClaudeSafariHostIPCOperation: String, Codable, CaseIterable, Sendabl
     case accuracySync
     case automaticRefresh
     case closeOwnedTab
+    /// Asks Safari whether AUV's extension is there and ticked. Only the app
+    /// that contains the extension gets an answer, so the Host asks.
+    case extensionState
+    /// Opens Safari's Settings at the extension, for the same reason.
+    case showExtensionSettings
 }
 
-/// Where the companion opens the provider page for one read. Safari does not
-/// load a page in a window that is on another desktop or minimized, so when
-/// no Safari window is on screen the read gets a temporary window of its own.
+/// What Safari says about AUV's extension.
+public enum ClaudeSafariExtensionState: String, Codable, CaseIterable, Sendable {
+    case on
+    case off
+    /// Safari does not list it: it has not found the helper's extension yet.
+    case notFound
+    case unknown
+}
+
+/// How many sites the Safari Bridge reads at a time, and what the Host does with
+/// the next request while others are under way.
+public enum ClaudeSafariHostReadPolicy {
+    public static let maximumConcurrentReads = 3
+    /// Reads kept back until one ends. AUV does not ask for more than fit, but
+    /// it may ask for the next while the Host still closes a page.
+    static let maximumWaitingReads = 3
+    /// A check opens no page, so it never waits for a read. Each read has a
+    /// check of its own too, and the extension keeps up to eight open.
+    static let maximumConcurrentChecks = 3
+
+    public enum Admission: Equatable, Sendable {
+        case start
+        case wait
+        case refuse
+    }
+
+    /// `active` includes a read whose page is still being closed: it keeps its
+    /// place until then, and `closing` says whose that is.
+    public static func admission(
+        of provider: BrowserUsageProvider,
+        active: [BrowserUsageProvider],
+        closing: Set<BrowserUsageProvider> = [],
+        waiting: [BrowserUsageProvider] = []
+    ) -> Admission {
+        if waiting.contains(provider) || (active.contains(provider) && !closing.contains(provider)) {
+            return .refuse
+        }
+        if !active.contains(provider), active.count < maximumConcurrentReads { return .start }
+        return waiting.count < maximumWaitingReads ? .wait : .refuse
+    }
+
+    public static func admitsCheck(active: Int) -> Bool { active < maximumConcurrentChecks }
+}
+
+/// Where the companion opens the provider page for one read. Neither puts a
+/// page in front of the person: `existingWindow` is a tab behind the others in
+/// a window that is there, `temporaryWindow` a window of the read's own that
+/// goes straight into the Dock. On macOS 27.2 a tab opened behind others in a
+/// Safari window that was minimized or on another desktop was seen not to load,
+/// so with no Safari window on screen the read asks for the second.
 public enum ClaudeSafariHostIPCProviderPlacement: String, Codable, CaseIterable, Sendable {
     case existingWindow
     case temporaryWindow
@@ -229,6 +281,8 @@ public enum ClaudeSafariHostIPCOutcome: String, Codable, CaseIterable, Sendable 
     case completed
     case observation
     case automation
+    /// The answer to a question about the extension itself.
+    case extensionState
     case failed
 }
 
@@ -329,6 +383,9 @@ public struct ClaudeSafariHostIPCRuntimeDescriptor: Codable, Equatable, Sendable
     public let hostBuild: String
     public let runtimeGenerationID: String
     public let bridgeProtocolVersion: Int
+    /// How many sites this Host reads at a time. A Host up to 0.15.11 does not
+    /// say, and reads one.
+    public let concurrentReads: Int?
 
     public init(
         hostApplicationIdentifier: String,
@@ -337,7 +394,8 @@ public struct ClaudeSafariHostIPCRuntimeDescriptor: Codable, Equatable, Sendable
         hostVersion: String,
         hostBuild: String,
         runtimeGenerationID: String,
-        bridgeProtocolVersion: Int
+        bridgeProtocolVersion: Int,
+        concurrentReads: Int? = nil
     ) {
         self.hostApplicationIdentifier = hostApplicationIdentifier
         self.extensionIdentifier = extensionIdentifier
@@ -346,6 +404,7 @@ public struct ClaudeSafariHostIPCRuntimeDescriptor: Codable, Equatable, Sendable
         self.hostBuild = hostBuild
         self.runtimeGenerationID = runtimeGenerationID.lowercased()
         self.bridgeProtocolVersion = bridgeProtocolVersion
+        self.concurrentReads = concurrentReads
     }
 
     public var isStructurallyValid: Bool {
@@ -359,6 +418,7 @@ public struct ClaudeSafariHostIPCRuntimeDescriptor: Codable, Equatable, Sendable
             && hostBuild.allSatisfy(\.isNumber)
             && UUID(uuidString: runtimeGenerationID) != nil
             && bridgeProtocolVersion == ClaudeBrowserBridgeContract.schemaVersion
+            && concurrentReads.map { (1...16).contains($0) } ?? true
     }
 }
 
@@ -387,6 +447,9 @@ public struct ClaudeSafariHostIPCResponse: Codable, Equatable, Sendable {
     public let failureReason: ClaudeSafariHostIPCFailureReason?
     public let verificationStage: ClaudeSafariHostIPCVerificationStage?
     public let runtimeDescriptor: ClaudeSafariHostIPCRuntimeDescriptor?
+    public let extensionState: ClaudeSafariExtensionState?
+    /// Present only for `showExtensionSettings`.
+    public let settingsShown: Bool?
     public let occurredAt: String
 
     /// Whose observation this carries, with the request each names: one at
@@ -425,6 +488,8 @@ public struct ClaudeSafariHostIPCResponse: Codable, Equatable, Sendable {
         failureReason: ClaudeSafariHostIPCFailureReason? = nil,
         verificationStage: ClaudeSafariHostIPCVerificationStage? = nil,
         runtimeDescriptor: ClaudeSafariHostIPCRuntimeDescriptor? = nil,
+        extensionState: ClaudeSafariExtensionState? = nil,
+        settingsShown: Bool? = nil,
         occurredAt: String = ISO8601DateFormatter().string(from: Date())
     ) {
         schemaVersion = ClaudeSafariHostIPCContract.schemaVersion
@@ -443,6 +508,8 @@ public struct ClaudeSafariHostIPCResponse: Codable, Equatable, Sendable {
         self.failureReason = failureReason
         self.verificationStage = verificationStage
         self.runtimeDescriptor = runtimeDescriptor
+        self.extensionState = extensionState
+        self.settingsShown = settingsShown
         self.occurredAt = occurredAt
     }
 
@@ -460,6 +527,7 @@ public struct ClaudeSafariHostIPCResponse: Codable, Equatable, Sendable {
         }
         // At most one provider's observation, matched to this request.
         guard observedRequestIDs.count <= 1 else { return false }
+        guard outcome == .extensionState || (extensionState == nil && settingsShown == nil) else { return false }
         let observationRequestID = observedRequestIDs.first?.value.lowercased()
         let hasObservation = observationRequestID != nil
         switch outcome {
@@ -489,6 +557,10 @@ public struct ClaudeSafariHostIPCResponse: Codable, Equatable, Sendable {
                     || automationEvent?.status == .routeRejected
                     || automationEvent?.status == .usageUnavailable
                     || automationEvent?.status == .tabUnavailable)
+        case .extensionState:
+            return extensionState != nil && !hasObservation && automationEvent == nil
+                && providerFailureReason == nil && failureReason == nil
+                && verificationStage == nil
         case .failed:
             return failureReason != nil && !hasObservation && automationEvent == nil
                 && providerFailureReason == nil

@@ -113,7 +113,7 @@ enum AUVThemeReader {
             rows.removeAll { Double($0.count) < Double(h) * 0.05 }
         }
 
-        private func isGround(_ x: Int, _ y: Int) -> Bool { key == .clear ? pixels.at(x, y)[3] < 60 : key.reach(pixels.at(x, y)) > 105 }
+        func isGround(_ x: Int, _ y: Int) -> Bool { key == .clear ? pixels.at(x, y)[3] < 60 : key.reach(pixels.at(x, y)) > 105 }
 
         private static func runs(_ count: Int, least: Double, _ isEmpty: (Int) -> Bool) -> [Range<Int>] {
             var out: [Range<Int>] = [], start: Int?
@@ -320,7 +320,7 @@ enum AUVThemeReader {
 
     /// A moving picture's figure, all moments cut alike. On a plain ground it
     /// is cut from that; in a film of a room, by the system's own means.
-    static func lift(_ reel: AUVThemeFrames.Reel) -> (still: CGImage, strip: AUVThemeStrip)? {
+    static func lift(_ reel: AUVThemeFrames.Reel, height: Int = poseHeight) -> (still: CGImage, strip: AUVThemeStrip)? {
         guard let first = reel.frames.first else { return nil }
         let cut: [AUVThemePixels]
         if let key = ground(first) {
@@ -338,7 +338,7 @@ enum AUVThemeReader {
         let box = boxes.dropFirst().reduce(one) { $0.union($1) }
         guard box.width > 8, box.height > 8 else { return nil }
         let frames = cut.compactMap { $0.image?.part(Int(box.minX), Int(box.minY), Int(box.width), Int(box.height)) }
-        guard let strip = AUVThemeFrames.strip(aligned: frames, pace: reel.pace * Double(reel.frames.count) / Double(frames.count), height: poseHeight),
+        guard let strip = AUVThemeFrames.strip(aligned: frames, pace: reel.pace * Double(reel.frames.count) / Double(frames.count), height: height),
               let still = strip.frame(0)?.resized(strip.image.width / strip.count, strip.image.height) else { return nil }
         return (still, strip)
     }

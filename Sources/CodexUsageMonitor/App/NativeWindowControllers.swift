@@ -421,6 +421,13 @@ final class MainWindowController: NSWindowController {
 
     var isVisibleForTesting: Bool { window?.isVisible == true }
 
+    /// Where the window will be, on a screen that is there.
+    var comingFrame: NSRect? {
+        guard let window else { return nil }
+        repairFrameIfNeeded(window)
+        return window.frame
+    }
+
     var selectedAgentForTesting: ProviderProductID { navigation.selectedAgent }
 
     var destinationForTesting: MainSurfaceDestination { navigation.destination }
@@ -674,6 +681,111 @@ final class ThemeEditorWindowController: NSWindowController {
         window?.orderOut(nil)
         window?.contentViewController = nil
         close()
+    }
+}
+
+/// The setup guide's own window: narrow, at the right of the screen, so that
+/// what it asks for in the browser stays in sight beside it.
+@MainActor
+final class SetupGuideWindowController: NSWindowController, NSWindowDelegate {
+    private var guide: AUVSetupGuide?
+    private var observers: [AnyCancellable] = []
+
+    init() {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: AUVSetupGuideView.size), styleMask: [.titled, .closable, .miniaturizable],
+                              backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        Self.dress(window)
+        super.init(window: window)
+        window.delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    static func dress(_ window: NSWindow) {
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
+        window.standardWindowButton(.zoomButton)?.isHidden = true
+    }
+
+    func attach(guide: AUVSetupGuide, store: UsageStore) {
+        self.guide = guide
+        observers = [
+            store.$language.removeDuplicates().sink { [weak self] in self?.window?.title = AUVSetupGuideView.title($0) },
+            // Above the browser only while the person has something to do there.
+            guide.$staysInFront.removeDuplicates().sink { [weak self] in self?.window?.level = $0 ? .floating : .normal },
+        ]
+        contentStore = store
+    }
+    private weak var contentStore: UsageStore?
+
+    func show() {
+        guard let window, let guide, let contentStore else { return }
+        if window.contentView is NSHostingView<AUVSetupGuideView> == false {
+            // The head runs under the title bar.
+            let view = NSHostingView(rootView: AUVSetupGuideView(guide: guide, store: contentStore))
+            view.sizingOptions = []
+            view.safeAreaRegions = []
+            window.contentView = view
+            window.setContentSize(AUVSetupGuideView.size)
+        }
+        if !window.isVisible, let screen = (window.screen ?? NSScreen.main)?.visibleFrame {
+            window.setFrameOrigin(NSPoint(x: screen.maxX - window.frame.width - 24, y: screen.midY - window.frame.height / 2))
+        }
+        window.alphaValue = 1
+        guide.open()
+        showWindow(nil)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// The guide's window grows to where the main one will be, which then
+    /// comes up beneath it as it fades.
+    func growInto(_ frame: NSRect?, then arrived: @escaping @MainActor () -> Void) {
+        guard let window, let guide, let frame, window.isVisible, !window.isMiniaturized,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            window?.close()
+            return arrived()
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.6
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0, 0.1, 1)
+            window.animator().setFrame(frame, display: true)
+        } completionHandler: {
+            MainActor.assumeIsolated {
+                window.level = .floating
+                guide.close()
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.35
+                    window.animator().alphaValue = 0
+                } completionHandler: {
+                    MainActor.assumeIsolated {
+                        window.level = .normal
+                        window.close()
+                        arrived()
+                    }
+                }
+            }
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guide?.close()
+        // Its page goes with it; the next opening makes a new one.
+        DispatchQueue.main.async { [weak window] in
+            MainActor.assumeIsolated { if window?.isVisible == false { window?.contentView = NSView() } }
+        }
+    }
+
+    func tearDown() {
+        observers = []
+        close()
+        window?.contentView = nil
+        guide = nil
     }
 }
 

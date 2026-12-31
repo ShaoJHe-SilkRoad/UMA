@@ -38,7 +38,7 @@ public enum CodexConnectionState: Equatable, Sendable {
     func statusText(language: AppLanguage) -> String {
         switch self {
         case .notAuthorizedByMonitor:
-            language == .simplifiedChinese ? "等待你的连接授权" : "Waiting for your connection permission"
+            language == .simplifiedChinese ? "等待您的连接授权" : "Waiting for your connection permission"
         case .idle:
             language == .simplifiedChinese ? "等待连接 Codex" : "Ready to connect to Codex"
         case .resolvingExecutable, .startingServer, .initializing, .checkingAccount:

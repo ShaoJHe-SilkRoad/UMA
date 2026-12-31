@@ -6,21 +6,92 @@ import JavaScriptCore
 import Testing
 @testable import CodexUsageUI
 
-/// Safari does not load a page in a window that is on another desktop or
-/// minimized. These run the shipped background page against a stand-in for
-/// Safari's API, the containing app and the clock
+/// No read may put a page in front of the person, whatever Safari's windows do.
+/// These run the shipped background page against a stand-in for Safari's API,
+/// the containing app and the clock
 /// (Tests/Fixtures/ClaudeCompanion/background-harness.js).
 @Suite("Claude companion with Safari hidden")
 struct ClaudeCompanionHiddenSafariTests {
     private static let firstRead = "11111111-1111-4111-8111-111111111111"
     private static let secondRead = "22222222-2222-4222-8222-222222222222"
 
-    @Test("A hidden Safari gets the read in a temporary, unfocused window")
+    @Test("A hidden Safari gets the read in a window that starts in the Dock")
     func temporaryPlacementOpensItsOwnWindow() throws {
         let page = try CompanionPage()
         page.dispatchRead(Self.firstRead, placement: "temporaryWindow")
-        #expect(page.log.contains("windows.create focused=false 480x640"))
+        #expect(page.log.contains("windows.create focused=false state=minimized"))
+        #expect(!page.log.contains { $0.hasPrefix("tabs.create") || $0.hasPrefix("windows.update") })
+    }
+
+    /// Asked for a tab with no window there, Safari would open one, in view.
+    @Test("Without a window a read opens one in the Dock; a minimized one takes the tab", arguments: [
+        ([], true), (["private"], true), (["minimized"], false), (["minimized", "normal"], false),
+    ] as [([String], Bool)])
+    func windowOnlyWhenThereIsNone(windows: [String], opensOne: Bool) throws {
+        let page = try CompanionPage()
+        page.setPersonsWindows(windows)
+        page.dispatchRead(Self.firstRead, placement: "existingWindow")
+        #expect(page.log.contains("windows.create focused=false state=minimized") == opensOne)
+        #expect(page.log.contains("tabs.create background") == !opensOne)
+        #expect(!page.log.contains { $0.contains("active") || $0.contains("focused=true") || $0.hasPrefix("windows.update") })
+    }
+
+    @Test("A window Safari opened in view is put into the Dock at once")
+    func windowIsMinimizedAfterwards() throws {
+        let page = try CompanionPage()
+        page.setWindowBehavior("minimizedLater")
+        page.dispatchRead(Self.firstRead, placement: "temporaryWindow")
+        #expect(page.log.contains("windows.update 901 state=minimized"))
+        #expect(page.openOwnWindows == 1)
+        #expect(page.terminals.isEmpty)
+    }
+
+    /// Better no figures this time than a window in view; the next read opens
+    /// a tab, and no receipt holds it back.
+    @Test("A window that stays in view, or is refused, ends the read, and no read tries one again",
+          arguments: ["visible", "refused"])
+    func noWindowStaysInView(behavior: String) throws {
+        let page = try CompanionPage()
+        page.setWindowBehavior(behavior)
+        page.dispatchRead(Self.firstRead, placement: "temporaryWindow")
+        page.advance(milliseconds: 1_000)
+        #expect(page.openOwnWindows == 0)
+        #expect(page.terminals.last?["status"] as? String == "tabUnavailable")
+        #expect(page.log.contains("receipt-removed FAILED"))
+
+        page.clearLog()
+        page.dispatchRead(Self.secondRead, placement: "temporaryWindow")
+        #expect(page.log.contains("tabs.create background"))
+        #expect(!page.log.contains { $0.hasPrefix("windows.create") })
+    }
+
+    @Test("With no window at all and none allowed, nothing opens")
+    func nothingOpensWithoutAWindow() throws {
+        let page = try CompanionPage()
+        page.setPersonsWindows([])
+        page.setWindowBehavior("refused")
+        for read in [Self.firstRead, Self.secondRead] {
+            page.dispatchRead(read, placement: "existingWindow")
+            #expect(page.terminals.last?["status"] as? String == "tabUnavailable")
+        }
         #expect(!page.log.contains { $0.hasPrefix("tabs.create") })
+    }
+
+    /// A tab Safari never loaded still shows the read's one-time code, or no
+    /// address at all while it stays behind the others. Before, it stayed open
+    /// and its receipt held the next read back for two minutes.
+    @Test("A tab that never loaded is closed and does not hold the next read", arguments: ["address", "behind"])
+    func unloadedTabIsClosed(shown: String) throws {
+        let page = try CompanionPage()
+        page.showTabs(shown)
+        page.dispatchRead(Self.firstRead, placement: "existingWindow")
+        page.advance(milliseconds: 31_000)
+        #expect(page.log.contains("tabs.remove 71"))
+        #expect(page.terminals.last?["status"] as? String == "tabUnavailable")
+        page.clearLog()
+        page.dispatchRead(Self.secondRead, placement: "temporaryWindow")
+        #expect(page.log.contains("automation refreshStarted"))
+        #expect(page.log.contains("windows.create focused=false state=minimized"))
     }
 
     @Test("A visible Safari keeps the read in a background tab", arguments: [nil, "existingWindow"])
@@ -148,41 +219,50 @@ struct ClaudeCompanionHiddenSafariTests {
     /// Seen on Nov 15 2026: with Safari on screen, a third of reads ended as
     /// tabUnavailable because Safari suspended the hidden background tab, and
     /// the automatic retry opened another background tab that went the same way.
-    @Test("A first read follows Safari's windows; after a silent background tab the retry gets a temporary window")
-    func silentBackgroundTabRetriesInTemporaryWindow() {
+    @Test("After a silent tab the retry goes to the Dock once, and only for that site")
+    func silentBackgroundTabRetriesInTheDock() {
         var policy = ClaudeSafariReadPlacementPolicy()
-        // A normal first read follows SafariWindowVisibility.
-        #expect(policy.placementForNextRead(hasWindowOnCurrentDesktop: true) == .existingWindow)
-        #expect(policy.placementForNextRead(hasWindowOnCurrentDesktop: false) == .temporaryWindow)
-        #expect(policy.placementForNextRead(hasWindowOnCurrentDesktop: nil) == .existingWindow)
-
-        // The page in a background tab went silent: only the next read moves.
-        policy.readEnded(.tabUnavailable, placement: .existingWindow)
-        #expect(policy.placementForNextRead(hasWindowOnCurrentDesktop: true) == .temporaryWindow)
-        #expect(policy.placementForNextRead(hasWindowOnCurrentDesktop: true) == .existingWindow)
-
-        // A retry that fails in the temporary window does not lead to another.
-        policy.readEnded(.tabUnavailable, placement: .existingWindow)
-        _ = policy.placementForNextRead(hasWindowOnCurrentDesktop: true)
-        policy.readEnded(.tabUnavailable, placement: .temporaryWindow)
-        #expect(policy.placementForNextRead(hasWindowOnCurrentDesktop: true) == .existingWindow)
+        #expect(policy.placementForNextRead(of: .claude, hasWindowOnCurrentDesktop: true) == .existingWindow)
+        #expect(policy.placementForNextRead(of: .gemini, hasWindowOnCurrentDesktop: nil) == .existingWindow)
+        policy.readEnded(.tabUnavailable, of: .claude)
+        policy.readEnded(.refreshCompleted, of: .gemini)
+        #expect(policy.placementForNextRead(of: .gemini, hasWindowOnCurrentDesktop: true) == .existingWindow)
+        #expect(policy.placementForNextRead(of: .claude, hasWindowOnCurrentDesktop: true) == .temporaryWindow)
+        // That failed too: from here on a silent tab is followed by a tab.
+        policy.readEnded(.tabUnavailable, of: .claude)
+        for _ in 0..<3 {
+            #expect(policy.placementForNextRead(of: .claude, hasWindowOnCurrentDesktop: true) == .existingWindow)
+            policy.readEnded(.tabUnavailable, of: .claude)
+        }
 
         // Other endings leave placement alone.
         for status in [ClaudeBrowserAutomationStatus.usageUnavailable, .signInRequired,
                        .permissionRequired, .ownedTabOwnershipLost] {
-            policy.readEnded(status, placement: .existingWindow)
-            #expect(policy.placementForNextRead(hasWindowOnCurrentDesktop: true) == .existingWindow)
+            var policy = ClaudeSafariReadPlacementPolicy()
+            _ = policy.placementForNextRead(of: .claude, hasWindowOnCurrentDesktop: true)
+            policy.readEnded(status, of: .claude)
+            #expect(policy.placementForNextRead(of: .claude, hasWindowOnCurrentDesktop: true) == .existingWindow)
         }
     }
 
-    @Test("A completed read clears the temporary window for the next read")
-    func completedReadResetsPlacement() {
+    @Test("With no window on screen, the way that brought figures is used first from then on")
+    func hiddenSafariKeepsWhatWorks() {
         var policy = ClaudeSafariReadPlacementPolicy()
-        policy.readEnded(.tabUnavailable, placement: .existingWindow)
-        #expect(policy.temporaryWindowForNextRead)
-        policy.readEnded(.refreshCompleted, placement: .existingWindow)
-        #expect(!policy.temporaryWindowForNextRead)
-        #expect(policy.placementForNextRead(hasWindowOnCurrentDesktop: true) == .existingWindow)
+        #expect(policy.placementForNextRead(of: .claude, hasWindowOnCurrentDesktop: false) == .temporaryWindow)
+        policy.readEnded(.ownedTabOwnershipLost, of: .claude)
+        #expect(policy.placementForNextRead(of: .claude, hasWindowOnCurrentDesktop: false) == .existingWindow)
+        policy.readEnded(.refreshCompleted, of: .claude)
+        for provider in [BrowserUsageProvider.claude, .grok] {
+            #expect(policy.placementForNextRead(of: provider, hasWindowOnCurrentDesktop: false) == .existingWindow)
+        }
+        // While neither brings figures, both keep being tried.
+        var failing = ClaudeSafariReadPlacementPolicy()
+        let tried = (0..<4).map { _ in
+            let placement = failing.placementForNextRead(of: .claude, hasWindowOnCurrentDesktop: false)
+            failing.readEnded(.tabUnavailable, of: .claude)
+            return placement
+        }
+        #expect(tried == [.temporaryWindow, .existingWindow, .temporaryWindow, .existingWindow])
     }
 
     @Test("Only a full-size, visible Safari window counts as on screen")
@@ -543,7 +623,7 @@ struct ClaudeCompanionSelfRecoveryTests {
 /// One background page in its own JavaScriptCore context. JavaScriptCore runs
 /// every pending promise job when a script evaluation returns, so each call
 /// here leaves the page settled.
-private final class CompanionPage {
+final class CompanionPage {
     private let context: JSContext
 
     init(nativeAnswersAtStart: Bool = true, packagedWithGemini: Bool = false) throws {
@@ -589,6 +669,47 @@ private final class CompanionPage {
         context.evaluateScript("""
         UMACompanionHarness.plantExpiredReceipt("\(requestID)", \(stateArgument), \(tabArgument))
         """)
+    }
+
+    func plantReceipt(_ requestID: String, state: String, tabID: Int, provider: String, generation: String? = nil) {
+        context.evaluateScript("""
+        UMACompanionHarness.plantExpiredReceipt("\(requestID)", "\(state)", \(tabID), "\(provider)", \(generation.map { "\"\($0)\"" } ?? "undefined"))
+        """)
+    }
+
+    func plantUnreadableReceipt(provider: String) {
+        context.evaluateScript("UMACompanionHarness.plantUnreadableReceipt(\"\(provider)\")")
+    }
+
+    func removePlantedReceipt(provider: String) {
+        context.evaluateScript("UMACompanionHarness.removePlantedReceipt(\"\(provider)\")")
+    }
+
+    /// The states of the person's own windows; "private" is a private one.
+    func setPersonsWindows(_ states: [String]) {
+        context.evaluateScript("UMACompanionHarness.setPersonsWindows(\(states))")
+    }
+
+    func setWindowBehavior(_ behavior: String) {
+        context.evaluateScript("UMACompanionHarness.setWindowBehavior(\"\(behavior)\")")
+    }
+
+    func showTabs(_ what: String) { context.evaluateScript("UMACompanionHarness.showTabs(\"\(what)\")") }
+
+    var openOwnWindows: Int {
+        Int(context.evaluateScript("UMACompanionHarness.openOwnWindows()")?.toInt32() ?? 0)
+    }
+
+    func providerSend(_ message: String, from tabID: Int) {
+        context.evaluateScript("UMACompanionHarness.providerSendFrom(\(tabID), \(message))")
+    }
+
+    func providerPosted(in tabID: Int) -> [String] {
+        context.evaluateScript("UMACompanionHarness.providerPostedIn(\(tabID))")?.toArray() as? [String] ?? []
+    }
+
+    func dispatch(_ command: String) {
+        context.evaluateScript("UMACompanionHarness.dispatch(\(command))")
     }
 
     func refuseTransitions(to state: String) {
@@ -643,6 +764,15 @@ private final class CompanionPage {
 
     func signInPage(tabID: Int, url: String = "https://claude.ai/login?returnTo=%2Fnew%3F") {
         context.evaluateScript("UMACompanionHarness.signInPage(\(tabID), \"\(url)\")")
+    }
+
+    func signedInPage(tabID: Int, url: String) {
+        context.evaluateScript("UMACompanionHarness.signedInPage(\(tabID), \"\(url)\")")
+    }
+
+    /// Without a URL the tab is on a site AUV has no access to.
+    func pageLoaded(tabID: Int, url: String? = nil) {
+        context.evaluateScript("UMACompanionHarness.pageLoaded(\(tabID), \(url.map { "\"\($0)\"" } ?? "undefined"))")
     }
 
     func dispatchRead(_ requestID: String, provider: String) {

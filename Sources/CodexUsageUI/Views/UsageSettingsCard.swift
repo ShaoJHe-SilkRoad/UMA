@@ -1,4 +1,5 @@
 import AppKit
+import ClaudeSafariHostIPC
 import SwiftUI
 
 enum UsageSettingsDestination: Equatable {
@@ -387,6 +388,7 @@ private struct ClaudePlanSelectionRow: View {
     @AppStorage("claude.declaredPlan") private var declaredPlan = ""
     /// Written by Accuracy Sync from claude.ai's Usage page.
     @AppStorage("claude.detectedPlan") private var detectedPlan = ""
+    @Environment(\.auvThemePage) private var page
 
     private var title: String {
         language == .simplifiedChinese ? "Claude 方案" : "Claude plan"
@@ -435,7 +437,9 @@ private struct ClaudePlanSelectionRow: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .frame(maxWidth: 140)
+                // A button's colour is too deep for words on a dark panel.
+                .tint(page?.accent.color)
+                .frame(maxWidth: 170)
             }
             Text(guidance)
                 .font(AUVType.caption)
@@ -615,7 +619,7 @@ private struct AgentSpecificSettingsContent: View {
                 ) {
                     claudeSettingsGroup
                 }
-                SafariBridgeSettingsSection(model: claudeSettings, language: language)
+                if !embedded { SafariBridgeSettingsSection(model: claudeSettings, language: language) }
             } else {
                 if let presentation {
                     ResolvedProviderUsageSummary(
@@ -908,7 +912,26 @@ struct SafariBridgeStatusRows: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("safari-bridge.status")
 
-            if SafariBridgeSettingsSection.showsForceActions(model.safariBridgeStatus) {
+            if model.safariBridgeStatus == .ready {
+                Text(SafariBridgeSettingsSection.extensionText(model.safariExtensionState, language: language))
+                    .font(AUVType.secondary)
+                    .foregroundStyle(model.safariExtensionState == .off || model.safariExtensionState == .notFound
+                        ? Color.orange : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("safari-bridge.extension-state")
+            }
+
+            if model.safariBridgeStatus == .ready {
+                HStack(spacing: 8) {
+                    Button(zh ? "在访达中显示" : "Show in Finder") { model.revealSafariBridge() }
+                        .accessibilityIdentifier("safari-bridge.reveal")
+                    Button(zh ? "卸载 Safari 助手" : "Uninstall Safari Bridge", action: model.forceUninstallSafariBridge)
+                        .accessibilityIdentifier("safari-bridge.uninstall")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.actionInProgress)
+            } else if SafariBridgeSettingsSection.showsForceActions(model.safariBridgeStatus) {
                 HStack(spacing: 8) {
                     Button(zh ? "强制重装" : "Force Reinstall", action: model.forceReinstallSafariBridge)
                         .buttonStyle(.borderedProminent)
@@ -932,8 +955,9 @@ struct SafariBridgeStatusRows: View {
 }
 
 /// The Safari Bridge that Claude and Gemini read their web usage through: its
-/// state, and, only while it is not the version this AUV needs, a forced
-/// reinstall and a forced removal for when an update did not take.
+/// state, a way to remove it, and, only while it is not the version this AUV
+/// needs, a forced reinstall and a forced removal for when an update did not
+/// take.
 struct SafariBridgeSettingsSection: View {
     @ObservedObject var model: ClaudeBrowserSettingsModel
     @ObservedObject var chrome: UsageBrowserModel = .shared
@@ -954,14 +978,36 @@ struct SafariBridgeSettingsSection: View {
         }
     }
 
+    @Environment(\.auvSettingsInModule) private var isInModule
+    @Environment(\.colorScheme) private var colorScheme
+
     private var chromeSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ClaudeSettingsGroupTitle(text: zh ? "Chrome 扩展" : "Chrome Extension")
-            Text(Self.chromeStatusText(chrome.chrome, language: language))
-                .font(AUVType.secondary)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .modifier(ClaudeSettingsCardSurface())
+        Group {
+            if isInModule {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(zh ? "Chrome 扩展" : "Chrome Extension").foregroundStyle(.secondary)
+                    Spacer(minLength: 18)
+                    Circle()
+                        .fill(chrome.chrome.connected
+                            ? AgentConnectionIndicatorPalette.connected(isDark: colorScheme == .dark, increasedLightContrast: true) : Color.orange)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                    Text(Self.chromeStatusText(chrome.chrome, language: language))
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(AUVLook.current.isStandard ? AUVType.body : AUVLookType.text(13))
+                .accessibilityElement(children: .combine)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ClaudeSettingsGroupTitle(text: zh ? "Chrome 扩展" : "Chrome Extension")
+                    Text(Self.chromeStatusText(chrome.chrome, language: language))
+                        .font(AUVType.secondary)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .modifier(ClaudeSettingsCardSurface())
+                }
+            }
         }
         .accessibilityIdentifier("chrome-extension.section")
     }
@@ -976,11 +1022,23 @@ struct SafariBridgeSettingsSection: View {
         return zh ? "还没有连接。步骤在“设置 › 浏览器”里。" : "Not connected yet. The steps are in Settings › Browser."
     }
 
-    /// Hidden while the Bridge is the version this AUV needs.
+    /// Hidden while the Bridge is the version this AUV needs; it can then be
+    /// uninstalled, but there is nothing to force.
     static func showsForceActions(_ status: ClaudeSafariBridgeStatus) -> Bool {
         switch status {
         case .ready, .appNotInApplications: false
         case .missing, .outdated, .needsRepair: true
+        }
+    }
+
+    /// What Safari itself says about the extension.
+    static func extensionText(_ state: ClaudeSafariExtensionState, language: AppLanguage) -> String {
+        let zh = language == .simplifiedChinese
+        switch state {
+        case .on: return zh ? "Safari 里的扩展：已勾选。" : "Extension in Safari: on."
+        case .off: return zh ? "Safari 里的扩展：没有勾选。" : "Extension in Safari: off."
+        case .notFound: return zh ? "Safari 的扩展列表里还没有它，请重新打开 Safari。" : "Safari doesn't list its extension yet; reopen Safari."
+        case .unknown: return zh ? "Safari 里的扩展：还不知道状态。" : "Extension in Safari: not known yet."
         }
     }
 
@@ -995,7 +1053,7 @@ struct SafariBridgeSettingsSection: View {
         let have = installed.isEmpty ? "?" : installed.joined(separator: zh ? "、" : ", ")
         switch status {
         case .ready:
-            return zh ? "已是最新版本（\(needed)）。" : "Up to date (\(needed))."
+            return zh ? "已安装（\(needed)）。" : "Installed (\(needed))."
         case .outdated:
             return installed.count > 1
                 ? (zh ? "装了不止一份（\(have)），需要的是 \(needed)。" : "More than one copy is installed (\(have)); this AUV needs \(needed).")
@@ -1259,6 +1317,11 @@ private struct AntigravitySettingsSection: View {
     }
 }
 
+extension EnvironmentValues {
+    /// These settings are the last module of an agent's page.
+    @Entry var auvSettingsInModule = false
+}
+
 private enum ClaudeSettingsMetrics {
     static let sectionSpacing: CGFloat = 18
     static let cardPadding: CGFloat = 14
@@ -1281,8 +1344,20 @@ private struct ClaudeSettingsGroupTitle: View {
 
 /// The main window's module surface (radius 10, one hairline), shared by the
 /// Claude settings cards so the sheet reads as part of today's app.
+///
+/// On an agent's page they already stand in a module: no box within a box.
 private struct ClaudeSettingsCardSurface: ViewModifier {
-    func body(content: Content) -> some View {
+    @Environment(\.auvSettingsInModule) private var isInModule
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if isInModule {
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            box(content)
+        }
+    }
+
+    private func box(_ content: Content) -> some View {
         content
             .padding(ClaudeSettingsMetrics.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1322,8 +1397,17 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
                 setupList
             }
             settings()
-            actions
-            details
+            if embedded {
+                VStack(alignment: .leading, spacing: 10) {
+                    Divider().opacity(0.5)
+                    SafariBridgeSettingsSection(model: model, language: language)
+                    if showsActions { connectionActions }
+                    details
+                }
+            } else {
+                actions
+                details
+            }
         }
     }
 
@@ -1336,6 +1420,7 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
         case .appNotInApplications: .moveToApplications
         case .outdated: .updateBridge
         case .needsRepair: .repairBridge
+        case .ready where setup.extensionNotFound: .reopenSafari
         case .missing, .ready: .installBridge
         }
         let siteStep: ClaudeSafariSetup.Step = next == .signIn ? .signIn : .allowSite
@@ -1345,8 +1430,10 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
             VStack(alignment: .leading, spacing: 10) {
                 setupRow(bridgeStep, done: setup.bridgeDone, next: next)
                 setupRow(.enableExtension, done: setup.extensionDone, next: next)
-                setupRow(siteStep, done: setup.needsSiteAccess || setup.needsSignIn ? false : (setup.hasExactReading ? true : nil), next: next)
-                setupRow(.syncOnce, done: setup.hasExactReading, next: next)
+                // A reading from before does not tick what is not so now.
+                let extensionWorks = setup.bridgeDone && next != .enableExtension
+                setupRow(siteStep, done: setup.needsSiteAccess || setup.needsSignIn ? false : (setup.hasExactReading && extensionWorks ? true : nil), next: next)
+                setupRow(.syncOnce, done: setup.hasExactReading && extensionWorks, next: next)
             }
             .modifier(ClaudeSettingsCardSurface())
         }
@@ -1462,7 +1549,7 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
     /// the current state and the connection itself.
     @ViewBuilder
     private var actions: some View {
-        if model.consentGranted || model.safeError != nil || model.state != .disconnected {
+        if showsActions {
             VStack(alignment: .leading, spacing: 8) {
                 ClaudeSettingsGroupTitle(text: language == .simplifiedChinese ? "连接" : "Connection")
                 connectionActions
@@ -1471,21 +1558,29 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
         }
     }
 
+    private var showsActions: Bool {
+        model.consentGranted || model.safeError != nil || model.state != .disconnected
+    }
+
+    /// Side by side as far as there is room, else each on its own line: the
+    /// 278-point Quick Panel settings column fits one in both languages.
     private var connectionActions: some View {
         VStack(alignment: .leading, spacing: 8) {
-            primaryAction
-                .disabled(model.actionInProgress)
-
-            // Disconnect and Retry take their own lines, so the first row fits
-            // the 278-point Quick Panel settings column in both languages.
+            AUVWrappingRow(spacing: 8) {
+                primaryAction
+                    .disabled(model.actionInProgress)
+                if model.consentGranted {
+                    ClaudeSettingsActionButton(
+                        title: language.claudeDisableIntegration,
+                        identifier: "claude.browser.disconnect",
+                        isEnabled: !model.actionInProgress,
+                        action: model.disconnect
+                    )
+                    .disabled(model.actionInProgress)
+                }
+            }
             if model.consentGranted {
-                ClaudeSettingsActionButton(
-                    title: language.claudeDisableIntegration,
-                    identifier: "claude.browser.disconnect",
-                    isEnabled: !model.actionInProgress,
-                    action: model.disconnect
-                )
-                .disabled(model.actionInProgress)
+                AUVWrappingRow(spacing: 16) {
                 ClaudeSettingsActionButton(
                     title: language == .simplifiedChinese
                         ? "重试 \(UsageBrowser.current.name) 网站访问权限"
@@ -1505,6 +1600,7 @@ private struct ClaudeBrowserSettingsSection<Settings: View>: View {
                         role: .link,
                         action: model.signInToClaudeInSafari
                     )
+                }
                 }
             }
 
@@ -2594,6 +2690,13 @@ private struct SettingsToggleRow: View {
     @Binding var isOn: Bool
     /// Direction D, used by Claude: system type and the system accent.
     var refined = false
+    @Environment(\.auvThemePage) private var page
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// White, but on a look's ink the ground shows through instead.
+    private var knob: Color {
+        isOn && page == nil ? AUVLookPalette.canvas(isDark: colorScheme == .dark) ?? .white : .white
+    }
 
     var body: some View {
         Button {
@@ -2613,7 +2716,7 @@ private struct SettingsToggleRow: View {
                         .fill(isOn ? onColor : Color.secondary.opacity(0.24))
                         .frame(width: 34, height: 19)
                     Circle()
-                        .fill(Color.white)
+                        .fill(knob)
                         .frame(width: 15, height: 15)
                         .shadow(color: Color.black.opacity(0.16), radius: 1, y: 0.5)
                         .offset(x: isOn ? 7.5 : -7.5)
@@ -2630,7 +2733,9 @@ private struct SettingsToggleRow: View {
     }
 
     private var onColor: Color {
-        refined ? Color.accentColor : UsageDesign.blue
+        if let page { return page.button.color }
+        guard AUVLook.current.isStandard else { return AUVLookPalette.ink(isDark: colorScheme == .dark) }
+        return refined ? Color.accentColor : UsageDesign.blue
     }
 }
 
@@ -2664,18 +2769,61 @@ private struct ClaudeSettingsActionButton: NSViewRepresentable {
         button.focusRingType = .exterior
         button.setContentHuggingPriority(.required, for: .horizontal)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
-        configure(button)
+        configure(button, context.environment)
         return button
     }
 
     func updateNSView(_ button: NSButton, context: Context) {
         context.coordinator.action = action
-        configure(button)
+        configure(button, context.environment)
     }
 
-    private func configure(_ button: NSButton) {
+    /// A button and a link as the page's theme has them, or the look; nil for
+    /// the system's own.
+    private struct Paint {
+        let fill, edge, ink, link: NSColor
+        let radius: CGFloat
+        var width: CGFloat = 1
+        let font: NSFont, strong: NSFont
+    }
+
+    private func paint(_ environment: EnvironmentValues) -> Paint? {
+        let isDark = environment.colorScheme == .dark, isPrimary = role == .primary
+        if let page = environment.auvThemePage {
+            func color(_ value: AUVThemeColor) -> NSColor { NSColor(cgColor: value.cg()) ?? .labelColor }
+            func font(_ weight: NSFont.Weight) -> NSFont {
+                let plain = NSFont.systemFont(ofSize: 12, weight: weight)
+                let design: NSFontDescriptor.SystemDesign = switch page.textFont { case .system: .default; case .serif: .serif; case .round: .rounded; case .mono: .monospaced }
+                return plain.fontDescriptor.withDesign(design).flatMap { NSFont(descriptor: $0, size: 12) } ?? plain
+            }
+            let soft = page.panel.mixed(with: page.accent, 0.16)
+            return Paint(fill: color(isPrimary ? page.button : soft), edge: isPrimary ? .clear : color(page.line).withAlphaComponent(0.8),
+                         ink: isPrimary ? .white : page.text.map(color) ?? .labelColor, link: color(page.accent),
+                         radius: min(7, page.radius), font: font(.regular), strong: font(.semibold))
+        }
+        let look = AUVLook.current
+        guard !look.isStandard else { return nil }
+        let ink = NSColor(AUVLookPalette.ink(look, isDark: isDark))
+        let isRaw = look == .brutalist
+        return Paint(fill: isRaw && isPrimary ? ink : isRaw ? NSColor(AUVLookPalette.surface(look, isDark: isDark) ?? .clear) : ink.withAlphaComponent(isPrimary ? 0.1 : 0.05),
+                     edge: isRaw ? ink : .clear, ink: isRaw && isPrimary ? NSColor(AUVLookPalette.canvas(look, isDark: isDark) ?? .white) : ink,
+                     link: isRaw ? ink : ink.withAlphaComponent(0.65), radius: isRaw ? AUVFormwork.control : 6, width: 1.5,
+                     font: AUVLookType.nsText(12), strong: AUVLookType.nsText(12, strong: true))
+    }
+
+    private func configure(_ button: NSButton, _ environment: EnvironmentValues) {
+        let paint = paint(environment)
+        (button as? ClaudeSettingsFocusableButton)?.slab = nil
         switch role {
         case .primary, .secondary:
+            if let paint {
+                button.isBordered = false
+                button.image = nil
+                button.keyEquivalent = ""
+                button.attributedTitle = NSAttributedString(string: title, attributes: [.foregroundColor: paint.ink, .font: paint.font])
+                (button as? ClaudeSettingsFocusableButton)?.slab = .init(fill: paint.fill, edge: paint.edge, radius: paint.radius, width: paint.width)
+                break
+            }
             button.isBordered = true
             button.bezelStyle = .push
             button.controlSize = .regular
@@ -2688,10 +2836,10 @@ private struct ClaudeSettingsActionButton: NSViewRepresentable {
             button.bezelStyle = .inline
             button.controlSize = .regular
             button.bezelColor = nil
-            let color: NSColor = role == .link ? .controlAccentColor : .labelColor
+            let color: NSColor = role == .link ? paint?.link ?? .controlAccentColor : environment.auvThemePage?.text.flatMap { NSColor(cgColor: $0.cg()) } ?? .labelColor
             let font = role == .link
-                ? NSFont.systemFont(ofSize: 12)
-                : NSFont.systemFont(ofSize: 12, weight: .semibold)
+                ? paint?.font ?? NSFont.systemFont(ofSize: 12)
+                : paint?.strong ?? NSFont.systemFont(ofSize: 12, weight: .semibold)
             button.attributedTitle = NSAttributedString(
                 string: title,
                 attributes: [.foregroundColor: color, .font: font]
@@ -2726,6 +2874,33 @@ private struct ClaudeSettingsActionButton: NSViewRepresentable {
 
 private final class ClaudeSettingsFocusableButton: NSButton {
     private var settingsEnabled = true
+
+    /// Its own ground and edge, in place of the system's bezel.
+    struct Slab: Equatable { let fill, edge: NSColor; let radius, width: CGFloat }
+    var slab: Slab? {
+        didSet {
+            guard slab != oldValue else { return }
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let size = super.intrinsicContentSize
+        return slab == nil ? size : NSSize(width: ceil(attributedTitle.size().width) + 24, height: 26)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if let slab {
+            let inset = slab.width / 2, shape = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), xRadius: slab.radius, yRadius: slab.radius)
+            slab.fill.withAlphaComponent(slab.fill.alphaComponent * (isHighlighted ? 0.7 : 1)).setFill()
+            shape.fill()
+            shape.lineWidth = slab.width
+            slab.edge.setStroke()
+            shape.stroke()
+        }
+        super.draw(dirtyRect)
+    }
 
     override var isEnabled: Bool {
         get { settingsEnabled && super.isEnabled }
@@ -2837,6 +3012,7 @@ public struct AgentSpecificSettingsPanel: View {
                 showsTitle: false,
                 embedded: true
             )
+            .environment(\.auvSettingsInModule, true)
             .accessibilityIdentifier("uma.agent.settings-panel")
         } else {
             Text(store.language == .simplifiedChinese ? "此智能体的设置不可用。" : "Settings for this agent are unavailable.")
@@ -2932,5 +3108,35 @@ public struct AgentSpecificSettingsSheet: View {
             .first(where: { $0.settingsProviderID == providerID })?.displayName(in: store.language)
         else { return store.language.agentSettings }
         return store.language == .simplifiedChinese ? "\(name) 设置" : "\(name) Settings"
+    }
+}
+
+/// One beside the other, and on the next line where the width ends.
+struct AUVWrappingRow: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 6
+
+    private func places(_ width: CGFloat, _ subviews: Subviews) -> (points: [CGPoint], size: CGSize) {
+        var points: [CGPoint] = [], at = CGPoint.zero, tall: CGFloat = 0, wide: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if at.x > 0, size.width > 0, at.x + size.width > width { at = CGPoint(x: 0, y: at.y + tall + lineSpacing); tall = 0 }
+            points.append(at)
+            guard size.width > 0 else { continue }
+            wide = max(wide, at.x + size.width)
+            at.x += size.width + spacing
+            tall = max(tall, size.height)
+        }
+        return (points, CGSize(width: wide, height: at.y + tall))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        places(proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, point) in zip(subviews, places(bounds.width, subviews).points) {
+            view.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+        }
     }
 }

@@ -255,12 +255,12 @@ struct AUVThemeKeepingTests {
             .make(fiveHour: UsageGaugeWindow(remainingPercent: five), sevenDay: UsageGaugeWindow(remainingPercent: 70))
         }
         for turn in 0...1 {
-            for five in [100.0, 62, 49, 30] { #expect(AUVThemeScene.pose(reading(five), turn: { turn }) == turn) }
-            #expect(AUVThemeScene.pose(reading(29), turn: { turn }) == 1)
-            #expect(AUVThemeScene.pose(reading(12), turn: { turn }) == 2)
-            #expect(AUVThemeScene.pose(reading(100), cheers: true, turn: { turn }) == 3)
+            for five in [100.0, 62, 49, 30] { #expect(AUVThemeScene.pick(reading(five), turn: { turn }).state == turn) }
+            #expect(AUVThemeScene.pick(reading(29), turn: { turn }).state == 1)
+            #expect(AUVThemeScene.pick(reading(12), turn: { turn }).state == 2)
+            #expect(AUVThemeScene.pick(reading(100), cheers: true, turn: { turn }).state == 3)
         }
-        #expect(AUVThemeScene.pose(reading(62)) == 0 && AUVThemeScene.pose(reading(40)) == 1)
+        #expect(AUVThemeScene.pick(reading(62)).state == 0 && AUVThemeScene.pick(reading(40)).state == 1)
         var scene = AUVThemeScene(theme: AUVTheme(), size: CGSize(width: 240, height: 61))
         scene.take(reading(62), nil, turn: { 1 })
         #expect(scene.turns && scene.pose == 1)

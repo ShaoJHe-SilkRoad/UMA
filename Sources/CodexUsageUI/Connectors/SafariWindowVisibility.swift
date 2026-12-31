@@ -3,10 +3,11 @@ import ClaudeBrowserBridgeProtocol
 import ClaudeSafariHostIPC
 import CoreGraphics
 
-/// Safari does not load a page in a window that is on another desktop or
-/// minimized, so a Usage tab opened there never reports back. Before each read
-/// AUV checks whether Safari has a window on the current desktop; when it has
-/// none, the read gets a temporary window of its own.
+/// On macOS 27.2 Safari was seen not to load a tab opened behind others in a
+/// window that is on another desktop or minimized, so a Usage tab opened there
+/// never reported back. Before each read AUV checks whether Safari has a window
+/// on the current desktop; when it has none, the read gets a window of its own,
+/// which goes straight into the Dock: no read puts a page in front of the person.
 enum SafariWindowVisibility {
     static let bundleIdentifier = "com.apple.Safari"
 
@@ -55,36 +56,51 @@ enum SafariWindowVisibility {
 }
 
 /// Where each read opens its Usage page. Normally that follows
-/// `SafariWindowVisibility`. Safari can also suspend a hidden background tab in
-/// a window that is on screen: the page takes the read and then stops answering,
-/// and the read ends as `tabUnavailable` (on Nov 15 2026, 17 of 52 reads). Only
-/// the next read after that, normally the automatic retry, opens in a temporary
-/// window, which Safari keeps running because it is visible. A completed read
-/// clears it, and nothing else ever makes the temporary window the default.
+/// `SafariWindowVisibility`. Two things can go wrong, and nothing but a finished
+/// read tells: Safari can suspend a tab behind others in a window on screen (on
+/// Nov 15 2026, in 17 of 52 reads), and whether it runs a page in the Dock is
+/// Safari's to decide. So the next read of a site whose page went silent or
+/// never came, normally the automatic retry, goes the other way once, and what
+/// brought figures while Safari had no window on screen is used first there from
+/// then on. Every site is on its own: three are read at a time.
 struct ClaudeSafariReadPlacementPolicy: Equatable, Sendable {
-    private(set) var temporaryWindowForNextRead = false
+    private struct Read: Equatable, Sendable {
+        let placement: ClaudeSafariHostIPCProviderPlacement
+        let windowOnScreen: Bool
+        let isOtherWay: Bool
+    }
+    private var reads: [BrowserUsageProvider: Read] = [:]
+    private var otherWayNext: Set<BrowserUsageProvider> = []
+    private var whileNoneOnScreen = ClaudeSafariHostIPCProviderPlacement.temporaryWindow
+    /// A page in the Dock brought nothing last time: with a window on screen,
+    /// a silent tab is then followed by another tab.
+    private var dockFailed = false
 
-    /// The placement for a read starting now. Using the temporary window here
-    /// spends it, so a read that fails in it does not lead to another.
     mutating func placementForNextRead(
+        of provider: BrowserUsageProvider,
         hasWindowOnCurrentDesktop: Bool?
     ) -> ClaudeSafariHostIPCProviderPlacement {
-        if temporaryWindowForNextRead {
-            temporaryWindowForNextRead = false
-            return .temporaryWindow
-        }
-        return SafariWindowVisibility.placement(hasWindowOnCurrentDesktop: hasWindowOnCurrentDesktop)
+        var placement = SafariWindowVisibility.placement(hasWindowOnCurrentDesktop: hasWindowOnCurrentDesktop)
+        let windowOnScreen = placement == .existingWindow
+        if !windowOnScreen { placement = whileNoneOnScreen }
+        let isRetry = otherWayNext.remove(provider) != nil
+        let isOtherWay = isRetry && !(windowOnScreen && dockFailed)
+        if isOtherWay { placement = placement == .existingWindow ? .temporaryWindow : .existingWindow }
+        reads[provider] = Read(placement: placement, windowOnScreen: windowOnScreen, isOtherWay: isOtherWay)
+        return placement
     }
 
-    mutating func readEnded(
-        _ status: ClaudeBrowserAutomationStatus,
-        placement: ClaudeSafariHostIPCProviderPlacement?
-    ) {
+    mutating func readEnded(_ status: ClaudeBrowserAutomationStatus, of provider: BrowserUsageProvider) {
+        guard let read = reads.removeValue(forKey: provider) else { return }
         switch status {
         case .refreshCompleted:
-            temporaryWindowForNextRead = false
-        case .tabUnavailable where placement == .existingWindow:
-            temporaryWindowForNextRead = true
+            if read.placement == .temporaryWindow { dockFailed = false }
+            if !read.windowOnScreen { whileNoneOnScreen = read.placement }
+        case .tabUnavailable,
+             // Safari kept the page unloaded, so nothing showed whose it is.
+             .ownedTabOwnershipLost where !read.windowOnScreen:
+            if read.placement == .temporaryWindow { dockFailed = true }
+            if !read.isOtherWay { otherWayNext.insert(provider) }
         default:
             break
         }

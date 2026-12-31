@@ -26,7 +26,7 @@ by("reads").textContent = t("What it reads", "它读取什么");
 by("jimeng").textContent = t("Jimeng", "即梦");
 by("how").textContent = t(
   "Only for the services you turn on in AUV. When AUV asks, it opens that service's usage page in a background tab, reads the usage left, the plan and the reset time, and closes the tab. For LibTV it also reads what each project spent, with the project's name. All of it goes to AUV on this Mac and nowhere else. It never reads your chats, passwords or cookies.",
-  "只读你在 AUV 里打开的服务。AUV 需要时，它在后台标签页打开该服务的用量页，读取剩余用量、套餐和重置时间，然后关掉标签页。对 LibTV，还会读取各个项目的名称和消耗。这些只交给这台 Mac 上的 AUV，不发往别处。它不读你的对话、密码和 Cookie。");
+  "只读您在 AUV 里打开的服务。AUV 需要时，它在后台标签页打开该服务的用量页，读取剩余用量、套餐和重置时间，然后关掉标签页。对 LibTV，还会读取各个项目的名称和消耗。这些只交给这台 Mac 上的 AUV，不发往别处。它不读您的对话、密码和 Cookie。");
 by("unaffiliated").textContent = t(
   "AUV is an independent app, not made or endorsed by these services.", "AUV 是独立应用，与这些服务的公司没有关联。");
 by("manual").textContent = t("User manual", "用户手册");

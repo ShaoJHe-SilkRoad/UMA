@@ -23,7 +23,7 @@ struct WorkBuddyCreditRateSection: View {
                 trend
             } else {
                 Text(t("After AUV has read WorkBuddy for five hours in a row, it works out about how many credits you use an hour, and updates it every five hours.",
-                       "AUV 连续读取满 5 小时后，会算出你每小时大约用多少积分，之后每 5 小时更新一次。"))
+                       "AUV 连续读取满 5 小时后，会算出您每小时大约用多少积分，之后每 5 小时更新一次。"))
                     .font(AppTypography.font(9, language: language))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

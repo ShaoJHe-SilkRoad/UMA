@@ -114,6 +114,7 @@
   const automaticTimeoutMilliseconds = 30_000;
   // How often a page that has not answered is asked again during extraction.
   const extractionNudgeMilliseconds = 1_000;
+  const confirmFiguresMilliseconds = 80;
   // Safari suspends a background tab's process about two seconds after its page
   // goes quiet, and it stays suspended until the tab closes. A read caught by
   // that can never finish, so it ends here and AUV tries again soon after,
@@ -125,9 +126,12 @@
     "resultPostedBy-mutation", "resultPostedBy-frame", "resultPostedBy-timer",
     "resultPostedBy-routeEvent", "resultPostedBy-deadline", "resultResent",
   ]);
+  // What a failed read found on the page, as counts and a language code only.
+  const pageShapeStep = /^shape-(?:[a-z]\d{1,2}){1,8}-[a-z]{2}$/;
   const providerPlacements = Object.freeze(["existingWindow", "temporaryWindow"]);
   const usageProviderNames = Object.freeze(["claude", "gemini", "workbuddy", "libtv", "grok", "jimeng"]);
-  const temporaryWindowSize = Object.freeze({ width: 480, height: 640 });
+  // How long Safari gets to put a read's own window into the Dock.
+  const minimizeSettleMilliseconds = 500;
   const ownedTabReceiptMaximumAgeMilliseconds = 2 * 60 * 1_000;
   // How long an expired receipt whose proven tab is still open waits for that
   // tab's page to prove it again before the receipt is given up.
@@ -147,8 +151,19 @@
   });
 
   let injectionInFlight = false;
+  // Safari left a read's own window on screen although it was asked not to. No
+  // read gets a window again until this page is loaded anew.
+  let minimizedWindowsRefused = false;
   let companionLifecycleState = automaticReadStates.dormant;
-  let automaticRead = null;
+  // As many pages at a time as AUV asks for at most, each a site of its own.
+  const maximumConcurrentReads = 3;
+  // Every provider has a lane of its own: the read in progress, the receipt a
+  // read left unsettled, and whether that receipt holds back the provider's
+  // next read. Nothing in one lane holds back another; only the native message
+  // queue, the containing-app port and the liveness check are shared.
+  const lanes = new Map(Object.keys(providers).map((provider) => [
+    provider, { read: null, pendingV2Receipt: null, blocked: false, expiryTimer: null },
+  ]));
   let containingAppPort = null;
   let containingAppPortState = "disconnected";
   let containingAppPortGeneration = 0;
@@ -158,10 +173,7 @@
   let containingAppReconnectScheduled = false;
   const activeQualificationRequests = new Set();
   let nativeQueue = Promise.resolve();
-  let ownedTabRecoveryBlocked = false;
   let ownedTabRecoveryPromise = null;
-  let pendingV2Receipt = null;
-  let ownedTabExpiryTimer = null;
   const activeRuntimeOperations = new Set();
   // A native message Safari never answers would otherwise hold back every later
   // one. This stays below the Host's ten-second wait for the page's answer to a
@@ -181,7 +193,40 @@
   let nativeInFlight = null;
   let livenessMisses = 0;
   let containingAppPortLastMessageAt = Date.now();
+  // The native side has not said which receipts there are, so no read starts.
   let ownedTabRecoveryUnanswered = false;
+
+  function laneOf(read) { return lanes.get(read?.provider); }
+  function isActiveRead(read) { return Boolean(read) && laneOf(read)?.read === read; }
+  function activeReads() { return [...lanes.values()].map((lane) => lane.read).filter(Boolean); }
+  function endRead(read, succeeded = false) {
+    if (succeeded) failedProviders.delete(read.provider);
+    else failedProviders.add(read.provider);
+    const lane = laneOf(read);
+    if (lane?.read === read) lane.read = null;
+  }
+  // Its receipt is not settled: the provider's next read waits for it.
+  function holdV2Receipt(read) {
+    const lane = laneOf(read);
+    if (!lane) return;
+    lane.pendingV2Receipt = read;
+    lane.blocked = true;
+  }
+  function releaseV2Receipt(read) {
+    const lane = laneOf(read);
+    if (!lane) return;
+    lane.pendingV2Receipt = null;
+    lane.blocked = false;
+    if (lane.expiryTimer !== null) clearTimeout(lane.expiryTimer);
+    lane.expiryTimer = null;
+  }
+  // This copy of the receipt may be stale. The liveness check loads it again.
+  function doubtV2Receipt(read) {
+    const lane = laneOf(read);
+    if (!lane) return;
+    lane.pendingV2Receipt = null;
+    lane.blocked = true;
+  }
 
   function retainRuntimeOperation(operation) {
     const retained = Promise.resolve(operation);
@@ -517,30 +562,76 @@
   // the read's marker, so the page can never prove itself and the read used
   // to wait out its whole deadline, leaving a page in which the person could
   // not finish signing in before it closed. The sign-in page script says only
-  // where it is. It is believed only for the tab this read opened, and only
-  // before that tab proved anything; then the read ends as "sign in needed",
+  // where it is. It is believed only for the tab this read opened; then the read ends as "sign in needed",
   // its page closes and its receipt is settled, so the next read is not held.
   const signInPageMessageType = "umaProviderSignInPageV1";
 
+  // Sites whose last read failed. A page of the person's that shows them signed
+  // in is passed on for these, once, as the site's name and nothing else.
+  const signedInPageMessageType = "umaProviderSignedInPageV1";
+  const failedProviders = new Set();
+
+  function handleSignedInPage(message, sender) {
+    if (!exactKeys(message, ["type"]) || sender?.frameId > 0) return;
+    const tabID = sender?.tab?.id;
+    const provider = providerForURL(sender?.url || sender?.tab?.url || "");
+    if (!provider || !Number.isInteger(tabID) || !failedProviders.has(provider)
+        || activeReads().some((one) => one.provider === provider)) return;
+    failedProviders.delete(provider);
+    void sendNativeReply({ kind: "umaProviderSignedInV1", provider });
+  }
+
+  // Signed out, Grok sends a read to a sign-in page on another site, where no
+  // script of AUV's runs. Safari hides the address of a page on a site the
+  // extension has no access to. A tab that did load, never said hello and shows
+  // no address of the read's site is on that page.
+  const leftSiteSettleMilliseconds = 1_000;
+
+  function watchForLeftSite(read) {
+    if (read.provider !== "grok" || !api.tabs?.onUpdated?.addListener || !api.tabs?.get) return;
+    const over = () => !isActiveRead(read) || read.finished || read.pageReported || read.providerPort;
+    const stop = () => { try { api.tabs.onUpdated.removeListener?.(listener); } catch (_) {} };
+    const check = async (tabID) => {
+      if (over() || ![read.createdCandidateTabID, read.temporaryWindowTabID].includes(tabID)) return;
+      let tab = null;
+      try { tab = await api.tabs.get(tabID); } catch (_) {}
+      if (over() || tab?.id !== tabID || tab.status !== "complete") return;
+      const shown = tab.url || tab.pendingUrl;
+      if (shown && providerForURL(shown) === read.provider) return;
+      stop();
+      notePageTrace(read, "leftSite");
+      await finishSignInRedirect(read, tabID);
+    };
+    // Safari may say the page is there before it has said which tab it made.
+    const listener = (tabID, change) => {
+      if (over()) stop();
+      else if (change?.status === "complete") setTimeout(() => void check(tabID), leftSiteSettleMilliseconds);
+    };
+    try { api.tabs.onUpdated.addListener(listener); } catch (_) {}
+  }
+
   async function handleSignInPage(message, sender) {
     if (!exactKeys(message, ["type"])) return;
-    const read = automaticRead;
-    // Claude and WorkBuddy send a signed-out read to their own sign-in page.
-    if (!read || read.finished || !["claude", "workbuddy"].includes(read.provider)
-        || Number.isInteger(read.providerOwnedTabID) || read.providerPort) return;
     const tabID = sender?.tab?.id;
     if (!Number.isInteger(tabID) || tabID < 0) return;
-    const openedByRead = [
-      read.createdCandidateTabID, read.providerCandidateTabID, read.temporaryWindowTabID,
-    ].some((candidate) => Number.isInteger(candidate) && candidate === tabID);
-    if (!openedByRead) return;
+    // Claude and WorkBuddy send a signed-out read to their own sign-in page.
+    const read = activeReads().find((one) => !one.finished
+      && ["claude", "workbuddy"].includes(one.provider)
+      && [one.createdCandidateTabID, one.providerCandidateTabID, one.temporaryWindowTabID, one.providerOwnedTabID]
+        .includes(tabID));
+    if (!read) return;
     if (redirectedTerminalStatusForURL(sender?.url || sender?.tab?.url || "", read.provider)
         !== "signInRequired") return;
+    // The page may have proved itself a moment before it was sent away.
+    if (read.providerOwnedTabID === tabID) {
+      await finishAutomaticV2(read, "signInRequired", null, false, "PROVIDER_SESSION_UNAVAILABLE");
+      return;
+    }
     await finishSignInRedirect(read, tabID);
   }
 
   async function finishSignInRedirect(read, tabID) {
-    if (automaticRead !== read || read.finished) return;
+    if (!isActiveRead(read) || read.finished) return;
     read.finished = true;
     if (read.timeoutID !== null) clearTimeout(read.timeoutID);
     stopExtractionNudge(read);
@@ -554,11 +645,10 @@
       settled = await removeV2Receipt(read, v2States.failed);
     }
     if (settled) {
-      pendingV2Receipt = null;
+      releaseV2Receipt(read);
     } else if (read.ownershipNonceDigest) {
       // Left as it was, the receipt expires and is settled on its own.
-      pendingV2Receipt = read;
-      ownedTabRecoveryBlocked = true;
+      holdV2Receipt(read);
       scheduleV2Expiry(read);
     }
     removeV2Lifecycle(read);
@@ -567,7 +657,7 @@
     ));
     companionLifecycleState = automaticReadStates.failed;
     transitionCompanion(automaticReadStates.nativeBridgeReady);
-    if (automaticRead === read) automaticRead = null;
+    endRead(read);
   }
 
   const v2States = ownedProviderReducer?.STATES;
@@ -612,6 +702,7 @@
     const createdAt = new Date().toISOString();
     const expiresAt = new Date(Date.now() + ownedTabReceiptMaximumAgeMilliseconds).toISOString();
     const reply = await sendNativeReply(v2ReceiptCommand("saveV2", {
+      provider: read.provider,
       requestID: read.requestID,
       runtimeGenerationID: config.runtimeGenerationID,
       ownershipNonceDigest,
@@ -647,6 +738,7 @@
     const nextState = ownedProviderReducer.transition(read.state, event);
     if (!nextState) return false;
     const fields = {
+      provider: read.provider,
       requestID: read.requestID,
       runtimeGenerationID: config.runtimeGenerationID,
       ownershipNonceDigest: read.ownershipNonceDigest,
@@ -696,6 +788,7 @@
       const priorRevision = read.revision;
       const wasAlreadyBound = Number.isInteger(read.providerCandidateTabID);
       const reply = await sendNativeReply(v2ReceiptCommand("bindCandidateV2", {
+        provider: read.provider,
         requestID: read.requestID,
         runtimeGenerationID: config.runtimeGenerationID,
         ownershipNonceDigest: read.ownershipNonceDigest,
@@ -726,6 +819,7 @@
       return false;
     }
     const reply = await sendNativeReply(v2ReceiptCommand("removeV2", {
+      provider: read.provider,
       requestID: read.requestID,
       runtimeGenerationID: config.runtimeGenerationID,
       ownershipNonceDigest: read.ownershipNonceDigest,
@@ -735,29 +829,39 @@
     return exactKeys(reply, ["ok"]) && reply.ok === true;
   }
 
-  function decodeV2Receipt(reply) {
-    if (exactKeys(reply, ["found", "ok"]) && reply.ok === true && reply.found === false) {
-      return null;
-    }
-    if (!isPlainObject(reply) || reply.ok !== true || reply.found !== true) return false;
+  // Every receipt the native side holds, or null when its answer says nothing
+  // about them. One that cannot be read, or that another build of this
+  // companion left, comes without a record: it holds back its own provider.
+  function decodeV2Receipts(reply) {
+    if (!exactKeys(reply, ["ok", "receipts"]) || reply.ok !== true
+        || !Array.isArray(reply.receipts)) return null;
+    return reply.receipts
+      .filter((entry) => lanes.has(entry?.provider))
+      .map((entry) => ({ provider: entry.provider, record: decodeV2Receipt(entry) }));
+  }
+
+  function decodeV2Receipt(entry) {
     const allowed = new Set([
-      "ok", "found", "schemaVersion", "requestID", "runtimeGenerationID",
+      "provider", "schemaVersion", "requestID", "runtimeGenerationID",
       "ownershipNonceDigest", "createdAt", "expiresAt", "lifecycleState",
       "revision", "providerCandidateTabID", "providerOwnedTabID",
     ]);
-    if (Object.keys(reply).some((key) => !allowed.has(key)) || reply.schemaVersion !== 3) return false;
+    if (!isPlainObject(entry) || Object.keys(entry).some((key) => !allowed.has(key))
+        || entry.schemaVersion !== 3) return null;
     const record = {
-      requestID: reply.requestID,
-      runtimeGenerationID: reply.runtimeGenerationID,
-      ownershipNonceDigest: reply.ownershipNonceDigest,
-      createdAt: reply.createdAt,
-      expiresAt: reply.expiresAt,
-      state: reply.lifecycleState,
-      revision: reply.revision,
-      providerCandidateTabID: reply.providerCandidateTabID,
-      providerOwnedTabID: reply.providerOwnedTabID,
+      provider: entry.provider,
+      requestID: entry.requestID,
+      runtimeGenerationID: entry.runtimeGenerationID,
+      ownershipNonceDigest: entry.ownershipNonceDigest,
+      createdAt: entry.createdAt,
+      expiresAt: entry.expiresAt,
+      state: entry.lifecycleState,
+      revision: entry.revision,
+      providerCandidateTabID: entry.providerCandidateTabID,
+      providerOwnedTabID: entry.providerOwnedTabID,
     };
-    return validV2Receipt(record) ? record : false;
+    return validV2Receipt(record) && record.runtimeGenerationID === config.runtimeGenerationID
+      ? record : null;
   }
 
   function readFromV2Receipt(record) {
@@ -789,25 +893,22 @@
       acceptedPorts: 0,
       trace: [],
       traceStartedAt: null,
-      // The receipt is content-free and does not record which page the read
-      // opened. The proven page that reconnects from the receipt's own tab ID
-      // tells it, through its exact Usage route.
-      provider: null,
       recovered: true,
     };
   }
 
-  // Binds a read to the provider of the page on this port, or confirms the
-  // port's page is the read's provider. A page of another provider is never
-  // accepted for a read, even from the read's own tab.
+  // A page of another provider is never accepted for a read, even from the
+  // read's own tab.
   function portMatchesReadProvider(read, port) {
     const provider = providerForURL(port?.sender?.url || port?.sender?.tab?.url || "");
-    if (!provider) return false;
-    if (read.provider === null || read.provider === undefined) {
-      read.provider = provider;
-      return true;
-    }
-    return read.provider === provider;
+    return provider !== null && read.provider === provider;
+  }
+
+  // The read, or the receipt a read left, that a page on this port may belong
+  // to: the one in the lane of the page's own provider.
+  function readForPort(port) {
+    const lane = lanes.get(providerForURL(port?.sender?.url || port?.sender?.tab?.url || ""));
+    return lane ? lane.read || lane.pendingV2Receipt : null;
   }
 
   function missingTabError(error) {
@@ -841,8 +942,7 @@
     if (read.state !== terminalState
         && !await transitionV2(read, terminalEventForV2(terminalState))) return false;
     if (!await removeV2Receipt(read, terminalState)) return false;
-    pendingV2Receipt = null;
-    ownedTabRecoveryBlocked = false;
+    releaseV2Receipt(read);
     return true;
   }
 
@@ -854,16 +954,14 @@
   // The tab is not closed: nothing proves it is still this read's tab.
   async function abandonUnprovableV2Receipt(read, presence) {
     // Its page came back and the read is running again; that read settles it.
-    if (automaticRead === read) return false;
+    if (isActiveRead(read)) return false;
     void sendNativeReply({
       kind: pageTraceKind,
       trace: `status=staleReceiptAbandoned tab=${presence}`,
     });
     if (await finalizeAbsentV2Cleanup(read)) return true;
-    // A refused step means this copy of the receipt is stale. The liveness
-    // check loads it again from the native side while none is pending here.
-    pendingV2Receipt = null;
-    ownedTabRecoveryBlocked = true;
+    // A refused step means this copy of the receipt is stale.
+    doubtV2Receipt(read);
     return false;
   }
 
@@ -877,31 +975,44 @@
     if (Date.now() >= v2SettleDueAt(read)) {
       return await abandonUnprovableV2Receipt(read, presence);
     }
-    pendingV2Receipt = read;
-    ownedTabRecoveryBlocked = true;
+    holdV2Receipt(read);
     scheduleV2Expiry(read);
     return false;
   }
 
-  async function recoverV2Receipt() {
-    if (config.browserFamily !== "safari"
-        || !requestIDPattern.test(config.runtimeGenerationID || "")) return;
-    const reply = await sendNativeReply(v2ReceiptCommand("loadV2", {
+  async function loadV2Receipts() {
+    return await sendNativeReply(v2ReceiptCommand("loadV2", {
       runtimeGenerationID: config.runtimeGenerationID,
     }));
-    // No answer says nothing about the receipt, so reads wait until the native
+  }
+
+  // `endingRead` is a read that asks for this itself, in its own cleanup.
+  async function recoverV2Receipts(endingRead = null) {
+    if (config.browserFamily !== "safari"
+        || !requestIDPattern.test(config.runtimeGenerationID || "")) return;
+    await settleLoadedV2Receipts(await loadV2Receipts(), endingRead);
+  }
+
+  async function settleLoadedV2Receipts(reply, endingRead = null) {
+    const receipts = decodeV2Receipts(reply);
+    // No answer says nothing about the receipts, so reads wait until the native
     // side answers, and the load runs again then.
-    ownedTabRecoveryUnanswered = reply === null;
-    if (reply === null) {
-      ownedTabRecoveryBlocked = true;
-      return;
+    ownedTabRecoveryUnanswered = receipts === null;
+    if (receipts === null) return;
+    // Another provider's read settles its own receipt, and one already known
+    // here is being settled. Which those are is decided before anything waits.
+    const open = [...lanes].filter(([, lane]) => !lane.pendingV2Receipt
+      && (lane.read === null || lane.read === endingRead));
+    const loaded = [];
+    for (const [provider, lane] of open) {
+      const receipt = receipts.find((one) => one.provider === provider);
+      lane.blocked = Boolean(receipt);
+      if (receipt?.record) loaded.push(receipt.record);
     }
-    const record = decodeV2Receipt(reply);
-    if (record === null) return;
-    if (record === false || record.runtimeGenerationID !== config.runtimeGenerationID) {
-      ownedTabRecoveryBlocked = true;
-      return;
-    }
+    await Promise.all(loaded.map(recoverV2Receipt));
+  }
+
+  async function recoverV2Receipt(record) {
     const read = readFromV2Receipt(record);
     if (ownedProviderReducer.isTerminal(record.state)) {
       await settleTerminalV2Receipt(read);
@@ -912,14 +1023,16 @@
           || record.state === v2States.providerCreationPending
           || record.state === v2States.providerDocumentDiscovered) {
         if (await transitionV2(read, v2Events.expire)
-            && await removeV2Receipt(read, v2States.expired)) return;
+            && await removeV2Receipt(read, v2States.expired)) {
+          releaseV2Receipt(read);
+          return;
+        }
       }
       if (Number.isInteger(record.providerOwnedTabID)) {
         await recoverCleanupOnlyV2(read);
         return;
       }
-      pendingV2Receipt = read;
-      ownedTabRecoveryBlocked = true;
+      holdV2Receipt(read);
       return;
     }
     if (record.state === v2States.cleanupRequested
@@ -927,8 +1040,7 @@
       await recoverCleanupOnlyV2(read);
       return;
     }
-    pendingV2Receipt = read;
-    ownedTabRecoveryBlocked = true;
+    holdV2Receipt(read);
     scheduleV2Expiry(read);
   }
 
@@ -942,12 +1054,10 @@
   // the receipt anew while no receipt is pending here.
   async function settleTerminalV2Receipt(read) {
     if (await removeV2Receipt(read, read.state)) {
-      pendingV2Receipt = null;
-      ownedTabRecoveryBlocked = false;
+      releaseV2Receipt(read);
       return true;
     }
-    pendingV2Receipt = null;
-    ownedTabRecoveryBlocked = true;
+    doubtV2Receipt(read);
     return false;
   }
 
@@ -960,8 +1070,7 @@
       v2States.providerDocumentDiscovered].includes(read.state)) {
       if (await transitionV2(read, v2Events.expire)
           && await removeV2Receipt(read, v2States.expired)) {
-        pendingV2Receipt = null;
-        ownedTabRecoveryBlocked = false;
+        releaseV2Receipt(read);
       }
     }
     if (Number.isInteger(read.providerOwnedTabID)) {
@@ -969,12 +1078,12 @@
     }
   }
 
-  async function settleDueV2Receipt() {
-    const read = pendingV2Receipt;
+  async function settleDueV2Receipt(lane) {
+    const read = lane.pendingV2Receipt;
     if (!read || !read.expiresAt || Date.now() < Date.parse(read.expiresAt)) return;
-    if (ownedTabExpiryTimer !== null) {
-      clearTimeout(ownedTabExpiryTimer);
-      ownedTabExpiryTimer = null;
+    if (lane.expiryTimer !== null) {
+      clearTimeout(lane.expiryTimer);
+      lane.expiryTimer = null;
     }
     await expireV2Receipt(read);
   }
@@ -989,31 +1098,67 @@
   }
 
   function scheduleV2Expiry(read) {
-    if (!read || ownedTabExpiryTimer !== null) return;
+    const lane = laneOf(read);
+    if (!lane || lane.expiryTimer !== null) return;
     const remaining = Math.max(1, v2SettleDueAt(read) - Date.now() + 1);
-    ownedTabExpiryTimer = setTimeout(() => {
-      ownedTabExpiryTimer = null;
-      if (pendingV2Receipt?.requestID !== read.requestID) return;
+    lane.expiryTimer = setTimeout(() => {
+      lane.expiryTimer = null;
+      if (lane.pendingV2Receipt?.requestID !== read.requestID) return;
       void expireV2Receipt(read);
     }, remaining);
   }
 
-  // Safari does not load a page in a window that is on another desktop or
-  // minimized. When AUV finds no Safari window on the current desktop, the read
-  // opens in a small window of its own, which closes with its only tab.
-  async function createTemporaryProviderWindow(read, providerURL) {
+  // A read never puts a page in front of the person. Its page opens as a tab
+  // behind the others in a window that is already there, minimized or not, or,
+  // when AUV asks for it or there is no window, in a window of its own that goes
+  // straight into the Dock and closes with the read. AUV asks for that one when
+  // Safari has no window on this desktop: on macOS 27.2 a tab opened behind
+  // others in a minimized window, or in one on another desktop, was seen not to
+  // load. When Safari grants neither, the read ends without a page.
+  async function openProviderPage(read, providerURL, placement) {
+    const windows = await personsWindows();
+    if ((placement === "temporaryWindow" || windows?.length === 0)
+        && api.windows?.create && !minimizedWindowsRefused) {
+      return await createMinimizedProviderWindow(read, providerURL);
+    }
+    if (windows?.length === 0) return null;
+    read.openedURL = providerURL;
+    // With another read's window in the Dock, Safari is told which window to
+    // use, or the tab could land in that one.
+    if (windows && activeReads().some((one) => Number.isInteger(one.temporaryWindowID))) {
+      const home = windows.find((one) => one.state !== "minimized") || windows[0];
+      return await api.tabs.create({ url: providerURL, active: false, windowId: home.id });
+    }
+    return await api.tabs.create({ url: providerURL, active: false });
+  }
+
+  // The windows a read may open its tab in: the person's own, without private
+  // ones and without another read's. Null when Safari does not say.
+  async function personsWindows() {
+    if (!api.windows?.getAll) return null;
+    try {
+      const all = await api.windows.getAll({ windowTypes: ["normal"] });
+      if (!Array.isArray(all)) return null;
+      const own = new Set(activeReads().map((read) => read.temporaryWindowID));
+      return all.filter((one) => !one.incognito && !own.has(one.id));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // Safari takes no size for a window that starts minimized.
+  async function createMinimizedProviderWindow(read, providerURL) {
     let created;
     try {
       created = await api.windows.create({
-        url: providerURL,
-        focused: false,
-        width: temporaryWindowSize.width,
-        height: temporaryWindowSize.height,
+        url: providerURL, focused: false, state: "minimized",
       });
     } catch (_) {
-      // A Safari that rejects the size or focus hints still opens the page.
-      created = await api.windows.create({ url: providerURL });
+      // No window was opened.
+      minimizedWindowsRefused = true;
+      return null;
     }
+    read.openedURL = providerURL;
     if (!Number.isInteger(created?.id)) return null;
     read.temporaryWindowID = created.id;
     let tab = Array.isArray(created.tabs) && created.tabs.length === 1
@@ -1027,8 +1172,51 @@
         tab = null;
       }
     }
-    if (Number.isInteger(tab?.id)) read.temporaryWindowTabID = tab.id;
+    if (!Number.isInteger(tab?.id)) return null;
+    read.temporaryWindowTabID = tab.id;
+    if (created.state !== "minimized" && !await minimizeProviderWindow(created.id)) {
+      minimizedWindowsRefused = true;
+      return null;
+    }
     return tab;
+  }
+
+  // For a Safari that opened the window without minimizing it.
+  async function minimizeProviderWindow(windowID) {
+    try {
+      await api.windows.update(windowID, { state: "minimized" });
+      if ((await api.windows.get(windowID))?.state === "minimized") return true;
+      await new Promise((resolve) => setTimeout(resolve, minimizeSettleMilliseconds));
+      return (await api.windows.get(windowID))?.state === "minimized";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Closes the page of a read that never proved it, if nothing else can be in
+  // its tab. That is so for the read's own window still holding only that tab;
+  // for a tab whose address still carries the one-time code this read put
+  // there, which the usage page's script removes and nobody else knows; and for
+  // a tab that shows no address, was never heard from and is still behind the
+  // others: Safari never loaded it, and coming to the front would have.
+  // Returns whether nothing of the read is left open.
+  async function closeUnprovenPage(read) {
+    if (read.recovered) return false;
+    if (!read.openedURL) return true;
+    if (await closeTemporaryProviderWindow(read)) return true;
+    const tabID = read.createdCandidateTabID ?? read.providerCandidateTabID;
+    if (!Number.isInteger(tabID) || !api.tabs?.get) return false;
+    try {
+      const tab = await api.tabs.get(tabID);
+      if (tab?.id !== tabID) return false;
+      const shown = tab.url || tab.pendingUrl;
+      const neverLoaded = !shown && tab.active === false && !read.pageReported;
+      if (shown !== read.openedURL && !neverLoaded) return false;
+      await api.tabs.remove(tabID);
+      return true;
+    } catch (error) {
+      return missingTabError(error);
+    }
   }
 
   // Closes the temporary window this read created, but only while it still
@@ -1072,7 +1260,7 @@
         || !api.tabs?.onRemoved?.addListener || !api.tabs?.onRemoved?.removeListener) return false;
     const lifecycle = ownedProviderReducer.createTabLifecycleListeners({
       ownedTabID: () => read.providerOwnedTabID,
-      isActive: () => automaticRead === read && !read.finished,
+      isActive: () => isActiveRead(read) && !read.finished,
       isClosing: () => read.closingOwnedTab,
       defer: (operation) => setTimeout(operation, 0),
       onUnreplacedRemoval: () => {
@@ -1091,7 +1279,7 @@
     const removalListener = lifecycle.onRemoved;
     const replacementListener = lifecycle.onReplaced;
     const updateListener = (tabID) => {
-      if (automaticRead !== read || read.finished
+      if (!isActiveRead(read) || read.finished
           || tabID !== read.providerOwnedTabID || !read.providerPort) return;
       // Content scripts run in an isolated world and cannot reliably observe a
       // provider SPA's history.pushState/replaceState calls. tabs.onUpdated is
@@ -1148,15 +1336,23 @@
     }
   }
 
+  // Settles a read whose page never proved it, once nothing of it is open.
+  async function settleUnprovenV2Read(read) {
+    if (!await closeUnprovenPage(read) || Number.isInteger(read.providerOwnedTabID)
+        || !await transitionV2(read, v2Events.fail)
+        || !await removeV2Receipt(read, v2States.failed)) return false;
+    releaseV2Receipt(read);
+    return true;
+  }
+
   async function cleanupV2(read, terminalState) {
     if (!read) return false;
     if (!Number.isInteger(read.providerOwnedTabID) || !read.providerPort) {
       // No trusted live content-script proof means no close authority over a
-      // tab. A temporary window this read created and that still holds only
-      // its own candidate tab is the exception: nothing else can be in it.
-      await closeTemporaryProviderWindow(read);
-      pendingV2Receipt = read;
-      ownedTabRecoveryBlocked = true;
+      // tab, except where nothing but the read's own page can be in it. With
+      // that page gone the receipt is settled at once, so AUV can try again.
+      if (await settleUnprovenV2Read(read)) return true;
+      holdV2Receipt(read);
       scheduleV2Expiry(read);
       return false;
     }
@@ -1176,23 +1372,20 @@
       });
       // As the liveness check does: reads wait for this load, which blocks
       // them again while a receipt is left.
-      pendingV2Receipt = null;
-      ownedTabRecoveryBlocked = false;
-      ownedTabRecoveryPromise = recoverV2Receipt();
+      releaseV2Receipt(read);
+      ownedTabRecoveryPromise = recoverV2Receipts(read);
       retainRuntimeOperation(ownedTabRecoveryPromise);
       return false;
     }
     if (!read.removalAlreadyConfirmed && !await closeProvenV2Tab(read)) {
-      pendingV2Receipt = read;
-      ownedTabRecoveryBlocked = true;
+      holdV2Receipt(read);
       return false;
     }
     if (read.state === v2States.cleanupRequested
         && !await transitionV2(read, v2Events.confirmCleanup)) return false;
     if (!await transitionV2(read, terminalEventForV2(terminalState))) return false;
     if (!await removeV2Receipt(read, terminalState)) return false;
-    pendingV2Receipt = null;
-    ownedTabRecoveryBlocked = false;
+    releaseV2Receipt(read);
     return true;
   }
 
@@ -1235,7 +1428,7 @@
     read.pageLastHeardAt = Date.now();
     const nudge = () => {
       read.extractionNudgeID = null;
-      if (automaticRead !== read || read.finished || read.state !== v2States.extracting) return;
+      if (!isActiveRead(read) || read.finished || read.state !== v2States.extracting) return;
       if (Date.now() - read.pageLastHeardAt >= silentPageMilliseconds) {
         notePageTrace(read, "pageSilent");
         void finishAutomaticV2(read, "tabUnavailable");
@@ -1257,7 +1450,7 @@
     suppressTerminal = false,
     providerFailureReason = null
   ) {
-    if (!read || automaticRead !== read || read.finished) return "ownedTabOwnershipLost";
+    if (!isActiveRead(read) || read.finished) return "ownedTabOwnershipLost";
     read.finished = true;
     if (read.timeoutID !== null) clearTimeout(read.timeoutID);
     stopExtractionNudge(read);
@@ -1269,7 +1462,7 @@
       }
       companionLifecycleState = automaticReadStates.failed;
       transitionCompanion(automaticReadStates.nativeBridgeReady);
-      if (automaticRead === read) automaticRead = null;
+      endRead(read);
       return finalStatus;
     }
     let retainedObservation = null;
@@ -1314,8 +1507,14 @@
     companionLifecycleState = finalStatus === "refreshCompleted"
       ? automaticReadStates.complete : automaticReadStates.failed;
     transitionCompanion(automaticReadStates.nativeBridgeReady);
-    if (automaticRead === read) automaticRead = null;
+    endRead(read, finalStatus === "refreshCompleted");
     return finalStatus;
+  }
+
+  // The page's port may have closed a moment ago; the page then connects again
+  // and is told anew, so a message it misses must not stop the read here.
+  function tellPage(port, message) {
+    try { port.postMessage(message); } catch (_) {}
   }
 
   async function acceptV2ProviderOwnership(read, port, ownershipNonce) {
@@ -1330,12 +1529,14 @@
       v2States.extracting, v2States.resultReady, v2States.resultDelivered,
       v2States.cleanupRequested, v2States.cleanupConfirmed].includes(read.state)
         && read.providerOwnedTabID === senderTabID) {
+      if (read.providerPort !== port) read.acceptedPorts += 1;
       read.providerPort = port;
-      read.acceptedPorts += 1;
       read.rawNonce = ownershipNonce;
+      read.pendingProviderDiscovery = null;
       if (!read.removalListener && !armV2TabLifecycle(read)) return false;
-      port.postMessage({
+      tellPage(port, {
         type: "umaClaudeProviderOwnershipAcceptedV2",
+        provider: read.provider,
         requestID: read.requestID,
         runtimeGenerationID: config.runtimeGenerationID,
       });
@@ -1371,11 +1572,11 @@
     read.verifiedTab = {id: senderTabID};
     read.replacementCandidateTabID = null;
     read.pendingProviderDiscovery = null;
-    pendingV2Receipt = null;
-    ownedTabRecoveryBlocked = false;
+    releaseV2Receipt(read);
     if (!read.removalListener && !armV2TabLifecycle(read)) return false;
-    port.postMessage({
+    tellPage(port, {
       type: "umaClaudeProviderOwnershipAcceptedV2",
+      provider: read.provider,
       requestID: read.requestID,
       runtimeGenerationID: config.runtimeGenerationID,
     });
@@ -1400,7 +1601,7 @@
     if (message.type === "umaClaudeProviderRecoveryCandidateV2") {
       if (!exactKeys(message, ["type"]) || context.challenge !== null) return;
       await ownedTabRecoveryPromise;
-      const read = automaticRead || pendingV2Receipt;
+      const read = readForPort(port);
       if (!read || read.finished || !v2RecoveryStateAllowed(read.state)
           || read.runtimeGenerationID !== config.runtimeGenerationID
           || read.providerOwnedTabID !== port.sender.tab.id
@@ -1415,8 +1616,9 @@
         lifecycleState: read.state,
         providerOwnedTabID: read.providerOwnedTabID,
       };
-      port.postMessage({
+      tellPage(port, {
         type: "umaClaudeProviderRecoveryChallengeV2",
+        provider: read.provider,
         challengeID: context.challenge.challengeID,
         requestID: context.challenge.requestID,
         runtimeGenerationID: context.challenge.runtimeGenerationID,
@@ -1430,7 +1632,7 @@
         || message.requestID !== context.challenge.requestID
         || message.runtimeGenerationID !== context.challenge.runtimeGenerationID) return;
 
-    const read = automaticRead || pendingV2Receipt;
+    const read = readForPort(port);
     if (!read || read.finished || read.requestID !== context.challenge.requestID
         || read.runtimeGenerationID !== context.challenge.runtimeGenerationID
         || read.revision !== context.challenge.revision
@@ -1441,8 +1643,8 @@
         || (Date.now() >= Date.parse(read.expiresAt) && !read.cleanupOnly)
         || !portMatchesReadProvider(read, port)) return;
     context.challenge = null;
-    if (!automaticRead) {
-      automaticRead = read;
+    if (!isActiveRead(read)) {
+      laneOf(read).read = read;
       read.finished = false;
       read.timeoutID = setTimeout(() => {
         void finishAutomaticV2(read, "tabUnavailable");
@@ -1450,11 +1652,11 @@
     }
     read.providerPort = port;
     read.verifiedTab = {id: read.providerOwnedTabID};
-    pendingV2Receipt = null;
-    ownedTabRecoveryBlocked = false;
+    releaseV2Receipt(read);
     if (!read.removalListener && !armV2TabLifecycle(read)) return;
-    port.postMessage({
+    tellPage(port, {
       type: "umaClaudeProviderRecoveryAcceptedV2",
+      provider: read.provider,
       requestID: read.requestID,
       runtimeGenerationID: config.runtimeGenerationID,
     });
@@ -1476,7 +1678,7 @@
         await finishAutomaticV2(read, "ownedTabOwnershipLost");
         return;
       }
-      port.postMessage({
+      tellPage(port, {
         type: "umaClaudeExtractProviderUsageV2",
         requestID: read.requestID,
         runtimeGenerationID: config.runtimeGenerationID,
@@ -1491,6 +1693,51 @@
     await finishAutomaticV2(read, "usageUnavailable");
   }
 
+  async function settleHello(read, port, ownershipNonce) {
+    const senderTabID = port.sender.tab.id;
+    if (!isActiveRead(read)) {
+      laneOf(read).read = read;
+      read.rawNonce = ownershipNonce;
+      read.finished = false;
+      read.timeoutID = setTimeout(() => {
+        void finishAutomaticV2(read, "tabUnavailable");
+      }, automaticTimeoutMilliseconds);
+    }
+    if (read.state === v2States.providerOwnershipProven
+        || read.state === v2States.providerReady) {
+      if (read.providerOwnedTabID !== senderTabID) {
+        // A second Port cannot nominate itself as a replacement. Only the
+        // browser's correlated onReplaced event may supply that candidate.
+        if (!Number.isInteger(read.replacementCandidateTabID)
+            || read.replacementCandidateTabID !== senderTabID) return;
+        if (!await transitionV2(read, v2Events.replacementRequiresReproof, {
+          providerCandidateTabID: senderTabID,
+        })) return;
+      }
+    }
+    if (read.state === v2States.providerCreationPending) {
+      if (!await bindV2Candidate(read, senderTabID)) {
+        await finishAutomaticV2(read, "ownedTabOwnershipLost");
+        return;
+      }
+    }
+    read.pendingProviderDiscovery = {
+      port,
+      ownershipNonce,
+      senderTabID,
+    };
+    // A live request requires tabs.create's returned ID to corroborate the
+    // trusted Port sender before proof. A recovered pending receipt can use
+    // its durable candidate CAS because the old in-memory create result no
+    // longer exists.
+    const candidateConfirmed = read.recovered
+      || Number.isInteger(read.replacementCandidateTabID)
+      || read.createdCandidateTabID === senderTabID;
+    if (read.state === v2States.providerCreationPending && candidateConfirmed
+        && !await transitionV2(read, v2Events.discoverProviderDocument)) return;
+    await acceptV2ProviderOwnership(read, port, ownershipNonce);
+  }
+
   async function handleV2ProviderMessage(port, message) {
     if (!exactOwnedProviderSender(port) || !isPlainObject(message)) return;
     if (message.type === "umaClaudeProviderDocumentDiscoveredV2") {
@@ -1498,61 +1745,38 @@
           || !providerOwnership.markerPattern.test(message.ownershipNonce || "")) return;
       await ownedTabRecoveryPromise;
       const digest = await providerOwnership.nonceDigest(message.ownershipNonce);
-      let read = automaticRead || pendingV2Receipt;
+      const read = readForPort(port);
       if (!read || digest !== read.ownershipNonceDigest
           || read.runtimeGenerationID && read.runtimeGenerationID !== config.runtimeGenerationID) return;
       const senderTabID = port.sender.tab.id;
       if (read.replacementCandidateTabID !== null
           && senderTabID !== read.replacementCandidateTabID) return;
+      read.pageReported = true;
       // The nonce matched, so this is the read's own page; it must also be
       // on the read's provider's route.
       if (!portMatchesReadProvider(read, port)) return;
-      if (!automaticRead) {
-        automaticRead = read;
-        read.rawNonce = message.ownershipNonce;
-        read.finished = false;
-        read.timeoutID = setTimeout(() => {
-          void finishAutomaticV2(read, "tabUnavailable");
-        }, automaticTimeoutMilliseconds);
+      // The page says hello again until it is asked for its figures, and two
+      // hellos must not both move the receipt on. One that finds another being
+      // settled is dropped; while that one waits for Safari to name the tab,
+      // only the port to answer can be newer.
+      if (read.settlingHello) return;
+      const waiting = read.pendingProviderDiscovery;
+      if (waiting && waiting.senderTabID === senderTabID
+          && waiting.ownershipNonce === message.ownershipNonce) {
+        waiting.port = port;
+        return;
       }
-      if (read.state === v2States.providerOwnershipProven
-          || read.state === v2States.providerReady) {
-        if (read.providerOwnedTabID !== senderTabID) {
-          // A second Port cannot nominate itself as a replacement. Only the
-          // browser's correlated onReplaced event may supply that candidate.
-          if (!Number.isInteger(read.replacementCandidateTabID)
-              || read.replacementCandidateTabID !== senderTabID) return;
-          if (!await transitionV2(read, v2Events.replacementRequiresReproof, {
-            providerCandidateTabID: senderTabID,
-          })) return;
-        }
+      read.settlingHello = true;
+      try {
+        await settleHello(read, port, message.ownershipNonce);
+      } finally {
+        read.settlingHello = false;
       }
-      if (read.state === v2States.providerCreationPending) {
-        if (!await bindV2Candidate(read, senderTabID)) {
-          await finishAutomaticV2(read, "ownedTabOwnershipLost");
-          return;
-        }
-      }
-      read.pendingProviderDiscovery = {
-        port,
-        ownershipNonce: message.ownershipNonce,
-        senderTabID,
-      };
-      // A live request requires tabs.create's returned ID to corroborate the
-      // trusted Port sender before proof. A recovered pending receipt can use
-      // its durable candidate CAS because the old in-memory create result no
-      // longer exists.
-      const candidateConfirmed = read.recovered
-        || Number.isInteger(read.replacementCandidateTabID)
-        || read.createdCandidateTabID === senderTabID;
-      if (read.state === v2States.providerCreationPending && candidateConfirmed
-          && !await transitionV2(read, v2Events.discoverProviderDocument)) return;
-      await acceptV2ProviderOwnership(read, port, message.ownershipNonce);
       return;
     }
 
-    const read = automaticRead;
-    if (!read || read.finished || read.providerPort !== port
+    const read = readForPort(port);
+    if (!isActiveRead(read) || read.finished || read.providerPort !== port
         || port.sender.tab.id !== read.providerOwnedTabID
         || message.requestID !== read.requestID
         || message.runtimeGenerationID !== config.runtimeGenerationID) return;
@@ -1560,11 +1784,15 @@
     if (message.type === "umaClaudeProviderAliveV2") return;
     if (message.type === "umaClaudeProviderReadyV2"
         && exactKeys(message, ["requestID", "runtimeGenerationID", "type"])) {
-      const becameReady = read.state === v2States.providerOwnershipProven
+      if (read.startingExtraction) return;
+      read.startingExtraction = true;
+      const started = (read.state === v2States.providerOwnershipProven
         ? await transitionV2(read, v2Events.providerReady)
-        : read.state === v2States.providerReady;
-      if (becameReady && await transitionV2(read, v2Events.beginExtraction)) {
-        port.postMessage({
+        : read.state === v2States.providerReady)
+        && await transitionV2(read, v2Events.beginExtraction);
+      read.startingExtraction = false;
+      if (started) {
+        tellPage(port, {
           type: "umaClaudeExtractProviderUsageV2",
           requestID: read.requestID,
           runtimeGenerationID: config.runtimeGenerationID,
@@ -1575,7 +1803,16 @@
     }
     if (message.type === "umaClaudeProviderProgressV2"
         && exactKeys(message, ["requestID", "runtimeGenerationID", "step", "type"])) {
-      if (pageProgressSteps.has(message.step)) notePageTrace(read, message.step);
+      if (pageProgressSteps.has(message.step) || pageShapeStep.test(message.step)) {
+        notePageTrace(read, message.step);
+      }
+      // The figures are there and have to be seen twice. A page in the
+      // background has its own timers held to one a second, so it is asked.
+      if (message.step === "dataSeen") {
+        setTimeout(() => {
+          if (isActiveRead(read) && !read.finished) postToProviderPort(read, "umaClaudeProviderRouteEventV2");
+        }, confirmFiguresMilliseconds);
+      }
       return;
     }
     if (message.type === "umaClaudeProviderMarkerRemovalFailedV2"
@@ -1607,7 +1844,7 @@
       read.resultMessageAccepted = true;
       read.providerFailureReason = message.status === "success"
         ? null : message.providerFailureReason;
-      port.postMessage({
+      tellPage(port, {
         type: "umaClaudeProviderResultAcceptedV2",
         requestID: read.requestID,
         runtimeGenerationID: config.runtimeGenerationID,
@@ -1630,8 +1867,11 @@
   async function beginAutomaticRead(requestID, placement, provider = "claude") {
     if (!requestIDPattern.test(requestID)) return;
     // A provider this companion was not packaged for is refused at once
-    // instead of leaving the Host to wait out its deadline.
-    if (automaticRead || !providers[provider]) {
+    // instead of leaving the Host to wait out its deadline. So is a second
+    // read of a provider, and a fourth read; AUV keeps those waiting.
+    const lane = lanes.get(provider);
+    const hasRoom = () => lane.read === null && activeReads().length < maximumConcurrentReads;
+    if (!lane || !hasRoom()) {
       await sendNative(automationEnvelope(requestID, "usageUnavailable"));
       return;
     }
@@ -1639,13 +1879,13 @@
     // The expiry timer may never have fired: Safari can hold back a background
     // page's timers, as it does while its windows are off screen. A receipt
     // already past its expiry is settled here instead of blocking every read.
-    if (ownedTabRecoveryBlocked) await settleDueV2Receipt();
-    if (ownedTabRecoveryBlocked) {
+    if (lane.blocked) await settleDueV2Receipt(lane);
+    if (lane.blocked || ownedTabRecoveryUnanswered) {
       await sendNative(automationEnvelope(requestID, "ownedTabOwnershipLost"));
       return;
     }
     // The waits above let another request get here first.
-    if (automaticRead) {
+    if (!hasRoom()) {
       await sendNative(automationEnvelope(requestID, "usageUnavailable"));
       return;
     }
@@ -1661,6 +1901,10 @@
       createdCandidateTabID: null,
       temporaryWindowID: null,
       temporaryWindowTabID: null,
+      openedURL: null,
+      pageReported: false,
+      settlingHello: false,
+      startingExtraction: false,
       candidateBindingPromise: Promise.resolve(),
       providerCandidateTabID: null,
       providerOwnedTabID: null,
@@ -1689,14 +1933,14 @@
       provider,
       recovered: false,
     };
-    automaticRead = read;
+    lane.read = read;
     companionLifecycleState = automaticReadStates.requestAccepted;
     if (!(await sendNative(automationEnvelope(requestID, "refreshStarted")))) {
       read.finished = true;
       read.state = automaticReadStates.failed;
       companionLifecycleState = automaticReadStates.failed;
       transitionCompanion(automaticReadStates.nativeBridgeReady);
-      automaticRead = null;
+      endRead(read);
       return;
     }
 
@@ -1728,14 +1972,19 @@
     read.timeoutID = setTimeout(() => {
       void finishAutomaticV2(read, "tabUnavailable");
     }, automaticTimeoutMilliseconds);
+    watchForLeftSite(read);
     try {
-      const tab = placement === "temporaryWindow" && api.windows?.create
-        ? await createTemporaryProviderWindow(read, providerURL)
-        : await api.tabs.create({ url: providerURL, active: false });
+      const tab = await openProviderPage(read, providerURL, placement);
+      // Called off while Safari was still opening the page.
+      if (read.finished) {
+        if (Number.isInteger(tab?.id)) read.createdCandidateTabID = tab.id;
+        await settleUnprovenV2Read(read);
+        return;
+      }
       // create() is only advisory lifecycle evidence. Ownership is established
       // exclusively by the provider document Port's trusted sender.tab.id.
       if (!Number.isInteger(tab?.id)) {
-        await finishAutomaticV2(read, "ownedTabOwnershipLost");
+        await finishAutomaticV2(read, "tabUnavailable");
         return;
       }
       if (!await bindV2Candidate(read, tab.id)) {
@@ -1755,8 +2004,7 @@
         await acceptV2ProviderOwnership(read, pending.port, pending.ownershipNonce);
       }
     } catch (_) {
-      pendingV2Receipt = read;
-      ownedTabRecoveryBlocked = true;
+      holdV2Receipt(read);
       scheduleV2Expiry(read);
       await finishAutomaticV2(read, "tabUnavailable");
       return;
@@ -1767,8 +2015,8 @@
     if (!requestIDPattern.test(requestID)
         || !requestIDPattern.test(targetRequestID)
         || requestID === targetRequestID) return;
-    const read = automaticRead;
-    if (read && !read.finished && read.requestID === targetRequestID) {
+    const read = activeReads().find((one) => one.requestID === targetRequestID);
+    if (read && !read.finished) {
       const status = await finishAutomaticV2(read, "ownedTabClosed", null, true);
       await sendNative(terminalEnvelope(
         requestID,
@@ -1903,16 +2151,11 @@
             || containingAppPortGeneration !== generation) return;
         containingAppPort = null;
         containingAppPortState = "disconnected";
-        const interrupted = automaticRead;
-        if (interrupted && !interrupted.finished) {
-          void finishAutomaticV2(interrupted, "usageUnavailable").finally(() => {
-            transitionCompanion(automaticReadStates.starting);
-            scheduleContainingAppPortReconnect(generation);
-          });
-        } else {
-          transitionCompanion(automaticReadStates.starting);
-          scheduleContainingAppPortReconnect(generation);
-        }
+        // Reads carry on: this port only brings commands, and they answer
+        // another way. Safari may close it because one read's tab closed: it
+        // can give a page's port the same number as this one.
+        transitionCompanion(automaticReadStates.starting);
+        scheduleContainingAppPortReconnect(generation);
       });
       containingAppPortState = "ready";
       transitionCompanion(automaticReadStates.nativeBridgeReady);
@@ -1970,11 +2213,9 @@
   }
 
   async function checkCompanionLiveness() {
-    if (automaticRead || activeQualificationRequests.size > 0) return;
-    const reply = await sendNativeReply(v2ReceiptCommand("loadV2", {
-      runtimeGenerationID: config.runtimeGenerationID,
-    }));
-    if (automaticRead) return;
+    if (activeReads().length > 0 || activeQualificationRequests.size > 0) return;
+    const reply = await loadV2Receipts();
+    if (activeReads().length > 0) return;
     if (reply === null) {
       livenessMisses += 1;
       if (livenessMisses >= livenessMissesBeforeReload) reloadCompanionIfAllowed();
@@ -1982,12 +2223,10 @@
     }
     livenessMisses = 0;
     // A receipt this page does not know of was saved by a message it stopped
-    // waiting for, and it would refuse every later read until it was settled.
-    if (ownedTabRecoveryUnanswered || (reply.found === true && !pendingV2Receipt)) {
-      ownedTabRecoveryBlocked = false;
-      ownedTabRecoveryPromise = recoverV2Receipt();
-      await ownedTabRecoveryPromise;
-    }
+    // waiting for, and it would refuse its provider's every later read until
+    // it was settled.
+    ownedTabRecoveryPromise = settleLoadedV2Receipts(reply);
+    await ownedTabRecoveryPromise;
     renewIdleContainingAppPort();
   }
 
@@ -2002,6 +2241,10 @@
   api.runtime.onMessage.addListener((message, sender) => {
     if (isPlainObject(message) && message.type === signInPageMessageType) {
       retainRuntimeOperation(handleSignInPage(message, sender));
+      return;
+    }
+    if (isPlainObject(message) && message.type === signedInPageMessageType) {
+      handleSignedInPage(message, sender);
       return;
     }
     void handleContentResult(message, sender);
@@ -2028,10 +2271,10 @@
     });
   }
 
-  // Recover only the one content-free V2 receipt. A surviving provider content
+  // Recover only the content-free V2 receipts. A surviving provider content
   // script must re-present its in-memory nonce through a trusted Port; recovery
   // never enumerates tabs and never closes an unproven tab.
-  ownedTabRecoveryPromise = recoverV2Receipt();
+  ownedTabRecoveryPromise = recoverV2Receipts();
 
   // Safari delivers SFSafariApplication.dispatchMessage payloads only through
   // a containing-app native port. One port is installed at a time; the liveness

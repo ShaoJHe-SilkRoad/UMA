@@ -45,8 +45,17 @@
   });
 
   const HEADING_PATTERNS = Object.freeze({
-    fiveHour: [/^current session$/i, /^5[- ]hour limit$/i, /^five[- ]hour limit$/i, /^(?:当前|本次)会话$/, /^5 ?小时(?:限额|额度)$/],
-    weeklyAllModels: [/^all models$/i, /^weekly limit(?:s)?$/i, /^7[- ]day limit$/i, /^this week$/i, /^本周$/, /^每周(?:限额|额度)$/, /^所有模型$/],
+    fiveHour: [/^current session$/i, /^5[- ]hour limit$/i, /^five[- ]hour limit$/i, /^(?:当前|本次)会话$/, /^5 ?小时(?:限额|额度)$/,
+      /^(?:目前|當前|本次)(?:的)?(?:工作階段|對話|會話)$/, /^5 ?小時(?:限額|額度|上限)$/,
+      /^session (?:actuelle|en cours)$/i, /^limite de 5 (?:heures|h)$/i,
+      /^aktuelle (?:sitzung|session)$/i, /^5-stunden-limit$/i,
+      /^現在のセッション$/, /^5 ?時間(?:の)?(?:制限|上限)$/, /^현재 세션$/, /^5시간 (?:한도|제한)$/],
+    weeklyAllModels: [/^all models$/i, /^weekly limit(?:s)?$/i, /^7[- ]day limit$/i, /^this week$/i, /^本周$/, /^每周(?:限额|额度)$/, /^所有模型$/,
+      /^本週$/, /^這(?:一)?週$/, /^每週(?:限額|額度|上限)$/,
+      /^cette semaine$/i, /^tous les modèles$/i, /^limites? hebdomadaires?$/i,
+      /^diese woche$/i, /^alle modelle$/i, /^wochenlimits?$/i, /^wöchentliche(?:s)? limits?$/i,
+      /^今週$/, /^(?:すべて|全て)のモデル$/, /^全モデル$/, /^週(?:間|次)?(?:の)?(?:制限|上限)$/,
+      /^이번 ?주$/, /^모든 모델$/, /^주간 (?:한도|제한)$/],
   });
 
   // Labels that mark a different quota row. They are never read as quota; they
@@ -103,9 +112,9 @@
   }
 
   // An offer Claude hangs on a row, such as "2x usage", is not part of its name.
-  const OFFER_SUFFIX = /[\s·•|:(（–—-]*(?:\d+(?:\.\d+)?\s?[x×](?![a-z])|[x×]\s?\d|\d+(?:\.\d+)?\s?倍|双倍|double\b).*$/i;
+  const OFFER_SUFFIX = /[\s·•|:(（–—-]*(?:\d+(?:\.\d+)?\s?[x×](?![a-z])|[x×]\s?\d|\d+(?:[.,]\d+)?\s?(?:倍|배|fois\b|-?fach\b)|双倍|雙倍|double\b|doublée?|doppelte?|두 ?배).*$/i;
   // Words that make a row about something narrower than the whole quota.
-  const NARROWER_ROW = /\b(?:sonnet|opus|haiku|fable|mythos|claude|models?|code|cowork|design|routines?)\b|模型/i;
+  const NARROWER_ROW = /\b(?:sonnet|opus|haiku|fable|mythos|claude|models?|code|cowork|design|routines?|modèles?|modelle?)\b|模型|モデル|모델/i;
   const MAXIMUM_BADGE_LENGTH = 40;
 
   function withoutOffer(text) {
@@ -227,7 +236,9 @@
     const week = weeks[0];
     const section = week.closest("section");
     const meters = section ? metersWithin(section) : [];
-    if (meters.length !== 2 || !week.contains(meters[1])) return null;
+    // Rows after the week, such as one model's own limit, change nothing here;
+    // a second meter before it would leave open which one is the session's.
+    if (meters.length < 2 || !week.contains(meters[1])) return null;
     if (kind === "weeklyAllModels") return labelKindsWithin(week).includes("modelSpecific") ? null : week;
     if (kind !== "fiveHour") return null;
     let row = null;
@@ -243,20 +254,36 @@
     return Array.from(scope.querySelectorAll('[role="meter"], [role="progressbar"], [aria-valuenow]'));
   }
 
+  // How each language the page is shown in says that a share is used. Only
+  // these words are taken off, whole: with anything else beside the figure, such
+  // as "8% left", "8 % restants" or "残り8%", it is not read, so a remaining
+  // share is never taken as used.
+  const USED_BEFORE = /^(?:已(?:使)?用(?:了)?|使用(?:済み|量|率)|사용(?:됨|량|률)|utilisée?s?|consommée?s?|genutzt|verwendet|verbraucht)\s*:?\s*/i;
+  const USED_AFTER = /(?:\s+used|\s*已(?:使)?用|\s*(?:を|が)?使用(?:済み?|中|しました|されました)?|\s*(?:가\s*|를\s*)?사용(?:됨|함|\s?중|했습니다|했어요|되었습니다|됐습니다)?|\s*(?:d['’])?(?:utilisée?s?|consommée?s?|utilisation)|\s*(?:genutzt|verwendet|verbraucht|aufgebraucht))\.?$/i;
+  const MAXIMUM_SHARE_LENGTH = 24;
+
+  // The figure in a text such as "8%", "8,5 % genutzt" or "已使用 8%", and
+  // whether the text itself says "used".
+  function shareIn(raw) {
+    if (typeof raw !== "string" || raw.length > MAXIMUM_SHARE_LENGTH) return null;
+    const text = raw.normalize("NFKC").trim();
+    let figure = text.replace(USED_BEFORE, "");
+    if (figure === text) figure = text.replace(USED_AFTER, "");
+    const used = figure !== text;
+    const match = figure.match(/^(100(?:[.,]0+)?|\d{1,2}(?:[.,]\d+)?)\s*(%)?$/);
+    if (!match || (used && !match[2])) return null;
+    const value = Number(match[1].replace(",", "."));
+    return Number.isFinite(value) && value >= 0 && value <= 100 ? { value, used } : null;
+  }
+
   function finitePercentage(raw) {
     if (typeof raw === "number") {
       return Number.isFinite(raw) && raw >= 0 && raw <= 100 ? raw : null;
     }
-    if (typeof raw !== "string" || raw.length > 16) return null;
-    // "8%", "8% used" and "已使用 8%" are the used share. Anything else,
-    // including "8% left", is not read, so a remaining share is never taken as
-    // used.
-    const match = raw.trim().replace(/^已(?:使)?用\s*|\s*已(?:使)?用$/g, "")
-      .match(/^(100(?:\.0+)?|\d{1,2}(?:\.\d+)?)\s*(?:%(?:\s+used)?)?$/i);
-    if (!match) return null;
-    const parsed = Number(match[1]);
-    return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100 ? parsed : null;
+    return shareIn(raw)?.value ?? null;
   }
+
+  function showsPercentSign(text) { return /[%％]/.test(text || ""); }
 
   function readPercentage(card) {
     const reading = percentageIn(card);
@@ -267,7 +294,7 @@
   // to 200.
   function meterValue(meter) {
     const spoken = finitePercentage(meter.getAttribute("aria-valuetext") || "");
-    if (spoken !== null && /%/.test(meter.getAttribute("aria-valuetext"))) return spoken;
+    if (spoken !== null && showsPercentSign(meter.getAttribute("aria-valuetext"))) return spoken;
     const number = (name, missing) => {
       const raw = meter.getAttribute(name);
       return raw === null || raw.trim() === "" ? missing : Number(raw);
@@ -294,11 +321,11 @@
       // Visible copy must include the percent sign. This keeps promotional
       // multipliers, Credit counts, dates, and other plain numbers from ever
       // becoming quota merely because they sit inside a Usage card.
-      const text = boundedOwnText(candidate, 16);
-      const parsed = text && text.includes("%") ? finitePercentage(text) : null;
-      if (parsed === null) continue;
-      shown.push(parsed);
-      if (/used|用/i.test(text)) used.add(parsed);
+      const text = boundedOwnText(candidate, MAXIMUM_SHARE_LENGTH);
+      const share = showsPercentSign(text) ? shareIn(text) : null;
+      if (share === null) continue;
+      shown.push(share.value);
+      if (share.used) used.add(share.value);
     }
     const values = Array.from(new Set(shown));
     const meters = metersWithin(card);
@@ -324,7 +351,7 @@
     const count = (kind) => Math.min(kinds.filter((one) => one === kind).length, 99);
     const percentages = Array.from(documentLike.querySelectorAll("span, strong, p"))
       .slice(0, CONTRACT.maximumLabelElementCount)
-      .filter((one) => one.childElementCount === 0 && /%/.test(boundedOwnText(one, 16) || "")).length;
+      .filter((one) => one.childElementCount === 0 && showsPercentSign(boundedOwnText(one, MAXIMUM_SHARE_LENGTH))).length;
     const language = /^[a-z]{2}/i.exec(documentLike.documentElement?.lang || "")?.[0].toLowerCase() || "xx";
     return `shape-s${count("fiveHour")}w${count("weeklyAllModels")}p${Math.min(percentages, 99)}` +
       `m${Math.min(metersWithin(documentLike).length, 99)}t${Math.min(documentLike.querySelectorAll('[data-testid="pace-week"]').length, 99)}-${language}`;
@@ -377,16 +404,17 @@
 
   // The same in Chinese: "周三03:40 重置", "星期六 上午9:00 重置",
   // "明天 09:00 重置" or "12月26日 09:00 重置".
-  const RESET_WORD = /^resets\s|重[置设設]/i;
+  const RESET_WORD = /^(?:nächste[rs]? )?resets?\b|重[置设設]|リセット|초기화|재설정|리셋|réinitialis|zurückgesetzt|zurücksetz|\szurück\b/i;
   const CHINESE_WEEKDAYS = "日一二三四五六";
   const CHINESE_RESET = new RegExp(
-    "^(?:(?:\\d{4}年)?(\\d{1,2})月(\\d{1,2})日|(今[天日]|明[天日])|(?:周|週|星期|礼拜|禮拜)([日天一二三四五六]))?" +
+    "^(?:(?:\\d{4}年)?(\\d{1,2})月(\\d{1,2})日|(今[天日]|明[天日]))?" +
+    "\\s*\\(?(?:(?:周|週|星期|礼拜|禮拜)([日天一二三四五六]))?\\)?" +
     "\\s*(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上)?\\s*(\\d{1,2})(?:[:：](\\d{2})|[点點时時](?:(\\d{1,2})分)?)$"
   );
 
   function chineseReset(text) {
-    const trimmed = text.replace(/^重[置设設](?:时间|時間)?\s*[:：]?\s*|\s*(?:将|將)?重[置设設]。?$/g, "");
-    if (trimmed === text) return null;
+    const trimmed = text.normalize("NFKC").replace(/^重[置设設](?:时间|時間)?\s*[:：]?\s*|\s*(?:将|將)?重[置设設]。?$/g, "");
+    if (trimmed === text.normalize("NFKC")) return null;
     const parts = trimmed.replace(/^(?:将于|將於|于|於|在)\s*/, "").match(CHINESE_RESET);
     if (!parts) return null;
     const [, month, monthDay, near, weekday, period, hour, colonMinutes, wordMinutes] = parts;
@@ -405,6 +433,107 @@
       weekday: weekday ? CHINESE_WEEKDAYS.indexOf(weekday === "天" ? "日" : weekday) : null,
       time: { hours, minutes },
     };
+  }
+
+  // French, German, Japanese and Korean. Each takes its own words for a reset
+  // off the text; what is left must be a day and a time and nothing else, so a
+  // countdown ("dans 2 h 17 min", "2時間後") or an unknown wording is not read.
+  // The names of days and months are the browser's own for that language.
+  const DATE_NAMES = {};
+  function dateNames(language) {
+    if (DATE_NAMES[language]) return DATE_NAMES[language];
+    const names = { weekdays: new Map(), months: new Map() };
+    const clean = (value) => value.normalize("NFKC").toLowerCase().replace(/[.()]/g, "").trim();
+    for (const style of ["short", "long"]) {
+      const weekday = new Intl.DateTimeFormat(language, { weekday: style });
+      const month = new Intl.DateTimeFormat(language, { month: style, day: "numeric" });
+      // 2026-02-01 was a Sunday.
+      for (let day = 0; day < 7; day += 1) names.weekdays.set(clean(weekday.format(new Date(2026, 1, 1 + day, 12))), day);
+      for (let index = 0; index < 12; index += 1) {
+        const part = month.formatToParts(new Date(2026, index, 5, 12)).find((one) => one.type === "month");
+        if (part) names.months.set(clean(part.value), index);
+      }
+    }
+    // Other common short forms.
+    if (language === "de") for (const [name, index] of [["jän", 0], ["mär", 2], ["mrz", 2], ["jun", 5], ["jul", 6], ["sep", 8]]) names.months.set(name, index);
+    if (language === "fr") for (const [name, index] of [["fév", 1], ["juil", 6], ["sep", 8]]) names.months.set(name, index);
+    DATE_NAMES[language] = names;
+    return names;
+  }
+
+  const RESET_LANGUAGES = Object.freeze([
+    {
+      language: "fr",
+      strip: [/^(?:prochaine )?réinitialisation(?: prévue)?\s*:?\s*/, /^(?:se |sera |est )?réinitialis(?:e|era|ée?s?)\s*:?\s*/],
+      shape: /^(?:le )?(?:(aujourd['’]hui|demain)|(?!à )(\p{L}+)\.?(?=[ ,]))?,? ?(?:le )?(?:(\d{1,2})(?:er)? (\p{L}+)\.?(?: \d{4})?)?,? ?(?:(?:à )?(\d{1,2})(?::| ?h ?)(\d{2})(?: ([ap])m)?|à (\d{1,2}) ?h)$/u,
+      tomorrow: "demain",
+    },
+    {
+      language: "de",
+      strip: [/^(?:wird|werden) (?=.* zurückgesetzt\.?$)/, /\s*zurückgesetzt\.?$/, /^(?:setzt|setzen) sich (?=.* zurück\.?$)/,
+        /\s+zurück\.?$/, /^(?:nächste )?(?:zurücksetzung|reset|resets)(?:-zeit)?\s*:?\s*/, /^(?:wird |werden )?zurückgesetzt\s*:?\s*/],
+      shape: /^(?:am )?(?:(heute|morgen)|(?!um )(\p{L}+)\.?(?=[ ,]))?,? ?(?:(?:am|den|dem) )?(?:(\d{1,2})\. ?(\p{L}+|\d{1,2}(?=\.))\.?(?: ?\d{4})?)?,? ?(?:um )?(?:(\d{1,2}):(\d{2})(?: ([ap])m)?(?: uhr)?|(\d{1,2}) uhr)$/u,
+      tomorrow: "morgen",
+    },
+  ]);
+
+  function europeanReset(text) {
+    const whole = text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+    for (const { language, strip, shape, tomorrow } of RESET_LANGUAGES) {
+      let rest = whole;
+      for (const words of strip) rest = rest.replace(words, "");
+      if (rest === whole) continue;
+      const match = rest.trim().match(shape);
+      if (!match) continue;
+      const [, near, dayName, monthDay, monthName, hour, minute, half, onlyHour] = match;
+      const names = dateNames(language);
+      const weekday = dayName === undefined ? null : names.weekdays.get(dayName);
+      const month = monthName === undefined ? null
+        : /^\d/.test(monthName) ? Number(monthName) - 1 : names.months.get(monthName);
+      if (weekday === undefined || month === undefined || (month !== null && (month < 0 || month > 11))) return null;
+      const time = clockTime(`${hour ?? onlyHour}:${minute ?? "00"}${half ? ` ${half}m` : ""}`);
+      if (!time) return null;
+      return { month, monthDay: Number(monthDay), day: near ? (near === tomorrow ? "tomorrow" : "today") : null, weekday, time };
+    }
+    return null;
+  }
+
+  const EAST_ASIAN_RESETS = Object.freeze([
+    {
+      strip: [/^(?:次回の)?リセット(?:日時|時刻|予定)?\s*:?\s*/, /\s*に?\s*リセット(?:されます|します|される|予定)?。?$/],
+      shape: /^(?:(?:\d{4}年)?(\d{1,2})月(\d{1,2})日|\d{4}\/(\d{1,2})\/(\d{1,2})|(今日|本日|明日))?(?:の)?\s*\(?(?:([日月火水木金土])(?:曜日?)?)?\)?(?:の)?\s*(午前|午後)?\s*(\d{1,2})(?::(\d{2})|時(?!間)(?:(\d{1,2})分)?)$/,
+      weekdays: "日月火水木金土", tomorrow: "明日", afternoon: "午後",
+    },
+    {
+      strip: [/^(?:다음 )?(?:초기화|재설정|리셋)(?: ?(?:시각|시간|예정))?\s*:?\s*/, /\s*에?\s*(?:초기화|재설정|리셋)(?:됩니다|됨|돼요|되어요|해요| ?예정)?\.?$/],
+      shape: /^(?:(?:\d{4}년 ?)?(\d{1,2})월 ?(\d{1,2})일|\d{4}\. ?(\d{1,2})\. ?(\d{1,2})\.?|(오늘|내일))?\s*\(?(?:([일월화수목금토])(?:요일)?)?\)?\s*(오전|오후)?\s*(\d{1,2})(?::(\d{2})|시(?!간)(?: ?(\d{1,2})분)?)$/,
+      weekdays: "일월화수목금토", tomorrow: "내일", afternoon: "오후",
+    },
+  ]);
+
+  function eastAsianReset(text) {
+    const whole = text.normalize("NFKC").replace(/\s+/g, " ").trim();
+    for (const { strip, shape, weekdays, tomorrow, afternoon } of EAST_ASIAN_RESETS) {
+      let rest = whole;
+      for (const words of strip) rest = rest.replace(words, "");
+      if (rest === whole) continue;
+      const match = rest.trim().match(shape);
+      if (!match) continue;
+      const month = match[1] ?? match[3], monthDay = match[2] ?? match[4];
+      const [, , , , , near, dayName, half, hour, minute, wordMinute] = match;
+      const minutes = Number(minute ?? wordMinute ?? 0);
+      let hours = Number(hour);
+      if (hours > 23 || minutes > 59 || (half && hours > 12)) return null;
+      if (half) hours = (hours % 12) + (half === afternoon ? 12 : 0);
+      if (month !== undefined && (Number(month) < 1 || Number(month) > 12)) return null;
+      return {
+        month: month === undefined ? null : Number(month) - 1, monthDay: Number(monthDay),
+        day: near ? (near === tomorrow ? "tomorrow" : "today") : null,
+        weekday: dayName ? weekdays.indexOf(dayName) : null,
+        time: { hours, minutes },
+      };
+    }
+    return null;
   }
 
   function englishReset(text) {
@@ -433,7 +562,7 @@
   // "2 小时后重置" is not read: taken a minute apart it names a reset a minute
   // apart, which the app rightly treats as a different window.
   function textResetDate(text, now) {
-    const reset = englishReset(text) || chineseReset(text);
+    const reset = englishReset(text) || chineseReset(text) || europeanReset(text) || eastAsianReset(text);
     if (!reset) return null;
     const { month, monthDay, day, weekday, time } = reset;
     if (month !== null) {
@@ -441,7 +570,8 @@
       if (date.getMonth() !== month) return null;
       // A date already well behind is next year's, as near New Year.
       if (date.getTime() < now.getTime() - 86400000) date.setFullYear(date.getFullYear() + 1);
-      return date;
+      // A date shown with its weekday must be that weekday.
+      return weekday === null || weekday === undefined || date.getDay() === weekday ? date : null;
     }
     if (day === "tomorrow") return atClock(now, 1, time);
     if (weekday === null) {
@@ -453,7 +583,7 @@
     return atClock(now, ahead, time);
   }
 
-  // Whether an element's text speaks of a reset at all, in either language.
+  // Whether an element's text speaks of a reset at all, in any of the languages.
   function speaksOfReset(text) { return RESET_WORD.test(text); }
 
   // Two different reset texts in one row cannot both be its reset, so neither
@@ -524,15 +654,29 @@
   // else, or more than one candidate, reads as no plan.
   const PLAN_VALUES = Object.freeze(["free", "pro", "max", "team", "enterprise"]);
   const PLAN_BADGE_PATTERN = /^(free|pro|max|team|enterprise)(?: plan| \d{1,2}x)?$/i;
-  const USAGE_HEADING_PATTERN = /^(?:your usage|你的用量|您的用量)$/i;
+  const USAGE_HEADING_PATTERN = /^(?:your usage|[你您]的(?:用量|使用量)|votre utilisation|(?:ihre|deine) nutzung|(?:あなたの|ご)?(?:使用量|使用状況|利用状況)|(?:내 |나의 )?사용량)$/i;
   const PLAN_BADGE_MAXIMUM_DEPTH = 2;
+
+  // In a language whose heading this reader does not know: the last heading
+  // before the section that holds the weekly row.
+  function headingAboveRows(documentLike) {
+    const weeks = documentLike.querySelectorAll('[data-testid="pace-week"]');
+    const section = weeks.length === 1 ? weeks[0].closest("section") : null;
+    if (!section) return null;
+    const above = Array.from(documentLike.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]'))
+      .slice(0, CONTRACT.maximumLabelElementCount)
+      .filter((node) => !section.contains(node)
+        && (section.compareDocumentPosition(node) & 2 /* preceding */) !== 0);
+    return above[above.length - 1] || null;
+  }
 
   function planBadge(documentLike) {
     const headings = Array.from(documentLike.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]'))
       .slice(0, CONTRACT.maximumLabelElementCount)
       .filter((node) => USAGE_HEADING_PATTERN.test(boundedOwnText(node, 40) || ""));
-    if (headings.length !== 1) return null;
-    const heading = headings[0];
+    if (headings.length > 1) return null;
+    const heading = headings[0] || headingAboveRows(documentLike);
+    if (!heading) return null;
     let row = heading.parentElement;
     for (let depth = 0; row && depth < PLAN_BADGE_MAXIMUM_DEPTH; depth += 1) {
       const plans = new Set();
@@ -643,6 +787,7 @@
     exactUsageURL,
     usageRouteState,
     finitePercentage,
+    shareIn,
     normalizedTimestamp,
     textResetDate,
     speaksOfReset,

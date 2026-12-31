@@ -13,13 +13,12 @@ typealias GeminiBrowserInboundEvent = SafariBridgeInboundEvent<GeminiBrowserObse
 typealias WorkBuddyBrowserInboundEvent = SafariBridgeInboundEvent<WorkBuddyBrowserObservationEnvelope>
 typealias LibTVBrowserInboundEvent = SafariBridgeInboundEvent<LibTVBrowserObservationEnvelope>
 
-/// The Safari Bridge Host and the companion each run one read at a time, and
-/// the companion keeps a single owned-tab receipt. Claude and Gemini reads
-/// therefore take turns here, in AUV, instead of a second read being refused
-/// by the Host as `requestInFlight` and reported as a failure.
+/// Chrome's extension and the Safari Bridge read up to three sites at a time.
+/// Further reads take turns here, in AUV, instead of being refused by the
+/// helper as `requestInFlight` and reported as a failure.
 ///
-/// Chrome's extension reads several sites at a time; there a read waits only
-/// while that many are under way.
+/// A Safari Bridge up to 0.15.11 runs one read or one check at a time. AUV
+/// treats the Bridge as such a one until its answer says that it reads more.
 ///
 /// A read of the provider already reading is still refused at once, exactly
 /// as before Gemini: two reads of one page in a row would only race.

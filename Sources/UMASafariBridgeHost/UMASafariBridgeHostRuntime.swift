@@ -23,7 +23,8 @@ struct UMASafariBridgeHostRuntimeContext: Equatable, Sendable {
             hostVersion: version,
             hostBuild: build,
             runtimeGenerationID: runtimeGenerationID,
-            bridgeProtocolVersion: ClaudeBrowserBridgeContract.schemaVersion
+            bridgeProtocolVersion: ClaudeBrowserBridgeContract.schemaVersion,
+            concurrentReads: ClaudeSafariHostReadPolicy.maximumConcurrentReads
         )
     }
 
@@ -108,9 +109,14 @@ actor UMASafariBridgeHostCoordinator {
     private static let causalJoinDeadline: Duration = .seconds(2)
     private static let cleanupAcknowledgementDeadline: Duration = .seconds(10)
 
+    private static let logger = Logger(subsystem: "com.silkrd.uma.safarihost.runtime", category: "Host")
     private let runtime: UMASafariBridgeHostRuntimeContext
     private let responder: ClaudeSafariHostIPCResponder
+    /// Every request under way, each with its own phase and deadline. Nothing
+    /// that happens to one of them touches another.
     private var pending: [String: UMASafariBridgeHostPendingRequest] = [:]
+    /// Reads that start once another one's page is closed.
+    private var waitingReads: [ClaudeSafariHostIPCRequest] = []
     private var timeoutTasks: [String: Task<Void, Never>] = [:]
     private struct CleanupCommand: Sendable {
         let targetRequestID: String
@@ -136,15 +142,29 @@ actor UMASafariBridgeHostCoordinator {
             sendFailure(request: request, reason: .runtimeGenerationMismatch)
             return
         }
-        guard pending[request.requestID] == nil else {
+        // Questions to Safari itself touch no page, so they never wait for one.
+        if [.extensionState, .showExtensionSettings].contains(request.operation) {
+            await answerAboutExtension(request)
+            return
+        }
+        guard pending[request.requestID] == nil,
+              !waitingReads.contains(where: { $0.requestID == request.requestID })
+        else {
             sendFailure(request: request, reason: .duplicateRequest)
             return
         }
 
-        if request.operation == .closeOwnedTab {
+        switch request.operation {
+        case .closeOwnedTab:
+            if let index = waitingReads.firstIndex(where: { $0.requestID == request.targetRequestID }) {
+                // Called off before it opened anything.
+                sendFailure(request: waitingReads.remove(at: index), reason: .cancelled)
+                sendClosed(commandID: request.requestID, status: .ownedTabClosed, occurredAt: request.createdAt)
+                return
+            }
             guard let targetRequestID = request.targetRequestID,
-                  pending[targetRequestID] != nil,
-                  pending.count == 1
+                  let target = pending[targetRequestID],
+                  target.request.operation != .verifyCompanion
             else {
                 sendFailure(request: request, reason: .cancellationTargetUnavailable)
                 return
@@ -155,17 +175,83 @@ actor UMASafariBridgeHostCoordinator {
                 terminalReason: .cancelled,
                 respondsToClient: true
             )
-            return
-        } else if !pending.isEmpty {
-            sendFailure(request: request, reason: .requestInFlight)
-            return
+        case .verifyCompanion:
+            let checks = pending.values.count { $0.request.operation == .verifyCompanion }
+            guard ClaudeSafariHostReadPolicy.admitsCheck(active: checks) else {
+                sendFailure(request: request, reason: .requestInFlight)
+                return
+            }
+            await begin(request)
+        case .accuracySync, .automaticRefresh:
+            switch admission(of: request, waiting: waitingReads) {
+            case .start: await begin(request)
+            case .wait: waitingReads.append(request)
+            case .refuse: sendFailure(request: request, reason: .requestInFlight)
+            }
+        case .extensionState, .showExtensionSettings:
+            break
         }
-
-        await begin(request)
     }
 
-    private func begin(_ request: ClaudeSafariHostIPCRequest) async {
-        pending[request.requestID] = UMASafariBridgeHostPendingRequest(
+    private func admission(
+        of request: ClaudeSafariHostIPCRequest, waiting: [ClaudeSafariHostIPCRequest]
+    ) -> ClaudeSafariHostReadPolicy.Admission {
+        let reads = pending.values.filter { $0.request.operation != .verifyCompanion }
+        return ClaudeSafariHostReadPolicy.admission(
+            of: request.readProvider,
+            active: reads.map(\.request.readProvider),
+            closing: Set(reads.filter { $0.phase == .cleanupDispatched }.map(\.request.readProvider)),
+            waiting: waiting.map(\.readProvider)
+        )
+    }
+
+    private func startWaitingReads() {
+        for request in waitingReads where admission(of: request, waiting: []) == .start {
+            waitingReads.removeAll { $0.requestID == request.requestID }
+            // Its place is taken before anything else can run here.
+            pending[request.requestID] = Self.newlyPending(request)
+            Task { await self.begin(request) }
+        }
+    }
+
+    private func sendClosed(commandID: String, status: ClaudeBrowserAutomationStatus, occurredAt: String) {
+        try? responder.send(.init(
+            requestID: commandID,
+            runtimeGenerationID: runtime.runtimeGenerationID,
+            outcome: .automation,
+            automationEvent: ClaudeBrowserAutomationEvent(
+                requestID: commandID, status: status, occurredAt: occurredAt
+            ),
+            runtimeDescriptor: runtime.ipcDescriptor
+        ))
+    }
+
+    private func answerAboutExtension(_ request: ClaudeSafariHostIPCRequest) async {
+        var shown: Bool?
+        if request.operation == .showExtensionSettings {
+            shown = await SafariExtensionQuestions.showSettings(of: runtime.extensionIdentifier)
+        }
+        let state = await SafariExtensionQuestions.state(of: runtime.extensionIdentifier)
+        Self.logger.notice("""
+        Safari extension state: \(state.rawValue, privacy: .public) \
+        settings shown: \(shown.map(String.init) ?? "not asked", privacy: .public)
+        """)
+        try? responder.send(
+            ClaudeSafariHostIPCResponse(
+                requestID: request.requestID,
+                runtimeGenerationID: runtime.runtimeGenerationID,
+                outcome: .extensionState,
+                runtimeDescriptor: runtime.ipcDescriptor,
+                extensionState: state,
+                settingsShown: shown
+            )
+        )
+    }
+
+    private static func newlyPending(
+        _ request: ClaudeSafariHostIPCRequest
+    ) -> UMASafariBridgeHostPendingRequest {
+        UMASafariBridgeHostPendingRequest(
             request: request,
             phase: .awaitingBackgroundReady,
             observation: nil,
@@ -175,6 +261,12 @@ actor UMASafariBridgeHostCoordinator {
             bufferedBackgroundReady: nil,
             bufferedQualificationEvents: []
         )
+    }
+
+    private func begin(_ request: ClaudeSafariHostIPCRequest) async {
+        if pending[request.requestID] == nil {
+            pending[request.requestID] = Self.newlyPending(request)
+        }
         // Establish Safari's application lifecycle before interpreting a
         // dispatch callback as a wake attempt. When launch is explicitly
         // permitted, the matching NSWorkspace launch event is the readiness
@@ -183,7 +275,7 @@ actor UMASafariBridgeHostCoordinator {
             completeFailure(requestID: request.requestID, reason: .safariUnavailable)
             return
         }
-        guard pending[request.requestID] != nil else { return }
+        guard pending[request.requestID]?.phase == .awaitingBackgroundReady else { return }
         armDeadline(
             requestID: request.requestID,
             duration: Self.backgroundAcknowledgementDeadline,
@@ -211,7 +303,7 @@ actor UMASafariBridgeHostCoordinator {
             )
             if let buffered = pending[request.requestID]?.bufferedBackgroundReady {
                 pending[request.requestID]?.bufferedBackgroundReady = nil
-                await receive(buffered)
+                await backgroundIsReady(buffered, for: request.requestID)
             }
         }
     }
@@ -254,27 +346,16 @@ actor UMASafariBridgeHostCoordinator {
             // A warm background echoes the pending request ID. A cold
             // background cannot have observed the wake payload sent before its
             // port listener existed, so its signed startup receipt may advance
-            // the sole waiting request. Qualification remains correlated.
-            let candidate = pending[requestID]?.phase == .awaitingBackgroundReady
-                ? requestID
-                : pending.first(where: { $0.value.phase == .awaitingBackgroundReady })?.key
-            guard let candidate else { return }
-            guard runtimeIdentityMatches(event) else {
-                completeFailure(requestID: candidate, reason: .runtimeGenerationMismatch)
+            // every request that waits for it. Qualification remains correlated.
+            if pending[requestID] != nil {
+                await backgroundIsReady(event, for: requestID)
                 return
             }
-            if pending[candidate]?.verificationStage == .hostRequestAccepted {
-                // The extension may acknowledge before Safari invokes the
-                // dispatch completion callback. Buffer the signed event rather
-                // than dropping it or advancing across an unproved stage.
-                pending[candidate]?.bufferedBackgroundReady = event
-                return
+            await withTaskGroup(of: Void.self) { group in
+                for waiting in pending.filter({ $0.value.phase == .awaitingBackgroundReady }).keys {
+                    group.addTask { await self.backgroundIsReady(event, for: waiting) }
+                }
             }
-            advanceVerificationStage(
-                requestID: candidate,
-                to: .extensionBackgroundAcknowledged
-            )
-            await dispatchQualification(requestID: candidate)
             return
         }
 
@@ -453,6 +534,23 @@ actor UMASafariBridgeHostCoordinator {
         }
     }
 
+    private func backgroundIsReady(_ event: ClaudeBrowserAutomationEvent, for requestID: String) async {
+        guard let item = pending[requestID], item.phase == .awaitingBackgroundReady else { return }
+        guard runtimeIdentityMatches(event) else {
+            completeFailure(requestID: requestID, reason: .runtimeGenerationMismatch)
+            return
+        }
+        if item.verificationStage == .hostRequestAccepted {
+            // The extension may acknowledge before Safari invokes the
+            // dispatch completion callback. Buffer the signed event rather
+            // than dropping it or advancing across an unproved stage.
+            pending[requestID]?.bufferedBackgroundReady = event
+            return
+        }
+        advanceVerificationStage(requestID: requestID, to: .extensionBackgroundAcknowledged)
+        await dispatchQualification(requestID: requestID)
+    }
+
     private func dispatchQualification(requestID: String) async {
         guard var item = pending[requestID],
               item.phase == .awaitingBackgroundReady
@@ -549,18 +647,7 @@ actor UMASafariBridgeHostCoordinator {
                     ? cleanup.terminalReason : .cancellationTargetUnavailable
             )
             if cleanup.respondsToClient {
-                let event = ClaudeBrowserAutomationEvent(
-                    requestID: requestID,
-                    status: terminal.status,
-                    occurredAt: terminal.occurredAt
-                )
-                try? responder.send(.init(
-                    requestID: requestID,
-                    runtimeGenerationID: runtime.runtimeGenerationID,
-                    outcome: .automation,
-                    automationEvent: event,
-                    runtimeDescriptor: runtime.ipcDescriptor
-                ))
+                sendClosed(commandID: requestID, status: terminal.status, occurredAt: terminal.occurredAt)
             }
             return
         }
@@ -769,6 +856,7 @@ actor UMASafariBridgeHostCoordinator {
         cleanupCommands = cleanupCommands.filter {
             $0.value.targetRequestID != response.requestID
         }
+        startWaitingReads()
         return true
     }
 
@@ -898,6 +986,13 @@ actor UMASafariBridgeHostCoordinator {
             toExtensionWithIdentifier: extensionIdentifier,
             userInfo: userInfo
         ) { error in
+            if let error = error as NSError? {
+                // Why Safari refused; the reason alone, never page content.
+                logger.notice("""
+                Safari refused \(name, privacy: .public): \
+                \(error.domain, privacy: .public) \(error.code, privacy: .public)
+                """)
+            }
             gate.resolve(error == nil ? .accepted : .rejected)
         }
         let result = await withTaskCancellationHandler {

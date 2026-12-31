@@ -39,7 +39,7 @@ struct UMA014M4RAgentDetailLayoutTests {
         let source = try sourceText()
 
         // One column on every agent's page; the cost card sits below.
-        #expect(source.contains("private func standardWorkspace(for width: CGFloat)"))
+        #expect(source.contains("private func standardWorkspace(isShort: Bool, for width: CGFloat)"))
         #expect(!source.contains("LazyVGrid("))
         #expect(source.contains("usageModule"))
         #expect(source.contains("connectionModule"))

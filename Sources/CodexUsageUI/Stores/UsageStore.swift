@@ -862,7 +862,7 @@ public final class UsageStore: ObservableObject {
 
     private func refreshAdmittedProviders(trigger: CodexRefreshTrigger) async {
         guard !previewOnly, !monitoringStopped, !monitoringSuspendedForWindowClosure,
-              !backgroundRefreshInFlight, let registry else { return }
+              AUVConsent.app.isGiven, !backgroundRefreshInFlight, let registry else { return }
         let generation = monitoringGeneration
         let ids = providerSnapshots.map(\.id).filter {
             agentSettings?.isMonitoringEnabled(for: $0) ?? true
@@ -904,7 +904,7 @@ public final class UsageStore: ObservableObject {
     private func performEligibilityScan(
         trigger: ProviderEligibilityScanTrigger
     ) async -> UsageEligibilityScanOutcome? {
-        guard !previewOnly, !monitoringStopped, !monitoringSuspendedForWindowClosure,
+        guard AUVConsent.app.isGiven, !previewOnly, !monitoringStopped, !monitoringSuspendedForWindowClosure,
               !Task.isCancelled, let registry else { return nil }
         if let activeScanTask {
             coalescedScanRequests.send(coalescedScanRequests.value + 1)

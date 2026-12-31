@@ -211,7 +211,7 @@ struct M5RMXSafariHostProductStateTests {
         }
     }
 
-    @Test("Host serializes work and transports successful cleanup causally")
+    @Test("Host bounds work and transports successful cleanup causally")
     func hostSerializesAndCausallyCompletesWork() throws {
         let host = try String(
             contentsOf: repositoryRoot.appendingPathComponent(
@@ -226,7 +226,7 @@ struct M5RMXSafariHostProductStateTests {
             encoding: .utf8
         )
 
-        #expect(host.contains("else if !pending.isEmpty"))
+        #expect(host.contains("ClaudeSafariHostReadPolicy.admission("))
         #expect(host.contains("reason: .requestInFlight"))
         #expect(host.contains("reason: .duplicateRequest"))
         #expect(host.contains("var observation: ClaudeBrowserObservationEnvelope?"))
@@ -268,7 +268,7 @@ struct M5RMXSafariHostProductStateTests {
             of: "try client.submit(.init("
         ))
         #expect(activeRegistration.lowerBound < requestPublication.lowerBound)
-        #expect(host.contains("pending[targetRequestID] != nil"))
+        #expect(host.contains("let target = pending[targetRequestID]"))
         #expect(host.contains("await beginCleanup("))
         #expect(host.contains("cleanup.targetRequestID == targetRequestID"))
         #expect(host.contains("terminal.status == .ownedTabClosed"))

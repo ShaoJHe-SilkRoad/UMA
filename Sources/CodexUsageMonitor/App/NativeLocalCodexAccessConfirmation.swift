@@ -9,7 +9,7 @@ enum NativeLocalCodexAccessConfirmation {
         if language == .simplifiedChinese {
             return (
                 "允许访问本机 Codex？",
-                "Codex Usage Monitor 将连接到这台 Mac 上的 Codex 服务，以读取账户状态和使用限额。它不会读取或保存你的密码或身份验证令牌。",
+                "Codex Usage Monitor 将连接到这台 Mac 上的 Codex 服务，以读取账户状态和使用限额。它不会读取或保存您的密码或身份验证令牌。",
                 "允许",
                 "取消"
             )

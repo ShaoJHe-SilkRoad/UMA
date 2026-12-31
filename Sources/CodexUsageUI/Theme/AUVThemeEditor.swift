@@ -10,25 +10,29 @@ final class AUVThemeEditor: ObservableObject {
         case sheet, movingSheet, unsureSheet, single, moving, stillFilm, cutOut, firstOfSeveral, noFigure, notAPicture, onlyALink, notATheme, notSaved, opened, copied, copiedTemplate
         /// Several pictures, a state each; or one state changed.
         case states(Int), state(Int), notStates
+        /// Of a whole theme; and a theme that had pictures nobody could place.
+        case pieces(Counts), openedPartly(Int)
         var isProblem: Bool { [.unsureSheet, .notStates, .stillFilm, .noFigure, .notAPicture, .onlyALink, .notATheme, .notSaved].contains(self) }
         /// Something was put on.
         var isAnswer: Bool { ![.notAPicture, .stillFilm, .onlyALink, .notStates, .notATheme, .notSaved, .copied, .copiedTemplate].contains(self) }
     }
 
     /// Nil is all agents.
-    @Published var agent: String? { didSet { if agent != oldValue { note = nil; state = nil } } }
+    @Published var agent: String? { didSet { if agent != oldValue { note = nil; state = nil; piece = nil } } }
     @Published var tab = Tab.make
     @Published var note: Note? { didSet { keptRest = false } }
     /// The new pictures had no small ones or colours: the old ones stayed.
     @Published private(set) var keptRest = false
     /// The one of the four states being changed; nil changes all.
     @Published private(set) var state: Int?
+    /// One of its other pictures: a face, a whole figure, one that moves.
+    @Published private(set) var piece: AUVThemeShelf.Part?
     /// What the test board shows, and with it which colours are being set.
     @Published var showsDark = false
     /// The readings on the test board.
     @Published var five = 82.0
     @Published var week = 71.0
-    @Published private(set) var isReading = false
+    @Published var isReading = false
     @Published private(set) var isFilled = false
     let store: AUVThemeStore
     let keys = AUVArrowKeys()
@@ -38,7 +42,7 @@ final class AUVThemeEditor: ObservableObject {
 
     var slot: AUVThemeSet.Slot { slot(for: agent) }
 
-    private func slot(for agent: String?) -> AUVThemeSet.Slot {
+    func slot(for agent: String?) -> AUVThemeSet.Slot {
         guard let agent else { return store.themes.all }
         return store.themes.agents[agent] ?? .init(mode: .follow, theme: store.themes.all.theme)
     }
@@ -56,7 +60,7 @@ final class AUVThemeEditor: ObservableObject {
     /// Any change makes the theme this agent's own.
     func edit(_ name: String = "", _ body: (inout AUVTheme) -> Void) { edit(name, for: agent, body) }
 
-    private func edit(_ name: String = "", for agent: String?, _ body: (inout AUVTheme) -> Void) {
+    func edit(_ name: String = "", for agent: String?, _ body: (inout AUVTheme) -> Void) {
         store.change(name) { themes in
             var slot = self.slot(for: agent)
             slot.mode = .own
@@ -94,15 +98,64 @@ final class AUVThemeEditor: ObservableObject {
     // MARK: One state
 
     /// The readings that show each state.
-    static let samples: [(five: Double, week: Double)] = [(82, 71), (38, 52), (12, 34), (100, 90)]
+    static let samples: [(five: Double, week: Double)] = [(82, 71), (38, 52), (12, 34), (100, 90), (0, 34)]
 
     /// The board's cards cheer: after filling up, or while that state is changed.
-    var cheers: Bool { isFilled || (state == 3 && five == 100) }
+    var cheers: Bool { isFilled || (state.map { $0 % AUVThemeShelf.states } == 3 && five == 100) }
 
     /// Chosen again, all four are changed together.
     func choose(_ pose: Int?) {
-        state = pose == state ? nil : pose
-        (five, week) = Self.samples[state ?? 0]
+        state = pose == state || pose.map { !(0..<AUVThemeShelf.places).contains($0) } == true ? nil : pose
+        piece = nil
+        (five, week) = Self.samples[(state ?? 0) % AUVThemeShelf.states]
+    }
+
+    func choose(_ part: AUVThemeShelf.Part) {
+        if case let .pose(place) = part { return choose(place) }
+        state = nil
+        piece = part == piece ? nil : part
+        if case let .face(index) = part { (five, week) = Self.samples[index % 4 == 3 ? 4 : index % 4] }
+    }
+
+    var showsSecond: Bool {
+        switch chosen {
+        case let .pose(place)?: place > 4
+        case let .face(index)?: index > 3
+        default: false
+        }
+    }
+
+    /// What is changed alone: a state's picture or another one.
+    var chosen: AUVThemeShelf.Part? { state.map { .pose($0) } ?? piece }
+
+    /// Two pictures change places, with how each was set.
+    func swap(_ a: AUVThemeShelf.Part, _ b: AUVThemeShelf.Part) {
+        guard a != b else { return }
+        var files = store.files(slot.theme.art)
+        files.swap(a, b)
+        if case let .pose(x) = a, case let .pose(y) = b { files.swap(.strip(x), .strip(y)) }
+        guard let id = try? store.keep(files) else { return note = .notSaved }
+        edit { theme in
+            theme.art = id
+            (theme.placed[a.file], theme.placed[b.file]) = (theme.placed[b.file], theme.placed[a.file])
+            guard case let .pose(x) = a, case let .pose(y) = b else { return }
+            theme.sizes.swapAt(x, y); theme.crops.swapAt(x, y); theme.shifts.swapAt(x, y); theme.turned.swapAt(x, y)
+        }
+        note = nil
+    }
+
+    func remove(_ part: AUVThemeShelf.Part) {
+        var files = store.files(slot.theme.art)
+        files.put(part, nil)
+        if case let .pose(place) = part { files.put(.strip(place), nil) }
+        guard let id = try? store.keep(files) else { return note = .notSaved }
+        edit { theme in
+            theme.art = id
+            theme.placed[part.file] = nil
+            if case let .pose(place) = part { theme.evenOut(place) }
+            if part == .photo { theme.fill = .flat }
+        }
+        note = nil
     }
 
     /// The size, or how much is shown: of the state being changed, or of all.
@@ -122,18 +175,22 @@ final class AUVThemeEditor: ObservableObject {
 
     /// A picture or a theme file, whichever button was pressed: neither is
     /// greyed out where the other was meant.
-    func choosePicture() {
-        let aim = aim
+    func choosePicture(_ sheet: AUVThemeReader.Sheet? = nil) {
+        var aim = aim
+        aim.sheet = sheet
+        if sheet != nil { (aim.state, aim.piece) = (nil, nil) }
+        let wanted = aim
         Task {
             let panel = NSOpenPanel()
-            panel.allowedContentTypes = [.image, .movie] + (UTType(filenameExtension: Self.fileExtension).map { [$0] } ?? [])
-            panel.allowsMultipleSelection = state == nil
-            if await Self.ask(panel) != nil { await take(panel.urls.map { .file($0) }, for: aim) }
+            panel.allowedContentTypes = [.image, .movie] + (UTType(filenameExtension: Self.fileExtension).map { [$0] } ?? []) + [.zip, .folder]
+            panel.canChooseDirectories = chosen == nil
+            panel.allowsMultipleSelection = chosen == nil
+            if await Self.ask(panel) != nil { await take(panel.urls.map { .file($0) }, for: wanted) }
         }
     }
 
     /// Attached to the window it belongs to, so it is never lost behind it.
-    private static func ask(_ panel: NSSavePanel) async -> URL? {
+    static func ask(_ panel: NSSavePanel) async -> URL? {
         let answer: NSApplication.ModalResponse
         if let window = NSApp.keyWindow, window.attachedSheet == nil { answer = await panel.beginSheetModal(for: window) } else { answer = panel.runModal() }
         return answer == .OK ? panel.url : nil
@@ -146,8 +203,12 @@ final class AUVThemeEditor: ObservableObject {
 
     /// Whom a picture is for, and which state: settled when it is handed
     /// over, wherever the person goes while it is read.
-    struct Aim { let agent: String?, state: Int? }
-    var aim: Aim { .init(agent: agent, state: state) }
+    struct Aim {
+        var agent: String?, state: Int?
+        var piece: AUVThemeShelf.Part?
+        var sheet: AUVThemeReader.Sheet?
+    }
+    var aim: Aim { .init(agent: agent, state: state, piece: piece) }
 
     /// From another app, however it hands pictures over.
     func take(_ picture: AUVDraggedPicture, for aim: Aim? = nil) async {
@@ -169,6 +230,36 @@ final class AUVThemeEditor: ObservableObject {
             return nil
         }
         if !themes.isEmpty { for url in themes { await take(url) }; return }
+        let items = pieces.map { piece -> AUVThemeIntake.Item in
+            switch piece {
+            case let .file(url): .init(name: url.lastPathComponent, url: url)
+            case let .data(data): .init(data: data)
+            }
+        }
+        // A folder or a zip has names of its own.
+        for item in items {
+            guard let url = item.url else { continue }
+            let isFolder = AUVDraggedPicture.isFolder(url)
+            guard isFolder || url.pathExtension.lowercased() == "zip" else { continue }
+            let bundle = await Task.detached { isFolder ? AUVThemeIntake.bundle(folder: url) : (try? Data(contentsOf: url)).flatMap(AUVThemeIntake.bundle(zip:)) }.value
+            guard let bundle else { return refuse(.notATheme) }
+            return await take(bundle, named: url.deletingPathExtension().lastPathComponent, for: aim.agent)
+        }
+        // For one place that the first four states know nothing of.
+        if pieces.count == 1, let part = aim.piece ?? aim.state.flatMap({ $0 > 3 ? .pose($0) : nil }) { tab = .make; return await put(items[0], at: part, for: aim.agent) }
+        if aim.state == nil, aim.piece == nil, !isReading {
+            // Named after their places, or one of the large sheets.
+            isReading = true
+            let read = await AUVThemeIntake.read(items, as: aim.sheet)
+            isReading = false
+            let isWhole = aim.sheet != nil || read.named > 0 || read.missed == 0
+            if isWhole, !read.pieces.isEmpty, // A film that nobody named is the character itself.
+               aim.sheet != nil || read.named > 0 || read.films == 0 {
+                tab = .make
+                return put(read.pieces, missed: read.missed, for: aim.agent)
+            }
+            if aim.sheet != nil { return refuse(.notStates) }
+        }
         if pieces.count == 1, aim.state == nil {
             switch pieces[0] {
             case let .file(url): await take(url, for: aim)
@@ -240,7 +331,14 @@ final class AUVThemeEditor: ObservableObject {
         let hadScheme = AUVThemeScheme.automatic.isWorn(by: old) || store.schemes(for: old.art).contains { $0.isWorn(by: old) }
         if !squares.isEmpty { art.squares = squares }
         do {
-            let id = try store.keep(art), scheme = AUVThemeScheme(squares: squares)
+            // The same character's other pictures stay as they are.
+            let id = try store.keep(art, from: old.art) { part in
+                switch part {
+                case .face, .body, .phone: isSame
+                case let .pose(place), let .strip(place): isSame && place > 3
+                default: false
+                }
+            }, scheme = AUVThemeScheme(squares: squares)
             edit(for: target) { theme in
                 theme.art = id
                 theme.showsCharacter = true
@@ -263,7 +361,7 @@ final class AUVThemeEditor: ObservableObject {
     }
 
     /// Said where it can be read, whatever was open.
-    private func refuse(_ why: Note = .notAPicture) {
+    func refuse(_ why: Note = .notAPicture) {
         tab = .make
         note = why
     }
@@ -384,7 +482,13 @@ final class AUVThemeEditor: ObservableObject {
         if keepsSquares { art.squares = before.squares }
         if keepsMinis { art.minis = before.minis }
         do {
-            let id = try store.keep(art)
+            let id = try store.keep(art, from: old.art) { part in
+                switch part {
+                case .face, .body, .phone: isSame || result == .noFigure
+                case let .pose(place), let .strip(place): result == .noFigure && place > 3
+                default: false
+                }
+            }
             let isPixel = store.themes.prompt.style == .pixel && [.sheet, .movingSheet, .unsureSheet].contains(result)
             edit(for: target) { theme in
                 theme.art = id
@@ -427,7 +531,7 @@ final class AUVThemeEditor: ObservableObject {
         guard let data = try? Data(contentsOf: url), let mark = AUVThemeShelf.decode(data, longest: 128) else { return note = .notAPicture }
         var art = store.art(slot.theme.art)
         if isAvatar { art.avatar = mark } else { art.mark = mark }
-        guard let id = try? store.keep(art) else { return note = .notSaved }
+        guard let id = try? store.keep(art, from: slot.theme.art, { _ in true }) else { return note = .notSaved }
         edit {
             $0.art = id
             if isAvatar { $0.avatar = .own } else { $0.icon = .own }
@@ -498,6 +602,15 @@ final class AUVThemeEditor: ObservableObject {
     /// Somebody's theme file: into the library, and on.
     func open(_ data: Data, named name: String = "") {
         tab = .library
+        // One that somebody put together by hand or had put together.
+        if AUVThemePackage(file: data) == nil, AUVThemeZip.isZip(data) {
+            Task {
+                let bundle = await Task.detached { AUVThemeIntake.bundle(zip: data) }.value
+                guard let bundle else { return refuse(.notATheme) }
+                await take(bundle, named: name, for: agent)
+            }
+            return
+        }
         do {
             try store.apply(try store.importTheme(data, named: name))
             note = .opened
@@ -516,10 +629,23 @@ final class AUVThemeEditor: ObservableObject {
         note = .copied
     }
 
+    func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        note = .copied
+    }
+
+    func copy(_ template: CGImage?) {
+        guard let template, let data = try? AUVThemeShelf.png(template) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setData(data, forType: .png)
+        note = .copiedTemplate
+    }
+
     /// A file to drag into the AI's window beside one's own picture.
-    func templateFile(named name: String) -> NSItemProvider {
+    func templateFile(named name: String, _ template: CGImage? = nil) -> NSItemProvider {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".png")
-        guard let image = store.themes.prompt.template(), let data = try? AUVThemeShelf.png(image),
+        guard let image = template ?? store.themes.prompt.template(), let data = try? AUVThemeShelf.png(image),
               (try? data.write(to: file, options: .atomic)) != nil else { return NSItemProvider() }
         return NSItemProvider(contentsOf: file) ?? NSItemProvider()
     }
@@ -556,7 +682,7 @@ final class AUVThemeEditor: ObservableObject {
 }
 
 extension AUVThemeEditor.Note {
-    static func names(_ zh: Bool) -> [String] { zh ? ["充足", "不到一半", "快用完", "刚加满"] : ["Plenty", "Under half", "Nearly out", "Just filled up"] }
+    static func names(_ zh: Bool) -> [String] { zh ? ["充足", "不到一半", "快用完", "刚加满", "用完了"] : ["Plenty", "Under half", "Nearly out", "Just filled up", "Nothing left"] }
 
     func text(_ zh: Bool) -> String {
         switch self {
@@ -573,8 +699,10 @@ extension AUVThemeEditor.Note {
         case .notAPicture: zh ? "这张图片读不了，换成 PNG 或 JPG 试试。" : "This picture could not be read. Try a PNG or JPG."
         case .onlyALink: zh ? "那边只给了网址，没给图片。在那边复制图片，再到这里粘贴。" : "Only a web address came along, not the picture. Copy the picture there and paste it here."
         case let .states(count): zh ? (count == 4 ? "四种状态都换上了。" : "换上了 \(count) 种状态。") : (count == 4 ? "All four states are on." : "\(count) states are on.")
-        case let .state(pose): zh ? "已换掉“\(Self.names(true)[pose])”这张。" : "“\(Self.names(false)[pose])” has its new picture."
+        case let .state(pose): zh ? "已换掉“\(Self.names(true)[pose % 5])”这张。" : "“\(Self.names(false)[pose % 5])” has its new picture."
         case .notStates: zh ? "没认出来。放一张完整的大图，或者几张一起放，每张只画一种状态。" : "Not recognised. Put in one whole sheet, or several pictures with one state on each."
+        case let .pieces(counts): counts.text(zh)
+        case let .openedPartly(missed): zh ? "已加入主题库，并且换上了。有 \(missed) 张图没认出来。" : "Added to your themes, and on. \(missed) pictures were not recognised."
         case .notATheme: zh ? "这个文件不是 AUV 主题。" : "This is not an AUV theme."
         case .notSaved: zh ? "没能存到磁盘，什么都没改。" : "It could not be saved to disk. Nothing was changed."
         case .opened: zh ? "已加入主题库，并且换上了。" : "Added to your themes, and on."

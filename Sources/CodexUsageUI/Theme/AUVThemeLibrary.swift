@@ -8,6 +8,8 @@ struct AUVSavedTheme: Codable, Equatable, Identifiable, Sendable {
     var name = ""
     var author = ""
     var date = Date()
+    /// Whose characters are in it.
+    var credits: [AUVThemeCredit]?
 
     /// What was worn before another theme was put on, unless it was saved.
     static let previous = "previous"
@@ -99,7 +101,7 @@ extension AUVThemeStore {
     @discardableResult
     func saveTheme(as name: String, author: String, over id: String? = nil) throws -> String {
         guard let library else { throw Failure.notSaved }
-        let saved = AUVSavedTheme(id: id ?? UUID().uuidString, name: AUVSavedTheme.clean(name), author: AUVSavedTheme.clean(author))
+        let saved = AUVSavedTheme(id: id ?? UUID().uuidString, name: AUVSavedTheme.clean(name), author: AUVSavedTheme.clean(author), credits: themes.credits)
         let preview = picture(of: themes)
         do { try library.write(saved, try package(saved, preview: preview), preview: preview) } catch { throw Failure.notSaved }
         noteSaved(saved.id, author: saved.author)
@@ -136,7 +138,7 @@ extension AUVThemeStore {
         let package = try Self.opened(data)
         let name = AUVSavedTheme.clean(package.name ?? "")
         let saved = AUVSavedTheme(id: UUID().uuidString, name: name.isEmpty ? AUVSavedTheme.clean(fallback) : name,
-                                  author: AUVSavedTheme.clean(package.author ?? ""))
+                                  author: AUVSavedTheme.clean(package.author ?? ""), credits: package.themes.credits)
         // Drawn again, like every picture from a file.
         let preview = package.preview.flatMap { AUVThemeShelf.decode($0, longest: 800) }.flatMap { try? AUVThemeShelf.png($0) }
         do { try library.write(saved, data, preview: preview) } catch { throw Failure.notSaved }
@@ -152,7 +154,7 @@ extension AUVThemeStore {
         package.name = new.name
         // Its name goes along when it is handed on.
         do {
-            try library.write(new, try JSONEncoder().encode(package), preview: library.preview(saved.id).flatMap { try? AUVThemeShelf.png($0) })
+            try library.write(new, try package.file(), preview: library.preview(saved.id).flatMap { try? AUVThemeShelf.png($0) })
         } catch { throw Failure.notSaved }
         readLibrary()
     }

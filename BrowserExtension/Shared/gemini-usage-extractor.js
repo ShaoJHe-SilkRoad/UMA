@@ -52,7 +52,7 @@
 
   // The rows are found by the page's own test IDs in any language; the heading
   // also gives the plan.
-  const HEADING_PATTERN = /^(?:usage limits|(?:用量|使用量?|使用)(?:限额|上限|限制))$/i;
+  const HEADING_PATTERN = /^(?:usage limits|(?:用量|使用量?|使用)(?:的)?(?:限额|限額|上限|限制)|limites d['’]utilisation|nutzungslimits?|使用量の上限|사용량 (?:한도|제한))$/i;
 
   // Each row maps to one fixed bucket and its period. The page names no
   // period for "Current usage", but its data is the GXU_FIVE_HOURLY pool.
@@ -112,6 +112,13 @@
         && locationLike.origin === CONTRACT.origin
         && locationLike.pathname === CONTRACT.path) return "providerRoutePending";
     return "rejected";
+  }
+
+  // Signed out, Gemini moves its usage page to its start page, which then
+  // offers Google's sign-in. Only that link's presence is looked at.
+  function showsSignedOut(documentLike, locationLike) {
+    return locationLike?.origin === CONTRACT.origin && locationLike.pathname === "/app"
+      && Boolean(documentLike.querySelector('a[href^="https://accounts.google.com/ServiceLogin"]'));
   }
 
   function boundedOwnText(element, maximum) {
@@ -213,6 +220,9 @@
       return Number.isFinite(raw) && raw >= 0 && raw <= 100 ? raw : null;
     }
     if (typeof raw !== "string" || raw.length > 24) return null;
+    // The Claude extractor knows how the other languages say "used".
+    const shared = root.UMAClaudeUsageExtractor?.shareIn;
+    if (typeof shared === "function") return shared(raw)?.value ?? null;
     // "4% used" is the used share. "96% left" is not read, so a remaining
     // share is never taken as used.
     // The same in Chinese: "已使用 4%", "已用 4%".
@@ -242,7 +252,7 @@
       const text = boundedOwnText(candidate, 24);
       // Visible copy must include the percent sign, so dates and times in
       // the row never become quota.
-      if (text && text.includes("%")) {
+      if (text && /[%％]/.test(text)) {
         const parsed = finitePercentage(text);
         if (parsed !== null) values.push(parsed);
       }
@@ -472,6 +482,7 @@
     exactUsageURL,
     usageViewURL,
     usageRouteState,
+    showsSignedOut,
     finitePercentage,
     normalizedTimestamp,
     validateObservation,

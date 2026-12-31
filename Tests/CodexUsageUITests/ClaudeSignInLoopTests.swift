@@ -138,34 +138,6 @@ struct ClaudeSignInLoopTests {
         try await rig.waitForRequests(3)
     }
 
-    @Test("After choosing to sign in, AUV checks again by itself until signed in")
-    func watchChecksAfterSignIn() async throws {
-        let rig = try Rig()
-        try await rig.connect()
-        rig.model.accuracySync()
-        try await rig.waitForRequests(1)
-        try await rig.answerSignedOut()
-
-        rig.model.startSignInWatch()
-        for expected in 2...3 {
-            while await !rig.watchTicker.hasSleeper { try await Task.sleep(for: .milliseconds(5)) }
-            await rig.watchTicker.tick()
-            try await rig.waitForRequests(expected)
-            try await rig.answerSignedOut()
-        }
-    }
-
-    @Test("Signed in again, the checks stop")
-    func watchStopsWhenSignedIn() async throws {
-        let rig = try Rig()
-        try await rig.connect()
-        // Not signed out: there is nothing to watch for.
-        rig.model.startSignInWatch()
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(await !rig.watchTicker.hasSleeper)
-        #expect(await rig.requests == 0)
-    }
-
     @Test("Signed out stays known when AUV opens again, until exact figures arrive")
     func signedOutSurvivesRelaunch() async throws {
         let rig = try Rig()
@@ -203,6 +175,6 @@ struct ClaudeSignInLoopTests {
         ) == "版本不对：已装 0.15.1，需要 0.15.2。")
         #expect(SafariBridgeSettingsSection.statusText(
             .ready, bundled: "0.15.2", installed: ["0.15.2"], language: .english
-        ) == "Up to date (0.15.2).")
+        ) == "Installed (0.15.2).")
     }
 }

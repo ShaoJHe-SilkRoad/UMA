@@ -19,6 +19,9 @@ public struct AUVTheme: Codable, Hashable, Sendable {
     public enum TextFont: String, Codable, CaseIterable, Sendable { case system, serif, round, mono }
     /// The agent's picture in lists and on its page, apart from the card's icon.
     public enum Avatar: String, Codable, CaseIterable, Sendable { case logo, face, own }
+    /// Where the character stands large in the main window, or which poster
+    /// it makes of the whole page.
+    public enum Portrait: String, Codable, CaseIterable, Sendable { case side, top, back, none, big, double, panels, cover, quiet, echo, strips, pop, build, tube, versus, window, moon }
 
     /// One set of colours, "#rrggbb"; empty is chosen by AUV.
     public struct Inks: Codable, Hashable, Sendable {
@@ -61,6 +64,8 @@ public struct AUVTheme: Codable, Hashable, Sendable {
     public var frame = Frame.wrap
     public var icon = Icon.logo
     public var avatar = Avatar.logo
+    public var portrait = Portrait.side
+    public var poster = Poster()
     public var edge = Edge.round
     public var radius = 14.0
     public var showsReset = true
@@ -72,13 +77,38 @@ public struct AUVTheme: Codable, Hashable, Sendable {
     public var characterCrop = 100.0
     public var flips = false
     /// Which of the four poses are turned round on their own.
-    public var turned = [false, false, false, false]
+    /// The first four by state, then nothing left and every state's second.
+    public var turned = AUVTheme.even(false)
     /// How one state differs from what is set for all four, so that a change
     /// for all still moves every one: size, what is shown, and its place to
     /// the left or right in parts of its own width.
-    public var sizes = [0.0, 0, 0, 0]
-    public var crops = [0.0, 0, 0, 0]
-    public var shifts = [0.0, 0, 0, 0]
+    public var sizes = AUVTheme.even(0.0)
+    public var crops = AUVTheme.even(0.0)
+    public var shifts = AUVTheme.even(0.0)
+    static func even<Value>(_ value: Value) -> [Value] { Array(repeating: value, count: AUVThemeShelf.places) }
+
+    /// How a face sits in its circle, or a whole figure on its line, where a
+    /// person put it themselves: how large, and moved by so much of the
+    /// place's own size.
+    public struct Place: Codable, Hashable, Sendable {
+        public var zoom = 100.0, x = 0.0, y = 0.0
+        /// Turned round on its own.
+        public var turned = false
+        public init(zoom: Double = 100, x: Double = 0, y: Double = 0, turned: Bool = false) { (self.zoom, self.x, self.y, self.turned) = (zoom, x, y, turned) }
+        public init(from decoder: Decoder) throws {
+            let box = try decoder.container(keyedBy: CodingKeys.self)
+            func read(_ key: CodingKeys, _ usual: Double) -> Double { (try? box.decode(Double.self, forKey: key)) ?? usual }
+            self.init(zoom: read(.zoom, 100), x: read(.x, 0), y: read(.y, 0), turned: (try? box.decode(Bool.self, forKey: .turned)) ?? false)
+        }
+        enum CodingKeys: String, CodingKey { case zoom, x, y, turned }
+        static let zooms = 40.0...300.0, moves = -100.0...100.0
+        var isEven: Bool { self == Place() }
+    }
+    /// By the name of the picture's file.
+    public var placed: [String: Place] = [:]
+    func place(_ part: AUVThemeShelf.Part) -> Place { placed[part.file] ?? Place() }
+    /// Whose character it is.
+    public var credit = AUVThemeCredit()
     public var sticker = true
     /// It breathes, and does what its pictures show it doing.
     public var moves = true
@@ -101,14 +131,30 @@ public struct AUVTheme: Codable, Hashable, Sendable {
     public var frameColor: String { get { light.frame } set { light.frame = newValue; dark.frame = newValue } }
 
     /// What a state has in the end.
-    public func size(_ pose: Int) -> Double { min(142, max(60, characterSize + sizes[pose])) }
-    public func crop(_ pose: Int) -> Double { min(100, max(20, characterCrop + crops[pose])) }
+    public func size(_ pose: Int) -> Double { min(142, max(60, characterSize + (sizes.indices.contains(pose) ? sizes[pose] : 0))) }
+    public func crop(_ pose: Int) -> Double { min(100, max(20, characterCrop + (crops.indices.contains(pose) ? crops[pose] : 0))) }
+    public func shift(_ pose: Int) -> Double { shifts.indices.contains(pose) ? shifts[pose] : 0 }
+    /// Turned round in the end, as all are or on its own.
+    public func isTurned(_ pose: Int) -> Bool { flips != (turned.indices.contains(pose) && turned[pose]) }
+    func isTurned(_ part: AUVThemeShelf.Part) -> Bool {
+        switch part {
+        case let .pose(place), let .strip(place): isTurned(place)
+        default: flips != place(part).turned
+        }
+    }
+    /// Turns one picture round, whatever kind it is.
+    mutating func turn(_ part: AUVThemeShelf.Part) {
+        if case let .pose(place) = part { return turned[place].toggle() }
+        var new = place(part)
+        new.turned.toggle()
+        placed[part.file] = new.isEven ? nil : new
+    }
     /// Where a figure stands that fills its place: sized and moved only by
     /// what its state has of its own.
     func stand(_ figure: CGSize, pose: Int, in room: CGSize) -> CGRect {
         let share = figure.width / max(1, figure.height), full = min(room.height, room.width / share)
         let tall = min(room.height, full * CGFloat(size(pose) / characterSize)), wide = tall * share
-        return CGRect(x: (room.width - wide) / 2 + wide * CGFloat(shifts[pose]) / 100, y: room.height - tall, width: wide, height: tall)
+        return CGRect(x: (room.width - wide) / 2 + wide * CGFloat(shift(pose)) / 100, y: room.height - tall, width: wide, height: tall)
     }
 
     public static let shiftRange = -40.0...40.0
@@ -124,9 +170,31 @@ public struct AUVTheme: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case art, texture, cell, fill, light, dark, warns, fillOpacity, groundOpacity, frameOpacity, shade
-        case frame, icon, avatar, edge, radius, showsReset, showsWeek
+        case frame, icon, avatar, portrait, edge, radius, showsReset, showsWeek
         case showsCharacter, characterSize, characterCrop, flips, turned, sizes, crops, shifts, sticker, moves
-        case figurePlace, figureSize, figureFont, figureFamily, textFont, legibility
+        case figurePlace, figureSize, figureFont, figureFamily, textFont, legibility, placed, credit, poster
+    }
+
+    /// The four that were there first are written alone where the others have
+    /// nothing of their own, so that an older AUV still reads them.
+    public func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        func short<Value: Equatable>(_ list: [Value], _ even: Value) -> [Value] { list.dropFirst(4).allSatisfy { $0 == even } ? Array(list.prefix(4)) : list }
+        try box.encode(art, forKey: .art); try box.encode(texture, forKey: .texture); try box.encode(cell, forKey: .cell); try box.encode(fill, forKey: .fill)
+        try box.encode(light, forKey: .light); try box.encode(dark, forKey: .dark); try box.encode(warns, forKey: .warns)
+        try box.encode(fillOpacity, forKey: .fillOpacity); try box.encode(groundOpacity, forKey: .groundOpacity); try box.encode(frameOpacity, forKey: .frameOpacity)
+        try box.encode(shade, forKey: .shade); try box.encode(frame, forKey: .frame); try box.encode(icon, forKey: .icon); try box.encode(avatar, forKey: .avatar)
+        try box.encode(portrait, forKey: .portrait); try box.encode(edge, forKey: .edge); try box.encode(radius, forKey: .radius)
+        try box.encode(showsReset, forKey: .showsReset); try box.encode(showsWeek, forKey: .showsWeek)
+        try box.encode(showsCharacter, forKey: .showsCharacter); try box.encode(characterSize, forKey: .characterSize); try box.encode(characterCrop, forKey: .characterCrop)
+        try box.encode(flips, forKey: .flips); try box.encode(short(turned, false), forKey: .turned)
+        try box.encode(short(sizes, 0), forKey: .sizes); try box.encode(short(crops, 0), forKey: .crops); try box.encode(short(shifts, 0), forKey: .shifts)
+        try box.encode(sticker, forKey: .sticker); try box.encode(moves, forKey: .moves)
+        try box.encode(figurePlace, forKey: .figurePlace); try box.encode(figureSize, forKey: .figureSize); try box.encode(figureFont, forKey: .figureFont)
+        try box.encode(figureFamily, forKey: .figureFamily); try box.encode(textFont, forKey: .textFont); try box.encode(legibility, forKey: .legibility)
+        if !placed.isEmpty { try box.encode(placed, forKey: .placed) }
+        if !credit.isEmpty { try box.encode(credit, forKey: .credit) }
+        if poster != Poster() { try box.encode(poster, forKey: .poster) }
     }
 
     /// How the first themes were saved: one colour for light and dark.
@@ -146,14 +214,14 @@ public struct AUVTheme: Codable, Hashable, Sendable {
         }
         read(.warns, \.warns); read(.fillOpacity, \.fillOpacity); read(.groundOpacity, \.groundOpacity)
         read(.frameOpacity, \.frameOpacity); read(.shade, \.shade)
-        read(.frame, \.frame); read(.icon, \.icon); read(.avatar, \.avatar); read(.edge, \.edge); read(.radius, \.radius)
+        read(.frame, \.frame); read(.icon, \.icon); read(.avatar, \.avatar); read(.portrait, \.portrait); read(.edge, \.edge); read(.radius, \.radius)
         read(.showsReset, \.showsReset); read(.showsWeek, \.showsWeek)
         read(.showsCharacter, \.showsCharacter); read(.characterSize, \.characterSize); read(.characterCrop, \.characterCrop)
         read(.flips, \.flips); read(.turned, \.turned); read(.sizes, \.sizes); read(.crops, \.crops); read(.shifts, \.shifts)
         read(.sticker, \.sticker); read(.moves, \.moves)
         read(.figurePlace, \.figurePlace); read(.figureSize, \.figureSize); read(.figureFont, \.figureFont)
         read(.figureFamily, \.figureFamily); read(.textFont, \.textFont)
-        read(.legibility, \.legibility)
+        read(.legibility, \.legibility); read(.placed, \.placed); read(.credit, \.credit); read(.poster, \.poster)
         // The icon used to stand for both.
         if !box.contains(.avatar) { avatar = icon == .face ? .face : icon == .own ? .own : .logo }
         tidy()
@@ -168,11 +236,20 @@ public struct AUVTheme: Codable, Hashable, Sendable {
         for set in [\AUVTheme.light, \.dark] {
             for ink in Inks.all where AUVThemeColor(hex: self[keyPath: set][keyPath: ink]) == nil { self[keyPath: set][keyPath: ink] = "" }
         }
+        credit.tidy()
+        poster.tidy()
         if figureFamily.count > 120 { figureFamily = "" }
-        if turned.count != 4 { turned = [false, false, false, false] }
+        turned = turned.count == 4 ? turned + Self.even(false).dropFirst(4) : turned.count == AUVThemeShelf.places ? turned : Self.even(false)
         for (path, range) in [(\AUVTheme.sizes, -82.0...82.0), (\.crops, -80...80), (\.shifts, Self.shiftRange)] {
             let list = self[keyPath: path]
-            self[keyPath: path] = list.count == 4 ? list.map { $0.isFinite ? min(range.upperBound, max(range.lowerBound, $0)) : 0 } : [0, 0, 0, 0]
+            let whole = list.count == 4 ? list + Self.even(0.0).dropFirst(4) : list.count == AUVThemeShelf.places ? list : Self.even(0.0)
+            self[keyPath: path] = whole.map { $0.isFinite ? min(range.upperBound, max(range.lowerBound, $0)) : 0 }
+        }
+        if !placed.isEmpty {
+            let known = Set(AUVThemeShelf.Part.all.map(\.file))
+            func within(_ value: Double, _ range: ClosedRange<Double>, _ even: Double) -> Double { value.isFinite ? min(range.upperBound, max(range.lowerBound, value)) : even }
+            placed = placed.filter { known.contains($0.key) }.mapValues { .init(zoom: within($0.zoom, Place.zooms, 100), x: within($0.x, Place.moves, 0), y: within($0.y, Place.moves, 0), turned: $0.turned) }
+                .filter { !$0.value.isEven }
         }
         if !AUVThemeShelf.isName(art) { art = "" }
     }

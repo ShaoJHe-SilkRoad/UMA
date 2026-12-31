@@ -42,6 +42,8 @@ public struct SafariBridgeNoticeView: View {
         /// The extension is off in Safari; `restored` when AUV just put the
         /// helper back, which is why Safari turned it off.
         case turnOnExtension(restored: Bool)
+        /// The helper is installed, but Safari does not list its extension.
+        case notFoundInSafari
         case allowSites
         /// The helper was updated, and Safari still runs the extension it
         /// loaded before; it changes over the next time Safari opens.
@@ -65,6 +67,7 @@ public struct SafariBridgeNoticeView: View {
             }
         }
         .onAppear(perform: refresh)
+        .onReceive(Self.fileCheck) { _ in model.recheckSafariBridgeFiles() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refresh()
         }
@@ -72,6 +75,9 @@ public struct SafariBridgeNoticeView: View {
             safariRestarted = Self.safariRestarted(since: model.safariBridgeInstalledAt)
         }
     }
+
+    /// The helper can be removed in the Finder while this window is open.
+    private static let fileCheck = Timer.publish(every: 5, tolerance: 2, on: .main, in: .common).autoconnect()
 
     var notice: Notice? {
         Self.notice(
@@ -86,7 +92,8 @@ public struct SafariBridgeNoticeView: View {
             dismissedOldExtension: dismissedUpdate != nil && dismissedUpdate == model.safariBridgeInstalledAt,
             companionOutdated: model.safariCompanionNeedsAttention || health.has(.oldExtension),
             extensionOff: model.safariExtensionTurnedOff,
-            extensionStateUnknown: model.safariExtensionEnabled == nil,
+            extensionStateUnknown: model.safariExtensionState == .unknown,
+            extensionNotFound: model.safariExtensionNotFound,
             siteAccessNeeded: model.safariSiteAccessNeeded || health.has(.siteAccess),
             companionSilent: model.safariCompanionSilent || health.has(.extensionSilent)
         )
@@ -107,6 +114,7 @@ public struct SafariBridgeNoticeView: View {
         companionOutdated: Bool = false,
         extensionOff: Bool = false,
         extensionStateUnknown: Bool = false,
+        extensionNotFound: Bool = false,
         siteAccessNeeded: Bool = false,
         companionSilent: Bool = false
     ) -> Notice? {
@@ -123,6 +131,7 @@ public struct SafariBridgeNoticeView: View {
         case .appNotInApplications:
             return nil
         case .ready:
+            if extensionNotFound { return .notFoundInSafari }
             if extensionOff { return .turnOnExtension(restored: restoredRecently) }
             // Safari often won't say whether the extension is on. Right after
             // AUV put the helper back, Safari turns it off (seen on a real
@@ -249,6 +258,7 @@ public struct SafariBridgeNoticeView: View {
         case .failed(.appNotInApplications): nil
         case .failed: retry
         case .turnOnExtension, .allowSites, .extensionSilent: openSettings
+        case .notFoundInSafari: reopenSafari
         case .oldExtensionRunning:
             Action(title: t("Reopen Now", "现在重新打开")) { [refreshAll] in model.restartSafari(then: { refreshAll() }) }
         }
@@ -268,30 +278,39 @@ public struct SafariBridgeNoticeView: View {
                 (t("If the Finder or AUV says it is in use: open Activity Monitor, search for “AUV Safari Bridge” at the top right, select it, choose ⓧ in the toolbar, then Force Quit. Come back and choose Try Again.",
                    "如果访达或 AUV 说它“正在使用”：打开“活动监视器”，在右上角搜索“AUV Safari Bridge”，选中它，点工具栏上的 ⓧ，再选“强制退出”。然后回来点“再试一次”。"), activityMonitor),
                 (t("Still stuck: choose Show in Finder and drag “AUV Safari Bridge” to the Trash (the Finder may ask for your Mac's login password), then choose Try Again. AUV installs the right version.",
-                   "还不行：点“在访达中显示”，把“AUV Safari Bridge”拖到废纸篓（访达可能要你输入这台 Mac 的登录密码），再点“再试一次”，AUV 会装上正确的版本。"), showInFinder),
-                (t("Then open Safari. If the extension isn't ticked in Safari Settings › Extensions, tick “AUV Browser Companion”.",
-                   "然后打开 Safari。如果 Safari 设置 › 扩展里没有勾上，勾选“AUV Browser Companion”。"), openSettings),
+                   "还不行：点“在访达中显示”，把“AUV Safari Bridge”拖到废纸篓（访达可能要您输入这台 Mac 的登录密码），再点“再试一次”，AUV 会装上正确的版本。"), showInFinder),
+                (t("Then open Safari. If the extension isn't ticked in Safari Settings › Extensions, tick “AUV”.",
+                   "然后打开 Safari。如果 Safari 设置 › 扩展里没有勾上，勾选“AUV”。"), openSettings),
             ]
         case .failed(.launchFailed):
             steps = [
                 (t("Choose Show in Finder and double-click “AUV Safari Bridge” once. It has no window; opening it is what lets Safari find its extension.",
                    "点“在访达中显示”，双击“AUV Safari Bridge”打开一次。它没有窗口；打开一次 Safari 才能找到它的扩展。"), showInFinder),
                 (t("Quit Safari with ⌘Q and open it again.", "在 Safari 里按 ⌘Q 退出，再打开 Safari。"), reopenSafari),
-                (t("In Safari Settings › Extensions, tick “AUV Browser Companion”.", "在 Safari 设置 › 扩展里勾选“AUV Browser Companion”。"), openSettings),
+                (t("In Safari Settings › Extensions, tick “AUV”.", "在 Safari 设置 › 扩展里勾选“AUV”。"), openSettings),
             ]
         case .turnOnExtension:
             steps = [
-                (t("Choose Open Safari Settings; it opens on Extensions.", "点“打开 Safari 设置”，会直接打开“扩展”。"), openSettings),
-                (t("Find “AUV Browser Companion” in the list on the left and tick its box. macOS lets only you do this.",
-                   "在左边列表里找到“AUV Browser Companion”，勾选它前面的方框。macOS 只允许你本人勾选。"), nil),
+                (t("Choose Open Safari Settings; it opens on Extensions. By hand: in Safari, press ⌘, and choose Extensions.",
+                   "点“打开 Safari 设置”，会直接打开“扩展”。手动打开：在 Safari 里按 ⌘ 和逗号键，再点“扩展”。"), openSettings),
+                (t("Find “AUV” in the list on the left and tick its box. macOS lets only you do this.",
+                   "在左边列表里找到“AUV”，勾选它前面的方框。macOS 只允许您本人勾选。"), nil),
+                (t("Safari says an app or service interferes with clicking: quit apps that record or share the screen, control this Mac or change the mouse, then tick it again.",
+                   "Safari 提示有 App 或服务“干扰点按”：退出录屏、屏幕共享、远程控制和鼠标增强类 App，再勾选一次。"), nil),
                 (t("Not in the list: quit Safari and open it again. Safari looks for new extensions only when it opens.",
                    "列表里没有它：退出 Safari 再打开。Safari 只在打开时查找新扩展。"), reopenSafari),
                 (t("Two of them, or the tick turns grey again: choose Reinstall Helper. AUV removes every old copy and installs one fresh.",
                    "有两个同名扩展，或勾上后又变灰：点“重新安装助手”。AUV 会删掉所有旧副本，再装一份新的。"), reinstall),
             ]
+        case .notFoundInSafari:
+            steps = [
+                (t("Quit Safari with ⌘Q and open it again.", "在 Safari 里按 ⌘Q 退出，再打开 Safari。"), reopenSafari),
+                (t("In Safari Settings › Extensions, tick “AUV”.", "在 Safari 设置 › 扩展里勾选“AUV”。"), openSettings),
+                (t("Still not in the list: choose Reinstall Helper, then reopen Safari.", "列表里还是没有：点“重新安装助手”，再重新打开 Safari。"), reinstall),
+            ]
         case .allowSites:
             steps = [
-                (t("Open Safari Settings › Extensions and select “AUV Browser Companion”.", "打开 Safari 设置 › 扩展，选中“AUV Browser Companion”。"), openSettings),
+                (t("Open Safari Settings › Extensions and select “AUV”.", "打开 Safari 设置 › 扩展，选中“AUV”。"), openSettings),
                 (t("Choose Edit Websites… and set claude.ai, gemini.google.com and workbuddy.cn to Allow.",
                    "点“编辑网站…”，把 claude.ai、gemini.google.com 和 workbuddy.cn 设为“允许”。"), nil),
                 (t("Or, on each of those sites in Safari, choose the extension's icon left of the address and pick Always Allow on This Website.",
@@ -303,14 +322,22 @@ public struct SafariBridgeNoticeView: View {
                 (t("Nothing needs doing now: the next time Safari opens, it uses the new extension.",
                    "现在不用处理：下次打开 Safari，它就会用新版扩展。"), nil),
                 (t("To switch now: quit Safari with ⌘Q and open it again, or choose Reopen Now and AUV asks first.",
-                   "想马上生效：在 Safari 里按 ⌘Q 退出再打开；或点“现在重新打开”，AUV 会先问你。"), nil),
+                   "想马上生效：在 Safari 里按 ⌘Q 退出再打开；或点“现在重新打开”，AUV 会先问您。"), nil),
                 (t("Still on the old one after that: choose Reinstall Helper.", "重新打开后还是旧版：点“重新安装助手”。"), reinstall),
+            ]
+        case .extensionSilent where model.safariExtensionState == .on:
+            steps = [
+                (t("In Safari Settings › Extensions, untick “AUV” and tick it again.",
+                   "在 Safari 设置 › 扩展里取消勾选“AUV”，再重新勾上。"), openSettings),
+                (t("Still not started: quit Safari with ⌘Q and open it again.", "还是没有启动：在 Safari 里按 ⌘Q 退出，再打开 Safari。"), reopenSafari),
+                (t("Still not started after that: choose Reinstall Helper.", "重新打开后还是没有启动：点“重新安装助手”。"), reinstall),
+                (t("Come back and choose Refresh All.", "回来点“全部刷新”。"), refreshAction),
             ]
         case .extensionSilent:
             steps = [
                 (t("Make sure Safari is open.", "确认 Safari 开着。"), nil),
-                (t("In Safari Settings › Extensions, check “AUV Browser Companion” is ticked and allowed on the sites.",
-                   "在 Safari 设置 › 扩展里确认“AUV Browser Companion”已勾选，并允许访问这些网站。"), openSettings),
+                (t("In Safari Settings › Extensions, check “AUV” is ticked and allowed on the sites.",
+                   "在 Safari 设置 › 扩展里确认“AUV”已勾选，并允许访问这些网站。"), openSettings),
                 (t("Quit Safari and open it again.", "退出 Safari 再打开一次。"), reopenSafari),
                 (t("Still silent: choose Reinstall Helper.", "还是没有回应：点“重新安装助手”。"), reinstall),
                 (t("Come back and choose Refresh All.", "回来点“全部刷新”。"), refreshAction),
@@ -343,8 +370,11 @@ public struct SafariBridgeNoticeView: View {
         case .failed: t("The Safari helper couldn't be installed", "Safari 助手没装上")
         case .turnOnExtension(true): t("Tick AUV's extension in Safari again", "请在 Safari 里重新勾选 AUV 扩展")
         case .turnOnExtension(false): t("AUV's extension is off in Safari", "AUV 扩展在 Safari 里没有打开")
+        case .notFoundInSafari: t("Safari hasn't found AUV's extension yet", "Safari 还没有找到 AUV 扩展")
         case .allowSites: t("Safari hasn't allowed AUV's extension on the sites", "Safari 还没允许 AUV 扩展访问网站")
         case .oldExtensionRunning: t("Safari is still using the old AUV extension", "Safari 还在用旧版 AUV 扩展")
+        case .extensionSilent where model.safariExtensionState == .on:
+            t("Safari didn't start AUV's extension", "Safari 没能启动 AUV 扩展")
         case .extensionSilent: t("AUV's extension in Safari isn't answering", "Safari 里的 AUV 扩展没有回应")
         }
     }
@@ -353,12 +383,12 @@ public struct SafariBridgeNoticeView: View {
         switch notice {
         case .working(true):
             t("It had gone (perhaps to the Trash). AUV is installing the copy it carries; nothing to do.",
-              "它不见了（可能被移到了废纸篓）。AUV 正在装回自带的那一份，你不用做什么。")
+              "它不见了（可能被移到了废纸篓）。AUV 正在装回自带的那一份，您不用做什么。")
         case .working(false):
-            t("AUV is putting in the version it needs; nothing to do.", "AUV 正在换上它需要的版本，你不用做什么。")
+            t("AUV is putting in the version it needs; nothing to do.", "AUV 正在换上它需要的版本，您不用做什么。")
         case .install:
             t("Claude, Gemini and WorkBuddy are read through it in your own Safari. Install puts it in Applications.",
-              "Claude、Gemini 和 WorkBuddy 都通过它在你自己的 Safari 里读取。点“安装”，AUV 会把它放进“应用程序”。")
+              "Claude、Gemini 和 WorkBuddy 都通过它在您自己的 Safari 里读取。点“安装”，AUV 会把它放进“应用程序”。")
         case let .update(installed, needed):
             t("Installed \(installed); this AUV needs \(needed). Update replaces the old one.",
               "已安装 \(installed)，这个 AUV 需要 \(needed)。点“更新”，AUV 会换掉旧的。")
@@ -379,21 +409,30 @@ public struct SafariBridgeNoticeView: View {
               "请退出 Safari 后再卸载一次，或在访达里把它拖到废纸篓。")
         case .failed:
             t("AUV couldn't copy it into Applications. Choose Try Again.", "AUV 没能把它复制进“应用程序”。请点“再试一次”。")
+        case .turnOnExtension where model.safariSettingsNotShown:
+            t("Safari's settings didn't open by themselves. In Safari, press ⌘, choose Extensions and tick “AUV”. AUV reads by itself once it's ticked.",
+              "Safari 的设置没能自动打开。请在 Safari 里按 ⌘ 和逗号键，点“扩展”，勾选“AUV”。勾上后 AUV 会自动读取。")
+        case .notFoundInSafari:
+            t("The helper is installed, but Safari's list of extensions doesn't have it. Reopen Safari and it appears.",
+              "助手已经装好，但 Safari 的扩展列表里还没有它。重新打开 Safari 就会出现。")
         case .turnOnExtension(true):
             t("The helper had gone and AUV put it back, so Safari turned the extension off. Tick it once; macOS lets only you do this.",
-              "Safari 助手不见了，AUV 已经自动装回；Safari 因此关掉了 AUV 扩展。请勾选一次，macOS 只允许你本人勾选。")
+              "Safari 助手不见了，AUV 已经自动装回；Safari 因此关掉了 AUV 扩展。请勾选一次，macOS 只允许您本人勾选。")
         case .turnOnExtension(false):
-            t("In Safari Settings › Extensions, tick “AUV Browser Companion”. macOS lets only you do this.",
-              "在 Safari 设置 › 扩展里勾选“AUV Browser Companion”。macOS 只允许你本人勾选。")
+            t("In Safari Settings › Extensions, tick “AUV”. macOS lets only you do this.",
+              "在 Safari 设置 › 扩展里勾选“AUV”。macOS 只允许您本人勾选。")
         case .allowSites:
-            t("In Safari Settings › Extensions, select “AUV Browser Companion”, choose Edit Websites… and allow \(blockedSites.joined(separator: ", ")).",
-              "在 Safari 设置 › 扩展里选中“AUV Browser Companion”，点“编辑网站…”，允许 \(blockedSites.joined(separator: "、"))。")
+            t("In Safari Settings › Extensions, select “AUV”, choose “Edit Websites…” and set these to “Allow”: \(blockedSites.joined(separator: ", ")).",
+              "在 Safari 设置 › 扩展里选中“AUV”，点“编辑网站…”，把这些改成“允许”：\(blockedSites.joined(separator: "、"))。")
         case .oldExtensionRunning:
             t("The helper is updated. Safari switches to the new extension the next time it opens; reopen it now to switch at once.",
               "助手已经更新。下次打开 Safari 时会自动换成新版；想马上生效，可以现在重新打开 Safari。")
+        case .extensionSilent where model.safariExtensionState == .on:
+            t("The extension is ticked, but it didn't answer within 10 seconds, so nothing was read. Your sign-in is fine. In Safari Settings › Extensions, untick “AUV” and tick it again.",
+              "扩展已经勾选，但 10 秒内没有回应，所以没有读到用量；这和网页登录无关。请在 Safari 设置 › 扩展里取消勾选“AUV”，再重新勾上。")
         case .extensionSilent:
-            t("Check that Safari is open and “AUV Browser Companion” is ticked and allowed on the sites.",
-              "请确认 Safari 开着，“AUV Browser Companion”已勾选，并允许它访问这些网站。")
+            t("Check that Safari is open and “AUV” is ticked and allowed on the sites.",
+              "请确认 Safari 开着，“AUV”已勾选，并允许它访问这些网站。")
         }
     }
 
@@ -406,7 +445,7 @@ public struct SafariBridgeNoticeView: View {
         switch notice {
         case .working:
             return []
-        case .turnOnExtension, .extensionSilent:
+        case .turnOnExtension, .notFoundInSafari, .extensionSilent:
             return names(claudeAffected: model.safariCompanionSilent, .extensionSilent)
         case .oldExtensionRunning:
             return names(claudeAffected: model.safariCompanionNeedsAttention, .oldExtension)

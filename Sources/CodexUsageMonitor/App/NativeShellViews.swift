@@ -195,6 +195,7 @@ struct MainWindowRootView: View {
         // hosting controller has no safe area); the bar takes the title bar's
         // height, beside the traffic lights.
         surface(barHeight: AUVWindowChrome.titlebarHeight)
+        .auvTour(language: store.language)
         .frame(minWidth: 760, minHeight: 528)
         .background(AUVThemeCanvas())
         // The window shows one agent at a time and wears its theme.
@@ -209,9 +210,13 @@ struct MainWindowRootView: View {
         VStack(spacing: 0) {
             toolbar(height: barHeight)
             barRule
+            AUVUpdateNoticeView(language: store.language)
             if let claudeSettings {
-                SafariBridgeNoticeView(model: claudeSettings, language: store.language, refreshAll: refreshAll)
-                ChromeNoticeView(language: store.language)
+                if let guide = AUVSetupGuide.current {
+                    AUVSetupNoticeView(guide: guide, language: store.language) { browserNotices(claudeSettings) }
+                } else {
+                    browserNotices(claudeSettings)
+                }
             }
             Group {
             switch navigation.destination {
@@ -239,10 +244,15 @@ struct MainWindowRootView: View {
             // (wabi-sabi in Chinese at 528 pt).
             .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
             .clipped()
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // Below the page, not over it: a split view runs on under a safe
+            // area, and the footer covered the end of every page.
             versionFooter
         }
+    }
+
+    @ViewBuilder private func browserNotices(_ claude: ClaudeBrowserSettingsModel) -> some View {
+        SafariBridgeNoticeView(model: claude, language: store.language, refreshAll: refreshAll)
+        ChromeNoticeView(language: store.language)
     }
 
     /// Under the bar: a hairline in Standard, only space in wabi-sabi, the
@@ -298,6 +308,7 @@ struct MainWindowRootView: View {
                     action: refreshAll
                 )
                 .frame(width: store.language == .simplifiedChinese ? 96 : 112, height: 30)
+                .auvTourStop(.refresh)
                 .help(localized(
                     "Refresh every agent, including Claude's exact figures",
                     "刷新所有智能体，包括 Claude 的精确读数"
@@ -327,6 +338,7 @@ struct MainWindowRootView: View {
                 action: openSettings
             )
             .frame(width: store.language == .simplifiedChinese ? 96 : 130, height: 30)
+            .auvTourStop(.settings)
             .help(localized("Global Settings", "全局设置"))
             ThreadOSPromptKeyViewLoopBoundary()
                 .frame(width: 0, height: 0)
@@ -337,6 +349,11 @@ struct MainWindowRootView: View {
         // One colour with the window; the empty bar still moves the window.
         .background(AUVTitlebarDragArea())
     }
+
+    /// Where the list of agents ends, and whether a character stands below it.
+    @State private var listEnd: CGFloat = 0
+    @State private var portraitIsAside = false
+    @ObservedObject private var themes = AUVThemeStore.shared
 
     private var agentsWorkspace: some View {
         HSplitView {
@@ -371,6 +388,7 @@ struct MainWindowRootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     GeometryReader { available in
+                        let portrait = AUVSidePortrait.height(selectedProviderID, room: available.size, listEnd: listEnd)
                         ScrollView {
                             VStack(spacing: 2) {
                                 ForEach(workspaceProviders) { provider in
@@ -418,14 +436,20 @@ struct MainWindowRootView: View {
                             }
                             .padding(.horizontal, 8)
                             .padding(.bottom, 8)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listEnd = $0 }
                         }
                         .frame(height: available.size.height)
+                        .overlay(alignment: .bottom) {
+                            AUVSidePortrait(store: store, providerID: selectedProviderID, room: available.size, listEnd: listEnd)
+                        }
+                        .onChange(of: portrait != nil, initial: true) { _, isShown in portraitIsAside = isShown }
                     }
                 }
             }
             // The list only navigates (icon, name, status when wrong); the
             // agent page holds its usage and settings.
             .frame(minWidth: 176, idealWidth: 188, maxWidth: 220)
+            .auvTourStop(.agents)
             .background(AUVThemeCanvas())
 
             AgentWorkspaceSurface(
@@ -440,6 +464,7 @@ struct MainWindowRootView: View {
                 claudeAccountNotice: { claudeSettings?.accountNotice },
                 referenceDate: referenceDate
             )
+            .auvPortraitAside(portraitIsAside)
             .frame(minWidth: 500)
         }
     }

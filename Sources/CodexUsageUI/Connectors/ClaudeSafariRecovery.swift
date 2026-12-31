@@ -264,7 +264,7 @@ private enum ClaudeSafariPromptAlert {
         alert.alertStyle = .warning
         if language == .simplifiedChinese {
             alert.messageText = "Safari 没有退出"
-            alert.informativeText = "Safari 可能正在等你回复一个对话框。请手动退出并重新打开 Safari。"
+            alert.informativeText = "Safari 可能正在等您回复一个对话框。请手动退出并重新打开 Safari。"
         } else {
             alert.messageText = "Safari didn't quit"
             alert.informativeText = "Safari may be waiting for you to answer a dialog. Quit and reopen Safari yourself."

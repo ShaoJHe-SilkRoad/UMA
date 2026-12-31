@@ -1,4 +1,5 @@
 import Foundation
+import JavaScriptCore
 import Testing
 import WebKit
 
@@ -58,6 +59,36 @@ struct GeminiUsageExtractorFixtureTests {
             decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self
         )
         #expect(!serialized.contains("88"))
+    }
+
+    /// The words are the likely ones, not taken from the page; the rows are
+    /// found by the page's own test IDs in any language.
+    @Test("The island is read in every supported language", arguments: [
+        ["zh-Hans", "已使用 %@%", "06:18 重置", "11月25日 21:18 重置"],
+        ["zh-Hant", "已使用 %@%", "上午6:18 重設", "11月25日 下午9:18 重設"],
+        ["fr", "%@\u{00A0}% utilisés", "Réinitialisation à 06:18", "Réinitialisation le 25 nov. à 21:18"],
+        ["de", "%@\u{00A0}% genutzt", "Wird um 06:18 zurückgesetzt", "Wird am 25. Nov. um 21:18 zurückgesetzt"],
+        ["ja", "%@% 使用済み", "6:18 にリセット", "11月25日 21:18 にリセット"],
+        ["ko", "%@% 사용됨", "오전 6:18에 재설정", "11월 25일 오후 9:18에 재설정"],
+    ])
+    func otherLanguages(words: [String]) async throws {
+        let result = try await run(fixture: "island-testid") { page in
+            for (from, to) in [
+                ("Current usage</strong>\n                  <button", "Xyz</strong>\n                  <button"),
+                ("Weekly limit", "Abc"),
+                ("0% used", words[1].replacingOccurrences(of: "%@", with: "0")),
+                ("4% used", words[1].replacingOccurrences(of: "%@", with: "4")),
+                ("Resets at 6:18 AM", words[2]), ("Resets Nov 25 at 9:18 PM", words[3]),
+            ] {
+                #expect(page.contains(from), "\(from)")
+                page = page.replacingOccurrences(of: from, with: to)
+            }
+        }
+        #expect(result["status"] as? String == "success")
+        let observation = try #require(result["observation"] as? [String: Any])
+        let buckets = try #require(observation["buckets"] as? [[String: Any]])
+        #expect(buckets.map { $0["usedPercentage"] as? Double } == [0, 4])
+        #expect(buckets.map { $0["resetAt"] as? String } == [Self.currentReset, Self.weeklyReset])
     }
 
     @Test("The settings dialog the page may redirect /usage to is read the same way")
@@ -147,15 +178,36 @@ struct GeminiUsageExtractorFixtureTests {
             .deletingLastPathComponent()
     }
 
+    @Test("Signed out, Gemini's start page with Google's sign-in link says so; its presence alone is looked at")
+    func signedOutPage() throws {
+        let context = try #require(JSContext())
+        for file in ["claude-usage-extractor.js", "gemini-usage-extractor.js"] {
+            context.evaluateScript(try String(contentsOf: Self.repositoryRoot.appendingPathComponent("BrowserExtension/Shared/\(file)"), encoding: .utf8))
+        }
+        func says(_ path: String, _ origin: String = "https://gemini.google.com", link: Bool = true) -> Bool? {
+            context.evaluateScript("""
+            UMAGeminiUsageExtractor.showsSignedOut(
+              { querySelector: (what) => (\(link) && what === 'a[href^="https://accounts.google.com/ServiceLogin"]' ? {} : null) },
+              { origin: "\(origin)", pathname: "\(path)" })
+            """)?.toBool()
+        }
+        #expect(says("/app") == true)
+        #expect(says("/app", link: false) == false)
+        #expect(says("/usage") == false)
+        #expect(says("/app", "https://example.com") == false)
+    }
+
     private func run(
         fixture: String,
-        location: String = usageLocation
+        location: String = usageLocation,
+        changing change: (inout String) -> Void = { _ in }
     ) async throws -> [String: Any] {
         let root = Self.repositoryRoot
-        let html = try String(
+        var html = try String(
             contentsOf: root.appendingPathComponent("Tests/Fixtures/GeminiUsage/\(fixture).html"),
             encoding: .utf8
         )
+        change(&html)
         // As on the page: the Claude extractor supplies the shared reset reader.
         var scripts = ""
         for file in ["claude-usage-extractor.js", "gemini-usage-extractor.js"] {

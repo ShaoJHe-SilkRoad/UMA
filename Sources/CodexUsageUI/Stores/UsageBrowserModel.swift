@@ -126,8 +126,19 @@ public final class UsageBrowserModel: ObservableObject {
     func start(_ installer: ChromeCompanionInstaller?) {
         self.installer = installer
         guard installer != nil else { return }
-        if browser == .chrome { connectChrome() }
+        consent.whenGiven { [weak self] in
+            if let self, self.browser == .chrome { self.connectChrome() }
+        }
     }
+
+    /// Nothing is put in place for Chrome before the person has agreed.
+    var consent = AUVConsent.app
+
+    /// The person does not agree.
+    func withdrawChrome() { installer?.disconnect() }
+
+    /// The browser last chosen is the one every read goes through now.
+    func settled() async { await follow?.value }
 
     func choose(_ next: UsageBrowser) {
         guard next != browser, next == .safari || offersChrome else { return }
@@ -146,7 +157,9 @@ public final class UsageBrowserModel: ObservableObject {
             guard browser == next else { return }
             switch next {
             case .safari:
-                installer?.disconnect()
+                // Chrome's extension stays connected and is simply not asked.
+                // Cut off, it took up to a minute to come back, and AUV said
+                // meanwhile that it had to be added again.
                 refreshAll()
             case .chrome:
                 connectChrome()
@@ -157,7 +170,7 @@ public final class UsageBrowserModel: ObservableObject {
     /// Step 1. AUV also does it at every start, so an update of AUV brings the
     /// extension up to date.
     func connectChrome() {
-        guard let installer else { return }
+        guard consent.isGiven, let installer else { return }
         do {
             try installer.install()
             chrome.failure = nil
@@ -171,7 +184,7 @@ public final class UsageBrowserModel: ObservableObject {
     /// Looks again. When the extension has just started to answer, everything
     /// is read once, so the figures come without another click.
     func refresh() {
-        guard browser == .chrome, let installer else { return }
+        guard consent.isGiven, browser == .chrome, let installer else { return }
         if chromeUse == nil { chromeUse = installer.folder.markInUse() }
         var next = chrome
         next.chromeInstalled = chromeIsInstalled()

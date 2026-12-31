@@ -11,6 +11,7 @@
   ]
     .find((candidate) => candidate && pageOrigin === candidate.CONTRACT.origin)
     || globalThis.UMAClaudeUsageExtractor;
+  const pageProvider = extractor?.CONTRACT?.provider || "claude";
   const ownership = globalThis.UMAProviderOwnershipV2;
   const runtime = globalThis.browser?.runtime || globalThis.chrome?.runtime;
   if (!extractor || !ownership || !runtime) return;
@@ -22,6 +23,7 @@
   if (!rawNonce) {
     // Chromium's user-initiated toolbar read remains a separate, non-owned,
     // exact-active-tab path. Safari production never sends this message.
+    watchForSignedIn();
     if (!extractor.exactUsageURL(globalThis.location)) return;
     runtime.onMessage.addListener((message) => {
       if (!message || Object.keys(message).length !== 1
@@ -97,7 +99,9 @@
     signInConfirmationCount: 0,
     lastReadinessReason: null,
     routeListenersInstalled: false,
-    reconnectsRemaining: 1,
+    reconnectsRemaining: safariOwnedChannel ? 3 : 1,
+    askedOnPort: false,
+    helloRepeatsRemaining: 25,
     terminal: false,
   };
   Object.defineProperty(globalThis, stateKey, { value: state, configurable: false });
@@ -227,6 +231,7 @@
     state.readinessObserver.observe(document.documentElement, {
       childList: true,
       subtree: true,
+      characterData: true,
       attributes: true,
       attributeFilter: ["aria-valuenow", "data-used-percentage", "data-reset-at", "datetime"],
     });
@@ -240,6 +245,20 @@
       state.readinessObserver?.disconnect();
       state.readinessObserver = null;
       state.lastSuccessProjection = null;
+      // Signed out, some sites move the page within their own site.
+      if (routeState === "signIn" || extractor.showsSignedOut?.(document, globalThis.location)) {
+        noteReadiness(readinessReasons.providerSessionUnavailable);
+        state.signInConfirmationCount += 1;
+        if (state.signInConfirmationCount >= 2 || deadlineReached) {
+          completeReadiness({
+            status: "signInRequired",
+            providerFailureReason: readinessReasons.providerSessionUnavailable,
+          });
+        } else {
+          scheduleRenderTurnConfirmation();
+        }
+        return;
+      }
       state.signInConfirmationCount = 0;
       noteReadiness(readinessReasons.routeNotReady);
       if (deadlineReached) {
@@ -376,7 +395,13 @@
     });
   }
 
+  // Safari numbers ports separately in each page's process, so pages opened
+  // together can have ports with the same number, and each then gets the
+  // others' messages too. The messages that tell a page its request name the
+  // provider, which has one read at a time; the rest carry that request.
   function handleBackgroundMessage(message) {
+    if (state.ownershipAccepted && message?.requestID === state.requestID
+        && message.type !== "umaClaudeProviderOwnershipAcceptedV2") state.askedOnPort = true;
     if (exactKeys(message, ["requestID", "runtimeGenerationID", "type"])
         && message.type === "umaClaudeProviderResultAcceptedV2"
         && message.requestID === state.requestID
@@ -387,8 +412,9 @@
     }
 
     if (recoveryCandidate
-        && exactKeys(message, ["challengeID", "requestID", "runtimeGenerationID", "type"])
-        && message.type === "umaClaudeProviderRecoveryChallengeV2") {
+        && exactKeys(message, ["challengeID", "provider", "requestID", "runtimeGenerationID", "type"])
+        && message.type === "umaClaudeProviderRecoveryChallengeV2"
+        && message.provider === pageProvider) {
       try { state.port?.postMessage({
         type: "umaClaudeProviderRecoveryResponseV2",
         challengeID: message.challengeID,
@@ -399,8 +425,9 @@
     }
 
     if (recoveryCandidate
-        && exactKeys(message, ["requestID", "runtimeGenerationID", "type"])
-        && message.type === "umaClaudeProviderRecoveryAcceptedV2") {
+        && exactKeys(message, ["provider", "requestID", "runtimeGenerationID", "type"])
+        && message.type === "umaClaudeProviderRecoveryAcceptedV2"
+        && message.provider === pageProvider) {
       state.requestID = message.requestID;
       state.runtimeGenerationID = message.runtimeGenerationID;
       const routeAccepted = state.rawNonce
@@ -420,8 +447,9 @@
       return;
     }
 
-    if (exactKeys(message, ["requestID", "runtimeGenerationID", "type"])
-        && message.type === "umaClaudeProviderOwnershipAcceptedV2") {
+    if (exactKeys(message, ["provider", "requestID", "runtimeGenerationID", "type"])
+        && message.type === "umaClaudeProviderOwnershipAcceptedV2"
+        && message.provider === pageProvider) {
       if (state.ownershipAccepted
           && (message.requestID !== state.requestID
             || message.runtimeGenerationID !== state.runtimeGenerationID)) {
@@ -490,6 +518,46 @@
     }
   }
 
+  // The person's own page, once it shows that they are signed in, says so and
+  // nothing more. The background passes it on only for a site whose last read
+  // failed, so AUV can read it then instead of trying again and again.
+  function watchForSignedIn() {
+    if (typeof globalThis.setTimeout !== "function") return;
+    let looksLeft = 600;
+    const look = () => {
+      let signedIn = false;
+      try {
+        signedIn = pageProvider === "claude"
+          // Signed out, claude.ai leaves this address at once.
+          ? document.readyState === "complete" && extractor.usageRouteState(globalThis.location) !== "rejected"
+          : extractor.extractResult(document, globalThis.location, new Date()).status === "success";
+      } catch (_) {}
+      if (signedIn) {
+        try { runtime.sendMessage(Object.freeze({ type: "umaProviderSignedInPageV1" }))?.catch?.(() => {}); } catch (_) {}
+        return;
+      }
+      looksLeft -= 1;
+      if (looksLeft > 0) globalThis.setTimeout(look, 1_000);
+    };
+    globalThis.setTimeout(look, 1_500);
+  }
+
+  // The hello, its answer or the page's "ready" can be lost when Safari gives
+  // several pages' ports the same number, so in Safari the hello is repeated
+  // until the background asks this page for its figures.
+  function sayHello(port) {
+    if (state.port !== port || state.terminal || state.askedOnPort) return;
+    try {
+      port.postMessage({
+        type: "umaClaudeProviderDocumentDiscoveredV2",
+        ownershipNonce: state.rawNonce,
+      });
+    } catch (_) {}
+    if (!safariOwnedChannel || state.helloRepeatsRemaining <= 0) return;
+    state.helloRepeatsRemaining -= 1;
+    globalThis.setTimeout?.(() => sayHello(port), 1_000);
+  }
+
   function connect() {
     if (state.terminal || (!state.rawNonce && !recoveryCandidate)) return;
     let port;
@@ -506,8 +574,9 @@
       // retransmission idempotent.
       if (state.pendingResult && !state.resultAcknowledged
           && state.resultTransmissionCount < 2) state.resultDelivered = false;
-      // One event-driven reconnect covers a background reload. There is no
-      // polling loop and a reloaded provider document without the marker fails closed.
+      // One event-driven reconnect covers a background reload; two more cover
+      // Safari closing this port because another read's tab closed. A reloaded
+      // provider document without the marker fails closed.
       if (!state.terminal && state.reconnectsRemaining > 0) {
         state.reconnectsRemaining -= 1;
         queueMicrotask(connect);
@@ -515,10 +584,8 @@
     });
     try {
       if (rawNonce) {
-        port.postMessage({
-          type: "umaClaudeProviderDocumentDiscoveredV2",
-          ownershipNonce: state.rawNonce,
-        });
+        state.askedOnPort = false;
+        sayHello(port);
       } else {
         port.postMessage({ type: "umaClaudeProviderRecoveryCandidateV2" });
       }

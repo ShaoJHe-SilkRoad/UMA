@@ -1,13 +1,17 @@
 import AppKit
+import ClaudeBrowserBridgeProtocol
+import ClaudeSafariHostIPC
 import CoreServices
 import Foundation
-import SafariServices
+import os
 
 /// Where the Safari Bridge that Claude's exact sync needs stands on this Mac.
 ///
 /// The Bridge is its own app because Safari only loads a web extension from an
-/// app it knows about. AUV carries the exact build it is pinned to and copies
-/// it into ~/Applications, where Safari finds it like any installed app.
+/// app it knows about. AUV carries the exact build it is pinned to, packed as
+/// an archive, and unpacks it into ~/Applications. There is then one app on the
+/// Mac that Safari can take the extension from: a second one, even inside AUV
+/// or on its installer disk, can end up in Safari's list beside the first.
 public enum ClaudeSafariBridgeStatus: Equatable, Sendable {
     /// The installed Bridge is the build this AUV is pinned to.
     case ready
@@ -58,12 +62,14 @@ public enum ClaudeSafariBridgeInstallError: Error, Equatable, Sendable {
 }
 
 struct ClaudeSafariBridgeInstaller {
-    static let bundledRelativePath = "Contents/Library/SafariBridge/AUV Safari Bridge.app"
+    static let bundledRelativePath = "Contents/Library/SafariBridge/AUV Safari Bridge.zip"
     static let applicationName = "AUV Safari Bridge.app"
     static let extensionIdentifier = "com.silkrd.uma.ClaudeBrowserCompanion"
 
-    /// The Bridge inside AUV, copied out on install.
+    /// The packed Bridge inside AUV, unpacked on install.
     let bundledBridge: URL
+    /// Its version, such as "0.15.1", as AUV's own Info.plist names it.
+    var bundledVersion: String? = nil
     /// The build and runtime generation AUV is pinned to.
     let expected: ClaudeSafariBridgeIdentity
     /// AUV's own bundle, so a copy inside it is never taken for an install.
@@ -73,13 +79,19 @@ struct ClaudeSafariBridgeInstaller {
     let installDirectory: URL
     var installedCopies: () -> [URL]
     var identity: (URL) -> ClaudeSafariBridgeIdentity? = ClaudeSafariBridgeIdentity.of(app:)
+    /// Unpacks the archive into a folder and says where the app is.
+    var unpack: @Sendable (URL, URL) async -> URL? = { await ClaudeSafariBridgeProcess.unpack($0, into: $1) }
+    /// Makes an installed copy the one macOS and Safari know.
     var register: (URL) -> Void = { LSRegisterURL($0 as CFURL, true) }
     var quitRunning: @MainActor () async -> Void = {}
     var launch: @MainActor (URL) async -> Bool = { _ in true }
-    var openSafariExtensionSettings: @MainActor () async -> Void = {}
+    /// Whether Safari's Settings came up at the extension.
+    var openSafariExtensionSettings: @MainActor () async -> Bool = { true }
     var openClaudeInSafari: @MainActor () async -> Void = {}
-    /// Whether the extension is on in Safari, or nil when Safari won't say.
-    var extensionEnabled: @MainActor () async -> Bool? = { nil }
+    /// Whether Safari lists the extension, and has it ticked.
+    var extensionState: @MainActor () async -> ClaudeSafariExtensionState = { .unknown }
+    /// Has Safari look for an installed copy's extension again.
+    var registerAgain: @Sendable (URL) async -> Void = { _ in }
     var fileManager: FileManager = .default
     var isQuarantined: (URL) -> Bool = ClaudeSafariBridgeQuarantine.isQuarantined
     var clearQuarantine: (URL) -> Void = ClaudeSafariBridgeQuarantine.clear
@@ -140,8 +152,7 @@ struct ClaudeSafariBridgeInstaller {
         return runsFromApplications ? .missing : .appNotInApplications
     }
 
-    /// The version of the Bridge AUV carries, and of the installed copies.
-    var bundledVersion: String? { marketingVersion(bundledBridge) }
+    /// The versions of the installed copies.
     var installedVersions: [String] {
         installed.map { marketingVersion($0) ?? "?" }
     }
@@ -167,19 +178,25 @@ struct ClaudeSafariBridgeInstaller {
         }
         guard runsFromApplications else { throw ClaudeSafariBridgeInstallError.appNotInApplications }
         let target = destination()
-        await quitRunning()
-        // A copy already in the Trash stays there, but Safari is told to
-        // forget its extension, so it cannot keep loading the old one.
-        for copy in strayCopies where copy.standardizedFileURL.path.contains("/.Trash/") {
-            forget(copy)
-        }
+        // Unpacked and looked at before anything that works is taken away.
+        let folder: URL
         do {
             try fileManager.createDirectory(
                 at: target.deletingLastPathComponent(), withIntermediateDirectories: true
             )
+            folder = try fileManager.url(
+                for: .itemReplacementDirectory, in: .userDomainMask,
+                appropriateFor: target.deletingLastPathComponent(), create: true
+            )
         } catch {
             throw ClaudeSafariBridgeInstallError.copyFailed
         }
+        defer { try? fileManager.removeItem(at: folder) }
+        guard let fresh = await unpack(bundledBridge, folder), identity(fresh) == expected else {
+            throw ClaudeSafariBridgeInstallError.copyFailed
+        }
+        await quitRunning()
+        forgetStrayCopies()
         do {
             // Every other copy goes too: Safari may load the extension from
             // any copy it knows of, and an old one left beside the new one is
@@ -196,7 +213,7 @@ struct ClaudeSafariBridgeInstaller {
             throw ClaudeSafariBridgeInstallError.oldCopyInUse
         }
         do {
-            try fileManager.copyItem(at: bundledBridge, to: target)
+            try fileManager.moveItem(at: fresh, to: target)
         } catch {
             throw ClaudeSafariBridgeInstallError.copyFailed
         }
@@ -209,6 +226,19 @@ struct ClaudeSafariBridgeInstaller {
         register(target)
         guard await launch(target) else { throw ClaudeSafariBridgeInstallError.launchFailed }
         return target
+    }
+
+    /// Copies elsewhere stay where they are, but Safari is told to forget
+    /// their extension.
+    private func forgetStrayCopies() { strayCopies.forEach(forget) }
+
+    /// Safari does not list the extension: every record of it goes, and the
+    /// installed copy is made known anew.
+    @MainActor
+    func listAgain() async {
+        guard let copy = installed.first else { return }
+        forgetStrayCopies()
+        await registerAgain(copy)
     }
 
     /// Removes every installed copy, whatever its version: quits it, has macOS
@@ -253,6 +283,7 @@ extension ClaudeSafariBridgeInstaller {
         let home = FileManager.default.homeDirectoryForCurrentUser
         var installer = Self(
             bundledBridge: bundled,
+            bundledVersion: bundle.object(forInfoDictionaryKey: "UMASafariHostExtensionVersion") as? String,
             expected: ClaudeSafariBridgeIdentity(build: build, generation: generation),
             appBundle: bundle.bundleURL,
             runsFromApplications: !bundle.bundlePath.contains("/AppTranslocation/"),
@@ -260,11 +291,13 @@ extension ClaudeSafariBridgeInstaller {
             installedCopies: {
                 NSWorkspace.shared.urlsForApplications(withBundleIdentifier: hostID)
             },
+            register: { ClaudeSafariBridgeProcess.registerOnly($0) },
             quitRunning: { await ClaudeSafariBridgeProcess.quit(bundleIdentifier: hostID) },
             launch: { await ClaudeSafariBridgeProcess.launch($0) },
             openSafariExtensionSettings: { await ClaudeSafariBridgeProcess.openSafariExtensionSettings() },
             openClaudeInSafari: { await ClaudeSafariBridgeProcess.openClaudeInSafari() },
-            extensionEnabled: { await ClaudeSafariBridgeProcess.extensionEnabled() },
+            extensionState: { await ClaudeSafariBridgeProcess.extensionState() },
+            registerAgain: { ClaudeSafariBridgeProcess.registerOnly($0) },
             forget: { ClaudeSafariBridgeProcess.forget($0) }
         )
         installer.applicationFolders = [URL(fileURLWithPath: "/Applications", isDirectory: true),
@@ -286,6 +319,7 @@ enum ClaudeSafariBridgeProcess {
     /// Has the Bridge running before a request. A copy that runs from the
     /// Trash cannot answer AUV, so it makes way for the installed one.
     static func wake(bundleIdentifier: String) async -> Bool {
+        guard AUVConsent.app.isGiven else { return false }
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
         var servesAUV = false
         for app in running {
@@ -364,17 +398,31 @@ enum ClaudeSafariBridgeProcess {
     /// Unregisters a copy's Safari extension and the app itself, so neither
     /// Safari nor Launch Services keeps pointing at it once it is in the Trash.
     nonisolated static func forget(_ app: URL) {
-        let appex = app.appendingPathComponent("Contents/PlugIns", isDirectory: true)
-        let extensions = (try? FileManager.default.contentsOfDirectory(
-            at: appex, includingPropertiesForKeys: nil
-        ))?.filter { $0.pathExtension == "appex" } ?? []
-        for plugin in extensions {
+        for plugin in extensions(in: app) {
             run("/usr/bin/pluginkit", ["-r", plugin.path])
         }
-        run(
-            "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
-            ["-u", app.path]
-        )
+        run(launchServicesTool, ["-u", app.path])
+    }
+
+    nonisolated private static func extensions(in app: URL) -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(
+            at: app.appendingPathComponent("Contents/PlugIns", isDirectory: true), includingPropertiesForKeys: nil
+        ))?.filter { $0.pathExtension == "appex" } ?? []
+    }
+
+    nonisolated private static let launchServicesTool =
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+    nonisolated private static func output(_ tool: String, _ arguments: [String]) -> String {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return "" }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
     }
 
     nonisolated private static func run(_ tool: String, _ arguments: [String]) {
@@ -448,35 +496,73 @@ enum ClaudeSafariBridgeProcess {
         _ = try? await NSWorkspace.shared.open([page], withApplicationAt: safari, configuration: .init())
     }
 
-    /// Always unknown. `SFSafariExtensionManager.stateOfSafariExtension` is
-    /// only answered for the app that contains the extension; from AUV it
-    /// either fails or, on macOS 27.2.1, raises an Objective-C exception
-    /// ("unrecognized selector" on its XPC proxy) that Swift cannot catch,
-    /// and AUV quit at launch (build 2026122013). The notices already treat
-    /// an unknown state by what the readers report.
-    nonisolated static func extensionEnabled() async -> Bool? {
-        nil
+    /// What Safari says about the extension. Safari answers only the app that
+    /// contains it ("no extension found" for any other, even with the extension
+    /// ticked), so the helper asks for AUV.
+    nonisolated static func extensionState() async -> ClaudeSafariExtensionState {
+        await SafariBridgeSharedClient.current?.askAboutExtension()?.state ?? .unknown
     }
 
-    nonisolated static func showExtensionPreferences() async -> Bool {
-        do {
-            try await SFSafariApplication.showPreferencesForExtension(
-                withIdentifier: ClaudeSafariBridgeInstaller.extensionIdentifier
-            )
-            return true
-        } catch {
-            return false
-        }
+    /// Closed, Safari has no window to show its Settings in: it is opened first,
+    /// and given until it is up.
+    private static func startSafariIfClosed() async {
+        let id = "com.apple.Safari"
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty,
+              let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
+        NSApp?.yieldActivation(toApplicationWithBundleIdentifier: id)
+        guard let app = try? await NSWorkspace.shared.openApplication(at: safari, configuration: .init()) else { return }
+        for _ in 0..<50 where !app.isFinishedLaunching { try? await Task.sleep(for: .milliseconds(200)) }
+        // Its extensions are loaded just after that.
+        try? await Task.sleep(for: .seconds(1))
     }
 
-    /// Opens Safari's Extensions settings at the companion. If Safari will not
-    /// take the request, Safari is opened so the person can go there.
-    static func openSafariExtensionSettings() async {
-        let shown = await showExtensionPreferences()
-        guard !shown,
-              let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari")
-        else { return }
+    /// Opens Safari's Settings at the extension, through the helper, and brings
+    /// Safari to the front. When they can't be opened, Safari alone is, and the
+    /// caller tells the person the way there.
+    static func openSafariExtensionSettings() async -> Bool {
+        await startSafariIfClosed()
+        let shown = await SafariBridgeSharedClient.current?.askAboutExtension(showingSettings: true)?.settingsShown ?? false
+        guard let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari")
+        else { return shown }
+        NSApp?.yieldActivation(toApplicationWithBundleIdentifier: "com.apple.Safari")
         _ = try? await NSWorkspace.shared.openApplication(at: safari, configuration: .init())
+        return shown
+    }
+
+    /// Makes this copy the only one macOS and Safari know the extension from.
+    /// Every record there is goes first, also those of this copy: an extension
+    /// added by hand (`pluginkit -a`) stands beside the one macOS finds by
+    /// itself, and with two of them Safari lists both and knows neither.
+    nonisolated static func registerOnly(_ app: URL) {
+        let before = records()
+        for path in Set(before + extensions(in: app).map(\.path)) { run("/usr/bin/pluginkit", ["-r", path]) }
+        run(launchServicesTool, ["-u", app.path])
+        LSRegisterURL(app as CFURL, true)
+        let after = records()
+        Logger(subsystem: "com.silkrd.uma", category: "bridge-install")
+            .notice("extension records before: \(before, privacy: .public) after: \(after, privacy: .public)")
+    }
+
+    /// Where the extension registry has the extension from. It may leave out
+    /// one that macOS found by itself.
+    nonisolated static func records() -> [String] {
+        paths(inListing: output("/usr/bin/pluginkit", ["-m", "-A", "-D", "-v", "-i", ClaudeSafariBridgeInstaller.extensionIdentifier]))
+    }
+
+    nonisolated static func paths(inListing listing: String) -> [String] {
+        listing.split(separator: "\n").compactMap { line in
+            line.split(separator: "\t").last.map { $0.trimmingCharacters(in: .whitespaces) }
+        }.filter { $0.hasPrefix("/") }
+    }
+
+    /// Unpacks the Bridge AUV carries, away from any Applications folder, and
+    /// answers with the one app in it.
+    nonisolated static func unpack(_ archive: URL, into folder: URL) async -> URL? {
+        await Task.detached {
+            run("/usr/bin/ditto", ["-x", "-k", archive.path, folder.path])
+            return (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?
+                .first { $0.pathExtension == "app" }
+        }.value
     }
 }
 
@@ -495,14 +581,14 @@ enum ClaudeSafariBridgeCopy {
         if language == .simplifiedChinese {
             return Text(
                 title: "在 Safari 中启用 AUV 的伴侣",
-                body: "Safari 助手已安装。最后一步需要你在 Safari 中完成：在“设置 → 扩展”中勾选“AUV Browser Companion for Claude”，并允许它访问 claude.ai。然后在 Safari 中登录 claude.ai，AUV 就能读取 Claude 的精确用量。",
+                body: "Safari 助手已安装。最后一步需要您在 Safari 中完成：在“设置 → 扩展”中勾选“AUV”，并允许它访问 claude.ai。然后在 Safari 中登录 claude.ai，AUV 就能读取 Claude 的精确用量。",
                 open: "打开 Safari 设置",
                 later: "稍后"
             )
         }
         return Text(
             title: "Turn on AUV's companion in Safari",
-            body: "The Safari Bridge is installed. One step is left, and only you can take it: in Safari's Settings → Extensions, turn on “AUV Browser Companion for Claude” and allow it on claude.ai. Then sign in to claude.ai in Safari, and AUV can read Claude's exact usage.",
+            body: "The Safari Bridge is installed. One step is left, and only you can take it: in Safari's Settings → Extensions, turn on “AUV” and allow it on claude.ai. Then sign in to claude.ai in Safari, and AUV can read Claude's exact usage.",
             open: "Open Safari Settings",
             later: "Later"
         )
@@ -529,7 +615,7 @@ enum ClaudeSafariBridgeCopy {
                 : ("The Safari Bridge couldn't be removed", "AUV couldn't move “AUV Safari Bridge” to the Trash. Quit Safari and try again.")
         case .notBundled, .copyFailed:
             return chinese
-                ? ("无法安装 Safari 助手", "AUV 没能把 Safari 助手复制到你的“应用程序”文件夹。请重新下载 AUV 后再试。")
+                ? ("无法安装 Safari 助手", "AUV 没能把 Safari 助手复制到您的“应用程序”文件夹。请重新下载 AUV 后再试。")
                 : ("The Safari Bridge couldn't be installed", "AUV couldn't copy the Safari Bridge into your Applications folder. Download AUV again and retry.")
         }
     }
@@ -574,7 +660,7 @@ extension ClaudeSafariBridgeAlerts {
                 alert.alertStyle = .warning
                 alert.messageText = chinese ? "卸载 Safari 助手？" : "Remove the Safari Bridge?"
                 alert.informativeText = chinese
-                    ? "“AUV Safari Bridge”会移到废纸篓，Safari 里的 AUV 扩展随之消失。卸载后 Claude 和 Gemini 都读不到网页用量，直到你重新安装。"
+                    ? "“AUV Safari Bridge”会移到废纸篓，Safari 里的 AUV 扩展随之消失。卸载后 Claude 和 Gemini 都读不到网页用量，直到您重新安装。"
                     : "“AUV Safari Bridge” goes to the Trash and AUV's extension leaves Safari with it. Claude and Gemini can't read their web usage until you install it again."
                 alert.addButton(withTitle: chinese ? "卸载" : "Remove")
                 alert.addButton(withTitle: chinese ? "取消" : "Cancel")
@@ -639,11 +725,17 @@ enum ClaudeSafariSetupCopy {
                 title: zh ? "1. 修复 Safari 助手" : "1. Repair the Safari Bridge",
                 message: zh ? "Safari 助手需要修复，Safari 才能使用它。" : "The Safari Bridge needs a repair before Safari can use it.",
                 button: zh ? "修复 Safari 助手" : "Repair Safari Bridge", symbol: "wrench.and.screwdriver", urgent: true)
+        case .reopenSafari:
+            return Step(
+                title: zh ? "1. 让 Safari 找到助手" : "1. Let Safari find the Bridge",
+                message: zh ? "Safari 助手已经装好，但 Safari 的扩展列表里还没有它。重新打开 Safari 就会出现。"
+                    : "The Safari Bridge is installed, but Safari doesn't list its extension yet. It appears once Safari opens again.",
+                button: zh ? "重新打开 Safari" : "Reopen Safari", symbol: "arrow.clockwise", urgent: true)
         case .enableExtension:
             return Step(
                 title: zh ? "2. 在 Safari 中启用扩展" : "2. Turn on the extension in Safari",
-                message: zh ? "第 2 步，共 4 步：在 Safari 的“设置 → 扩展”中，勾选“AUV Browser Companion for Claude”。"
-                    : "Step 2 of 4: In Safari's Settings → Extensions, tick “AUV Browser Companion for Claude”.",
+                message: zh ? "第 2 步，共 4 步：在 Safari 的“设置 → 扩展”中，勾选“AUV”。"
+                    : "Step 2 of 4: In Safari's Settings → Extensions, tick “AUV”.",
                 button: zh ? "打开 Safari 设置" : "Open Safari Settings", symbol: "puzzlepiece.extension", urgent: false)
         case .allowSite:
             return Step(

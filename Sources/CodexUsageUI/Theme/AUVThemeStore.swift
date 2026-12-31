@@ -28,7 +28,12 @@ public final class AUVThemeStore: ObservableObject {
     /// What the editor should turn to when it is shown next.
     enum Wanted: Equatable { case agent(String), library }
     /// One more thing to show a theme on, under the others on the test board.
-    struct MoreBoard { let title: (String, String); let view: (BoardSample) -> AnyView }
+    struct MoreBoard {
+        let title: (String, String)
+        /// What it calls the moving whole figure.
+        var motion = ("Motion", "动图")
+        let view: (BoardSample) -> AnyView
+    }
     struct BoardSample { let theme: AUVTheme, agent, name: String, reading: UsageGaugeReading, cheers: Bool, reset, weekReset: String }
     var moreBoard: MoreBoard?
 
@@ -276,6 +281,19 @@ public final class AUVThemeStore: ObservableObject {
         return try shelf.save(art)
     }
 
+    /// The same, with what the new pictures say nothing about taken along.
+    func keep(_ art: AUVThemeArt, from old: String, _ parts: (AUVThemeShelf.Part) -> Bool) throws -> String {
+        guard let shelf else { throw Failure.notSaved }
+        return try shelf.save(art, from: old, parts)
+    }
+
+    func keep(_ files: AUVThemeShelf.Files) throws -> String {
+        guard let shelf else { throw Failure.notSaved }
+        return try shelf.save(files)
+    }
+
+    func files(_ id: String) -> AUVThemeShelf.Files { shelf?.files(id) ?? .init() }
+
     /// The pictures of a theme as they are, to change one of them.
     func art(_ id: String) -> AUVThemeArt {
         guard let shelf, let info = info(id) else { return AUVThemeArt() }
@@ -295,7 +313,7 @@ public final class AUVThemeStore: ObservableObject {
     /// Every theme with its pictures in one file. What a person wrote for
     /// their AI stays with them.
     func package(_ saved: AUVSavedTheme? = nil, preview: Data? = nil) throws -> Data {
-        var pictures: [String: [String: Data]] = [:], hues: [String: Double] = [:], squares: [String: [String]] = [:], strips: [String: [AUVThemeShelf.Info.Strip?]] = [:]
+        var pictures: [String: [String: Data]] = [:], hues: [String: Double] = [:], squares: [String: [String]] = [:], strips: [String: [AUVThemeShelf.Info.Strip?]] = [:], phones: [String: [AUVThemeShelf.Info.Strip?]] = [:]
         for id in themes.arts {
             guard let shelf else { break }
             pictures[id] = Dictionary(uniqueKeysWithValues: AUVThemeShelf.Part.all.compactMap { part in
@@ -305,11 +323,12 @@ public final class AUVThemeStore: ObservableObject {
             hues[id] = info(id)?.hue
             squares[id] = info(id)?.squares
             strips[id] = info(id)?.strips
+            phones[id] = info(id)?.phones
         }
         var worn = AUVThemeSet()
         worn.all = themes.all
         worn.agents = themes.agents
-        return try JSONEncoder().encode(Package(name: saved?.name, author: saved?.author, preview: preview, themes: worn, pictures: pictures, hues: hues, squares: squares, strips: strips.isEmpty ? nil : strips))
+        return try Package(name: saved?.name, author: saved?.author, preview: preview, themes: worn, pictures: pictures, hues: hues, squares: squares, strips: strips.isEmpty ? nil : strips, phones: phones.isEmpty ? nil : phones).file()
     }
 
     static func opened(_ data: Data) throws -> Package {

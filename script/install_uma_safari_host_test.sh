@@ -13,7 +13,9 @@ readonly APP_GROUP="group.com.silkrd.uma.test.bridge"
 readonly TEAM_ID="C6TUZVJ6SJ"
 readonly HOST_PROFILE_NAME="UMA Safari Host Test Development v2"
 readonly EXTENSION_PROFILE_NAME="UMA Claude Companion Test Development v2"
-readonly OWNED_TAB_RECEIPT="$HOME/Library/Group Containers/$APP_GROUP/ClaudeSafariHost/OwnedTab/owned-tab-receipt.plist"
+# The first is the one file older companions shared; now each provider has its own.
+readonly OWNED_TAB_RECEIPT="$HOME/Library/Group Containers/$APP_GROUP/ClaudeSafariHost/OwnedTab/owned-tab-receipt"
+OWNED_TAB_RECEIPTS=("$OWNED_TAB_RECEIPT.plist" "$OWNED_TAB_RECEIPT".{claude,gemini,workbuddy,libtv,grok,jimeng}.plist)
 readonly LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister"
 artifact=""; receipt=""; mode=""; audit_owned_tab_receipt=""
 while [[ $# -gt 0 ]]; do case "$1" in
@@ -88,11 +90,11 @@ fi
 
 [[ "$mode" == SAFARI_HOST_MIGRATION && -f "$artifact" && ! -L "$artifact" \
     && -f "$receipt" && ! -L "$receipt" ]] || exit 2
-case "$(owned_tab_receipt_status "$OWNED_TAB_RECEIPT")" in
+for one_receipt in "${OWNED_TAB_RECEIPTS[@]}"; do case "$(owned_tab_receipt_status "$one_receipt")" in
     CLEAR) ;;
     ACTIVE) printf '%s\n' SAFARI_HOST_MIGRATION_BLOCKED_ACTIVE_OWNED_TAB_RECEIPT >&2; exit 1;;
     *) printf '%s\n' SAFARI_HOST_MIGRATION_BLOCKED_UNSAFE_OWNED_TAB_RECEIPT >&2; exit 1;;
-esac
+esac; done
 
 scratch="$(/usr/bin/mktemp -d /private/tmp/uma-safari-host-install.XXXXXX)"; trap '/bin/rm -rf -- "$scratch"' EXIT HUP INT TERM
 /usr/bin/ditto -x -k "$artifact" "$scratch"

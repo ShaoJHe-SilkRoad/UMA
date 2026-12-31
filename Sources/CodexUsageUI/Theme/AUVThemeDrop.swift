@@ -42,8 +42,10 @@ struct AUVDraggedPicture {
     var isPromising: Bool { files.first.map(Self.isWanted) ?? (!data.isEmpty || !promises.isEmpty || hasLink) }
 
     private static func isWanted(_ url: URL) -> Bool {
-        url.pathExtension.lowercased() == AUVThemeEditor.fileExtension || UTType(filenameExtension: url.pathExtension).map { $0.conforms(to: .image) || $0.conforms(to: .movie) } == true
+        [AUVThemeEditor.fileExtension, "zip"].contains(url.pathExtension.lowercased()) || isFolder(url) || UTType(filenameExtension: url.pathExtension).map { $0.conforms(to: .image) || $0.conforms(to: .movie) } == true
     }
+
+    static func isFolder(_ url: URL) -> Bool { (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
 
     /// All that came along, one at least.
     func read() async throws -> [Piece] {

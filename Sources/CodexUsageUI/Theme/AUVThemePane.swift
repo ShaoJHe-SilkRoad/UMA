@@ -43,8 +43,8 @@ public struct AUVThemeEditorSurface: View {
 
     private var dropText: String {
         let zh = language == .simplifiedChinese
-        guard let state = editor.state else { return zh ? "松手放入图片或主题" : "Drop the pictures or theme here" }
-        let name = AUVThemeEditor.Note.names(zh)[state]
+        guard let part = editor.chosen else { return zh ? "松手放入图片、文件夹或主题" : "Drop pictures, a folder or a theme here" }
+        let name = AUVThemePieces.name(part, zh)
         return zh ? "松手，换掉“\(name)”这张" : "Drop to replace “\(name)”"
     }
 
@@ -74,6 +74,43 @@ public struct AUVThemeEditorSurface: View {
 
 }
 
+/// The agents and readings the editor shows a theme with.
+@MainActor private struct Samples {
+    let editor: AUVThemeEditor, say: Words
+    private var store: AUVThemeStore { editor.store }
+
+    func reading(_ agent: String, _ five: Double, _ week: Double) -> UsageGaugeReading {
+        let five = editor.isFilled ? 100 : five.rounded()
+        // These count credits, on the desktop as here.
+        guard ["libtv", "workbuddy", "jimeng"].contains(agent) else {
+            return .make(fiveHour: UsageGaugeWindow(remainingPercent: five), sevenDay: UsageGaugeWindow(remainingPercent: editor.isFilled ? 100 : week.rounded()))
+        }
+        return .credits(text: Int(five * 120).formatted(.number.locale(Locale(identifier: "en_US"))), unit: say("Credits", "积分"),
+                        isLow: five < 20, refreshesAt: nil, estimatedPercent: five)
+    }
+
+    /// Everyone else, with figures to look at.
+    func others(_ agent: String) -> [AUVPosterPage.Other] {
+        ProviderProductID.allCases.map { AUVThemeSet.key($0.rawValue) }.filter { $0 != agent && hasCharacter($0) }.enumerated().map { index, other in
+            let reading = reading(other, [82.0, 34, 61, 48, 76][index % 5], 64)
+            return .init(providerID: other, reading: reading, words: words(reading, of: other))
+        }
+    }
+
+    func hasCharacter(_ agent: String) -> Bool { store.theme(for: agent).map { $0.showsCharacter && store.info($0.art)?.hasCharacter == true } == true }
+
+    func words(_ reading: UsageGaugeReading, of other: String? = nil) -> AUVPosterView.Words {
+        var words = AUVPosterView.Words(reading, name: name(other ?? editor.agent ?? "claude-code"), language: say.zh ? .simplifiedChinese : .english)
+        if reading.lead != .credits { (words.reset, words.weekReset) = (say("Resets 14:20", "14:20 重置"), say("JAN 2", "1月2日")) }
+        return words
+    }
+
+    func name(_ agent: String?) -> String {
+        guard let agent else { return say("All", "全部") }
+        return ProviderProductID.allCases.first { AUVThemeSet.key($0.rawValue) == agent }?.displayName(in: say.zh ? .simplifiedChinese : .english) ?? agent
+    }
+}
+
 /// The test board: for whom the theme is, and what it does to a page, a
 /// desktop card and each of the four expressions, with any reading, in light
 /// and in dark.
@@ -83,6 +120,8 @@ struct AUVThemeBoard: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
     private let say: Words
+    /// Where the poster's character stood when it was taken hold of.
+    @State private var posterFrom: (Double, Double)?
 
     init(editor: AUVThemeEditor, language: AppLanguage) {
         self.editor = editor
@@ -92,6 +131,9 @@ struct AUVThemeBoard: View {
 
     static let agents = DesktopAgentLogoAsset.allCases.map(\.rawValue)
     private var agent: String { editor.agent ?? "claude-code" }
+    private var samples: Samples { Samples(editor: editor, say: say) }
+    private func name(_ agent: String?) -> String { samples.name(agent) }
+    private func sample(_ agent: String, _ five: Double, _ week: Double) -> UsageGaugeReading { samples.reading(agent, five, week) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -101,7 +143,7 @@ struct AUVThemeBoard: View {
                 VStack(alignment: .leading, spacing: 14) {
                     part(say("Page", "整个页面")) { page }
                     part(say("Desktop", "桌面")) { desktop }
-                    part(say("Four expressions", "四种状态")) { poses }
+                    part(say("Expressions", "各种状态")) { poses }
                     if let more = store.moreBoard, let theme = store.theme(for: agent) {
                         part(say(more.title.0, more.title.1)) {
                             more.view(.init(theme: theme, agent: agent, name: name(agent), reading: sample(agent, editor.five, editor.week), cheers: editor.cheers,
@@ -114,6 +156,8 @@ struct AUVThemeBoard: View {
             .scrollIndicators(.automatic)
         }
         .environment(\.auvThemeTurns, false)
+        .onAppear { (AUVPosterStore.most, AUVThemePortraits.most) = (14, 8) }
+        .onDisappear { (AUVPosterStore.most, AUVThemePortraits.most) = (AUVPosterStore.usual, AUVThemePortraits.usual) }
         .padding(.horizontal, 18)
         .padding(.top, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -164,11 +208,6 @@ struct AUVThemeBoard: View {
             .help(title)
             .accessibilityLabel(title)
             .accessibilityIdentifier("uma.theme-editor.\(id)")
-    }
-
-    private func name(_ agent: String?) -> String {
-        guard let agent else { return say("All", "全部") }
-        return ProviderProductID.allCases.first { AUVThemeSet.key($0.rawValue) == agent }?.displayName(in: say.zh ? .simplifiedChinese : .english) ?? agent
     }
 
     private func chip(_ agent: String?) -> some View {
@@ -222,10 +261,28 @@ struct AUVThemeBoard: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
     }
 
-    private var page: some View {
-        fitted(CGSize(width: 512, height: 232)) {
-            AUVThemePageSample(agent: agent, name: name(agent), isChinese: say.zh) {
-                card(CGSize(width: 372, height: 61), agent, five: editor.five, week: editor.week, showsLogo: false)
+    @ViewBuilder private var page: some View {
+        if let theme = store.theme(for: agent), theme.showsCharacter, let style = theme.portrait.poster, let info = store.info(theme.art), info.hasCharacter || info.body() != nil {
+            let full = CGSize(width: 864, height: 600), reading = sample(agent, editor.five, editor.week)
+            fitted(full) {
+                AUVPosterPage(style: style, providerID: agent, reading: reading, words: samples.words(reading), tall: full.height, others: samples.others(agent))
+                    .environment(\.auvThemeCheers, editor.cheers)
+                    .environment(\.auvThemeSecond, editor.showsSecond)
+                    .gesture(DragGesture(minimumDistance: 2).onChanged { drag in
+                        let from = posterFrom ?? (theme.poster.x, theme.poster.y)
+                        posterFrom = from
+                        editor.edit("poster place") { theme in
+                            theme.poster.x = (from.0 + drag.translation.width / full.width * 100).rounded()
+                            theme.poster.y = (from.1 + drag.translation.height / full.height * 100).rounded()
+                            theme.poster.tidy()
+                        }
+                    }.onEnded { _ in posterFrom = nil })
+            }
+        } else {
+            fitted(CGSize(width: 512, height: 232)) {
+                AUVThemePageSample(agent: agent, name: name(agent), isChinese: say.zh) {
+                    card(CGSize(width: 372, height: 61), agent, five: editor.five, week: editor.week, showsLogo: false)
+                }
             }
         }
     }
@@ -246,6 +303,7 @@ struct AUVThemeBoard: View {
                 AUVThemedCapsule(theme: theme, reading: sample(agent, editor.five, editor.week), providerID: agent, size: CGSize(width: 82, height: 30),
                                  value: sample(agent, editor.five, editor.week).primaryValueText, statusColor: nil, showsLogo: true, showsLevel: true, moment: nil)
                     .environment(\.auvThemeCheers, editor.cheers)
+                    .environment(\.auvThemeSecond, editor.showsSecond)
             }
         }
         .padding(12)
@@ -256,12 +314,14 @@ struct AUVThemeBoard: View {
 
     private var poses: some View {
         let size = DesktopAssistantMetrics.size(for: .regular)
-        let samples = AUVThemeEditor.samples, agents = ["claude-code", "codex", "gemini", "grok"]
-        return fitted(CGSize(width: size.width * 2 + 32, height: size.height * 2 + 32)) {
-            VStack(spacing: 8) {
-                ForEach([0, 2], id: \.self) { row in
+        let samples = AUVThemeEditor.samples, agents = ["claude-code", "codex", "gemini", "grok", "claude-code"]
+        // Nothing left is shown where it has a picture of its own.
+        let info = store.theme(for: agent).flatMap { store.info($0.art) }, rows = info?.has(4) == true || info?.has(9) == true ? [[0, 1], [2, 4], [3]] : [[0, 1], [2, 3]]
+        return fitted(CGSize(width: size.width * 2 + 32, height: size.height * CGFloat(rows.count) + 16 + CGFloat(rows.count) * 8)) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(rows, id: \.self) { row in
                     HStack(spacing: 8) {
-                        ForEach([row, row + 1], id: \.self) { index in
+                        ForEach(row, id: \.self) { index in
                             card(size, editor.agent ?? agents[index], five: samples[index].five, week: samples[index].week, cheers: index == 3 || editor.isFilled)
                         }
                     }
@@ -272,22 +332,13 @@ struct AUVThemeBoard: View {
         }
     }
 
-    private func sample(_ agent: String, _ five: Double, _ week: Double) -> UsageGaugeReading {
-        let five = editor.isFilled ? 100 : five.rounded()
-        // These count credits, on the desktop as here.
-        guard ["libtv", "workbuddy", "jimeng"].contains(agent) else {
-            return .make(fiveHour: UsageGaugeWindow(remainingPercent: five), sevenDay: UsageGaugeWindow(remainingPercent: editor.isFilled ? 100 : week.rounded()))
-        }
-        return .credits(text: Int(five * 120).formatted(.number.locale(Locale(identifier: "en_US"))), unit: say("Credits", "积分"),
-                        isLow: five < 20, refreshesAt: nil, estimatedPercent: five)
-    }
-
     private func card(_ size: CGSize, _ agent: String, five: Double, week: Double, showsLogo: Bool = true, cheers: Bool? = nil) -> some View {
         let reading = sample(agent, five, week)
         return UsageGaugeCard(
             reading: reading, providerID: agent, size: size, primaryResetText: reading.lead == .credits ? "" : "14:20",
             secondaryText: reading.lead == .credits ? say("Tops up JAN 1", "1月1日 刷新") : say("JAN 2", "1月2日"), showsLogo: showsLogo)
             .environment(\.auvThemeCheers, cheers ?? editor.cheers)
+            .environment(\.auvThemeSecond, editor.showsSecond)
     }
 }
 
@@ -461,7 +512,7 @@ struct AUVThemePane: View {
     /// From one's own picture to a theme: an AI paints it, AUV cuts it up,
     /// and the colours follow.
     @ViewBuilder private var make: some View {
-        if editor.slot.mode == .own, info?.hasCharacter == true, !paintsAgain {
+        if editor.slot.mode == .own, info?.hasCharacter == true, !paintsAgain, !store.themes.prompt.isWhole || sheets.allSatisfy { $0 == .phone || isThere($0) } {
             SettingsPaneSection(title: say("1  Have your AI paint it", "1　让 AI 画")) {
                 HStack {
                     Text(say("Another one, or a change to this one", "想换一张，或再改一改"))
@@ -473,14 +524,18 @@ struct AUVThemePane: View {
             ask
         }
         picture
-        if editor.slot.mode == .own, info != nil { schemes }
+        if editor.slot.mode == .own, info != nil {
+            schemes
+            credit
+        }
     }
 
     private var ask: some View {
         let ask = store.themes.prompt
         return SettingsPaneSection(title: say("1  Have your AI paint it", "1　让 AI 画"), footer: say(
             "Send your picture, the template and the prompt to Gemini, ChatGPT or Doubao. Not happy with it? Tell the AI what to change: the layout stays. AUV itself sends nothing.",
-            "把你的图、模板图和提示词一起发给 Gemini、ChatGPT 或豆包。不满意就直接告诉它改哪里，版式会保持不变。AUV 自己不会发送任何东西。")) {
+            "把您的图、模板图和提示词一起发给 Gemini、ChatGPT 或豆包。不满意就直接告诉它改哪里，版式会保持不变。AUV 自己不会发送任何东西。")) {
+            segments(say("Pictures", "画几张"), pick(\.isWhole), [(true, say("Whole theme", "整套主题")), (false, say("One picture", "只画一张"))])
             AUVLookMenuPicker(title: say("Style", "画风"), options: AUVThemePrompt.Style.allCases.map { ($0, AUVThemePrompt.styleName($0, say.zh)) }, selection: pick(\.style))
             if ask.style == .own {
                 TextField(say("Medium", "媒介"), text: words(\.medium), prompt: Text(say("such as: embroidery", "比如：刺绣")))
@@ -491,15 +546,20 @@ struct AUVThemePane: View {
             AUVLookMenuPicker(title: say("Temper", "性格"), options: AUVThemePrompt.Mood.allCases.map { ($0, AUVThemePrompt.moodName($0, say.zh)) }, selection: pick(\.mood))
             TextField(say("Character and wishes", "设定和要求"), text: words(\.wishes), prompt: Text(say("such as: a lazy dragon, keep the tail", "比如：怕麻烦的龙女，保留尾巴")), axis: .vertical)
             TextField(say("Colours", "配色"), text: words(\.colours), prompt: Text(say("Empty: from the character", "留空就从角色身上取")), axis: .vertical)
-            if ask.change > 0 {
-                Toggle(say("Make it move", "角色会动"), isOn: pick(\.moves))
-                if ask.moves {
+            if ask.isWhole { choice(say("Versions of each", "每种画几版"), pick(\.versions), [(1, "1"), (2, "2")]) }
+            if ask.change > 0 || ask.isWhole {
+                if !ask.isWhole { Toggle(say("Make it move", "角色会动"), isOn: pick(\.moves)) }
+                if ask.moves || ask.isWhole {
                     TextField(say("What it is doing", "在做什么"), text: Binding(get: { store.themes.prompt.actions[editor.agent ?? ""] ?? "" }, set: { text in
                         store.changePrompt { $0.actions[editor.agent ?? ""] = text.isEmpty ? nil : text }
                     }), prompt: Text(AUVThemePrompt.idea(for: editor.agent, say.zh)), axis: .vertical)
                 }
             }
-            HStack(spacing: 12) {
+            if ask.isWhole {
+                ForEach(Array(sheets.enumerated()), id: \.element) { index, sheet in
+                    AUVThemeSheetRow(editor: editor, sheet: sheet, number: index + 1, language: language, isDone: editor.slot.mode == .own && isThere(sheet))
+                }
+            } else { HStack(spacing: 12) {
                 AUVThemeTemplate(prompt: ask)
                     .onDrag { editor.templateFile(named: say("AUV template", "AUV 模板图")) }
                     .help(say("Drag it into the AI's window", "可以直接拖进 AI 的窗口"))
@@ -514,9 +574,21 @@ struct AUVThemePane: View {
                     }
                 }
                 Spacer(minLength: 0)
-            }
+            } }
             noteRow(isAboutPrompt: true)
             DisclosureGroup(say("More options", "更多选项"), isExpanded: $showsMore) { more }
+        }
+    }
+
+    /// The moving one is only asked for where something shows it.
+    private var sheets: [AUVThemeReader.Sheet] { AUVThemeReader.Sheet.allCases.filter { $0 != .phone || store.moreBoard != nil } }
+
+    private func isThere(_ sheet: AUVThemeReader.Sheet) -> Bool {
+        switch sheet {
+        case .idle: info?.has(0) == true && info?.has(4) == true
+        case .body: info?.body() != nil
+        case .extras: info?.has(3) == true && info?.face(0) != nil
+        case .phone: info?.phone() != nil
         }
     }
 
@@ -537,24 +609,26 @@ struct AUVThemePane: View {
             Text(AUVThemePrompt.changeNote(ask.change, say.zh)).font(AUVType.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        TextField(say("Background", "背景"), text: words(\.scene), prompt: Text(say("Empty for none", "留空就不要背景")), axis: .vertical)
+        if !ask.isWhole { TextField(say("Background", "背景"), text: words(\.scene), prompt: Text(say("Empty for none", "留空就不要背景")), axis: .vertical) }
         choice(say("Ground to cut from", "抠图底色"), pick(\.key), [(.magenta, say("Magenta", "洋红")), (.green, say("Green", "绿色"))])
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(say("The whole prompt", "提示词全文"))
-                Spacer()
-                if ask.rewritten != nil {
-                    Button(say("Back to the Standard Text", "恢复标准模板")) { store.changePrompt { $0.rewritten = nil } }.controlSize(.small)
+        if !ask.isWhole {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(say("The whole prompt", "提示词全文"))
+                    Spacer()
+                    if ask.rewritten != nil {
+                        Button(say("Back to the Standard Text", "恢复标准模板")) { store.changePrompt { $0.rewritten = nil } }.controlSize(.small)
+                    }
                 }
-            }
-            TextEditor(text: Binding(get: { ask.text(language, for: editor.agent) }, set: { text in
-                store.changePrompt { $0.rewritten = text == $0.standard(language, for: editor.agent) ? nil : text }
-            }))
-            .font(.system(size: 12))
-            .frame(height: 200)
-            .accessibilityLabel(say("The whole prompt", "提示词全文"))
-            if ask.rewritten != nil {
-                Text(say("You changed the text, so the choices above no longer affect it.", "你改过全文，上面的选项不再影响它。")).font(AUVType.caption).foregroundStyle(.secondary)
+                TextEditor(text: Binding(get: { ask.text(language, for: editor.agent) }, set: { text in
+                    store.changePrompt { $0.rewritten = text == $0.standard(language, for: editor.agent) ? nil : text }
+                }))
+                .font(.system(size: 12))
+                .frame(height: 200)
+                .accessibilityLabel(say("The whole prompt", "提示词全文"))
+                if ask.rewritten != nil {
+                    Text(say("You changed the text, so the choices above no longer affect it.", "您改过全文，上面的选项不再影响它。")).font(AUVType.caption).foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -566,10 +640,10 @@ struct AUVThemePane: View {
 
     private var picture: some View {
         SettingsPaneSection(title: say("2  Put it in", "2　放进来"), footer: say(
-            "Or drag it anywhere onto this window. AUV cuts it up by itself; an ordinary photo, a GIF or a short film works too. Four pictures with one state on each go in together. ",
-            "也可以直接拖到这个窗口的任何地方。AUV 会自动切好，普通照片、GIF 和短视频也能放。四种状态各画一张的，四张一起放就行。") + place) {
+            "Or drag them anywhere onto this window: large pictures, single ones, a folder, a .zip or a .auvtheme. AUV cuts them up by itself; an ordinary photo, a GIF or a short film works too. ",
+            "也可以直接拖到这个窗口的任何地方：大图、单张、文件夹、.zip 或 .auvtheme。AUV 会自动切好，普通照片、GIF 和短视频也能放。") + place) {
             HStack(spacing: 8) {
-                Button(editor.state.map { say("Replace “\(names[$0])”…", "换“\(names[$0])”这张…") } ?? say("Choose Pictures…", "放入图片…")) { editor.choosePicture() }
+                Button(editor.chosen.map { say("Replace “\(AUVThemePieces.name($0, false))”…", "换“\(AUVThemePieces.name($0, true))”这张…") } ?? say("Choose Pictures…", "放入图片…")) { editor.choosePicture() }
                     .accessibilityIdentifier("uma.settings.themes.picture")
                 Button(say("Paste", "粘贴")) { editor.pastePicture() }
                 if info?.hasCharacter != true { Button(say("Try the Cat", "用橘猫试试")) { editor.useExample() } }
@@ -580,9 +654,11 @@ struct AUVThemePane: View {
             noteRow(isAboutPrompt: false)
             if editor.slot.mode == .own, let info, info.hasCharacter {
                 poses(info)
-                slider(say("Size", "大小"), \.characterSize, \.sizes, 60...142)
-                slider(say("Shown from the head down", "从头往下露出"), \.characterCrop, \.crops, 20...100)
-                if let state = editor.state { slider(say("Left or right", "往左或往右"), nil, \.shifts, AUVTheme.shiftRange).id(state) }
+                if let piece = editor.piece, info.parts.contains(piece), piece != .photo { AUVThemeStage(editor: editor, part: piece, zh: say.zh) } else if editor.piece == nil {
+                    slider(say("Size", "大小"), \.characterSize, \.sizes, 60...142)
+                    slider(say("Shown from the head down", "从头往下露出"), \.characterCrop, \.crops, 20...100)
+                    if let state = editor.state { slider(say("Left or right", "往左或往右"), nil, \.shifts, AUVTheme.shiftRange).id(state) }
+                }
             }
         }
     }
@@ -598,6 +674,18 @@ struct AUVThemePane: View {
         }
     }
 
+    private var credit: some View {
+        SettingsPaneSection(title: say("4  Whose character it is", "4　署名"), footer: say("Kept in the theme and in every file made from it.", "跟着主题走，存成文件、发给别人时都带着。")) {
+            TextField(say("Artist", "原作者"), text: credited(\.artist)).accessibilityIdentifier("uma.theme-editor.credit-artist")
+            TextField(say("Source", "来源"), text: credited(\.source), prompt: Text(verbatim: "https://"))
+            TextField(say("Terms of use", "使用条件"), text: credited(\.terms), prompt: Text(say("Such as: non-commercial use only", "比如：仅限非商用")))
+        }
+    }
+
+    private func credited(_ path: WritableKeyPath<AUVThemeCredit, String>) -> Binding<String> {
+        Binding(get: { theme.credit[keyPath: path] }, set: { value in editor.edit("credit") { $0.credit[keyPath: path] = value } })
+    }
+
     private func name(_ scheme: AUVThemeScheme) -> String {
         switch scheme.source {
         case .automatic: say("Automatic", "自动")
@@ -606,24 +694,27 @@ struct AUVThemePane: View {
         }
     }
 
-    private var names: [String] { AUVThemeEditor.Note.names(say.zh) }
-
-    /// The four side by side. The one that was clicked is changed alone,
-    /// without one all four are.
+    /// Every picture in its place. The one that was clicked is changed alone,
+    /// without one all expressions are.
     private func poses(_ info: AUVThemeShelf.Info) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(say("Click one to change it alone. Faces look right, to the figure.", "点一张，单独调它。脸要朝右，对着数字。"))
+        VStack(alignment: .leading, spacing: 10) {
+            Text(say("Click one to change it alone; drag one onto another to change them round. Faces look right, to the figure.", "点一张，单独调它；拖到另一张上，两张对换。脸要朝右，对着数字。"))
                 .font(AUVType.caption).foregroundStyle(.secondary)
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(0..<4, id: \.self) { index in pose(index, info) }
-                Spacer(minLength: 0)
-            }
+                .fixedSize(horizontal: false, vertical: true)
+            AUVThemePieces(editor: editor, info: info, zh: say.zh, showsSecond: store.themes.prompt.isWhole && store.themes.prompt.versions == 2)
             HStack(spacing: 8) {
-                if let state = editor.state {
-                    Button(say("Turn It", "翻转这张")) { editor.edit { $0.turned[state].toggle() } }
-                    if theme.isTuned(state) { Button(say("Same as the Others", "和其他张一样")) { editor.edit { $0.evenOut(state) } } }
+                if let part = editor.chosen {
+                    if info.parts.contains(part), part != .photo {
+                        let kind = info.parts.filter { AUVThemePieces.isAlike($0, part) }
+                        Button(say("Turn It", "翻转这张")) { editor.edit { $0.turn(part) } }
+                        if kind.count > 1 { Button(say("Turn All of These", "这一组都翻转")) { editor.edit { theme in kind.forEach { theme.turn($0) } } } }
+                    }
+                    if let state = editor.state {
+                        if theme.isTuned(state) { Button(say("Same as the Others", "和其他张一样")) { editor.edit { $0.evenOut(state) } } }
+                    }
+                    if info.parts.contains(part) { Button(say("Delete", "删除")) { editor.remove(part) } }
                     Spacer(minLength: 0)
-                    Button(say("Change All Four", "四张一起调")) { editor.choose(nil) }
+                    Button(say("Change All", "全部一起调")) { editor.choose(nil) }
                 } else {
                     Button(say("Turn All", "全部翻转")) { editor.edit { $0.flips.toggle() } }
                     Spacer(minLength: 0)
@@ -631,32 +722,6 @@ struct AUVThemePane: View {
             }
             .controlSize(.small)
         }
-    }
-
-    /// Where there is no picture for a state, one can be put.
-    private func pose(_ index: Int, _ info: AUVThemeShelf.Info) -> some View {
-        let isOn = editor.state == index, edge = RoundedRectangle(cornerRadius: 8)
-        return Button { editor.choose(index) } label: {
-            VStack(spacing: 3) {
-                Group {
-                    if info.poses[index] {
-                        AUVThemeThumbnail(store: store, art: theme.art, pose: index).scaleEffect(x: theme.flips != theme.turned[index] ? -1 : 1)
-                    } else {
-                        Image(systemName: "plus").foregroundStyle(.tertiary).frame(maxWidth: .infinity).frame(height: 64)
-                    }
-                }
-                Text(names[index]).font(AUVType.caption).foregroundStyle(isOn ? .primary : .secondary)
-            }
-            .padding(5)
-            .frame(width: 88)
-            .background(Color.accentColor.opacity(isOn ? 0.12 : 0), in: edge)
-            .overlay(edge.strokeBorder(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), lineWidth: isOn ? 2 : 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(names[index])
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-        .accessibilityIdentifier("uma.theme-editor.state-\(index)")
     }
 
     // MARK: Colour
@@ -703,6 +768,16 @@ struct AUVThemePane: View {
     // MARK: Layout
 
     @ViewBuilder private var layout: some View {
+        if info?.hasCharacter == true, theme.showsCharacter {
+            SettingsPaneSection(title: say("Main Window", "主窗口立绘"), footer: theme.portrait == .back
+                ? say("On a narrow page it stands at the head.", "页面较窄时改放页首。") : nil) {
+                // Two rows of one choice: the whole page, or a place on it.
+                posters
+                choice(say("On the page", "放在页面上"), \.portrait,
+                       [(.side, say("Sidebar", "侧栏")), (.top, say("Page head", "页首")), (.back, say("Behind", "背景")), (.none, say("None", "不要"))])
+            }
+            if theme.portrait.poster != nil { poster }
+        }
         SettingsPaneSection(title: say("Start From", "一键布局")) {
             HStack(spacing: 8) {
                 Button(say("Standard", "标准")) { editor.edit { $0.arrange(.standard) } }
@@ -729,7 +804,7 @@ struct AUVThemePane: View {
             if theme.avatar == .own {
                 Button(info?.hasAvatar == true ? say("Choose Another Picture…", "换一张图片…") : say("Choose Picture…", "选择图片…")) { editor.chooseIcon(isAvatar: true) }
             }
-            if theme.avatar == .face, info?.hasCharacter != true {
+            if theme.avatar == .face, info?.hasCharacter != true, info?.face(0) == nil {
                 Text(say("Put in a character under Make first; until then the logo is shown.", "先在“制作”页放入角色，之前显示标志。")).font(AUVType.caption).foregroundStyle(.secondary)
             }
         }
@@ -747,6 +822,69 @@ struct AUVThemePane: View {
             Toggle(say("Show reset times", "显示重置时间"), isOn: editor.binding(\.showsReset))
             Toggle(say("Show the 7D figure", "显示 7D 数字"), isOn: editor.binding(\.showsWeek))
         }
+    }
+
+    /// Every poster there is, as it looks with this character.
+    private var posters: some View {
+        var plain = theme
+        plain.portrait = .big
+        let samples = Samples(editor: editor, say: say), agent = editor.agent ?? "claude-code", key = "\(plain.hashValue)/\(agent)/\(say.zh)", reading = samples.reading(agent, 64, 71), words = samples.words(reading), rivals = samples.others(agent)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(say("Poster", "整页海报"))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 170), spacing: 10)], alignment: .leading, spacing: 10) {
+                ForEach(AUVPosterStyle.allCases, id: \.self) { style in
+                    let isChosen = theme.portrait.poster == style, title = style.title(isChinese: say.zh)
+                    Button { editor.edit { $0.portrait = AUVTheme.Portrait(rawValue: style.rawValue) ?? .big } } label: {
+                        VStack(spacing: 4) {
+                            AUVPosterThumb(key: "\(style.rawValue)/\(key)", size: CGSize(width: 864, height: 600)) {
+                                AUVPosterPage(style: style, providerID: agent, reading: reading, words: words, theme: plain, tall: 200, others: rivals, density: 0.45)
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(isChosen ? Color.accentColor : Color.primary.opacity(0.14), lineWidth: isChosen ? 2.5 : 0.5))
+                            Text(title).font(AUVType.caption).fontWeight(isChosen ? .semibold : .regular)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(title)
+                    .accessibilityAddTraits(isChosen ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    /// AUV lays a poster out itself; this is for whoever wants it otherwise.
+    @ViewBuilder private var poster: some View {
+        if theme.portrait.poster == .versus {
+            let samples = Samples(editor: editor, say: say)
+            SettingsPaneSection(title: say("Poster: Opponent", "海报：对手")) {
+                AUVLookMenuPicker(title: say("Opponent", "对手"), options: [("", say("Next agent", "下一个智能体"))] + samples.others(editor.agent ?? "claude-code").map { ($0.providerID, samples.name($0.providerID)) }, selection: editor.binding(\.poster.rival))
+            }
+        }
+        // The prints show its face only.
+        if theme.portrait.poster != .pop { SettingsPaneSection(title: say("Poster: Character", "海报：人物"), footer: say("Or drag it in the preview.", "也可以在预览里直接拖动。")) {
+            slider(say("Size", "大小"), \.poster.zoom, AUVTheme.Poster.zooms)
+            slider(say("Left and right", "左右"), \.poster.x, AUVTheme.Poster.moves)
+            slider(say("Up and down", "上下"), \.poster.y, AUVTheme.Poster.moves)
+            slider(say("Slant", "倾斜"), \.poster.tilt, AUVTheme.Poster.tilts, unit: "°")
+        } }
+        SettingsPaneSection(title: say("Poster: Figure and Colours", "海报：数字和颜色")) {
+            slider(say("Figure size", "数字大小"), \.poster.numberSize, AUVTheme.Poster.numberSizes)
+            if theme.portrait.poster == .big { choice(say("Figure", "数字"), \.poster.isNumberInFront, [(false, say("Behind the character", "人物后面")), (true, say("In front", "人物前面"))]) }
+            if theme.portrait.poster?.isWhole != true { choice(say("Background", "背景"), \.poster.back, [(.own, say("Automatic", "自动")), (.dots, say("Dots", "网点")), (.rays, say("Rays", "放射线")), (.plain, say("Plain", "纯色"))]) }
+            if let ink = store.posterInk(theme) {
+                posterColor(say("Main colour", "主色"), \.poster.main, ink.main)
+                posterColor(say("Ground", "底色"), \.poster.ground, ink.ground)
+                posterColor(say("Figure", "数字"), \.poster.number, ink.number)
+            }
+            if theme.poster != .init() {
+                HStack { Spacer(); Button(say("All Automatic", "全部恢复自动")) { editor.edit { $0.poster = .init() } }.controlSize(.small) }
+            }
+        }
+    }
+
+    private func posterColor(_ title: String, _ path: WritableKeyPath<AUVTheme, String>, _ shown: AUVThemeColor) -> some View {
+        colorRow(title, isOwn: !theme[keyPath: path].isEmpty, shown: shown) { new in editor.edit(new == nil ? "" : "poster \(title)") { $0[keyPath: path] = new ?? "" } }
     }
 
     // MARK: Figure
@@ -841,12 +979,15 @@ struct AUVThemePane: View {
         let isDark = editor.editsDark, inks: WritableKeyPath<AUVTheme, AUVTheme.Inks> = isDark ? \.dark : \.light
         let path = inks.appending(path: ink)
         let shown = automatic(AUVThemePalette(theme: theme, isDark: isDark, hue: info?.hue), editor.page(isDark: isDark))
-        let isOwn = !theme[keyPath: path].isEmpty
-        return HStack {
+        return colorRow(title, isOwn: !theme[keyPath: path].isEmpty, shown: shown) { new in editor.edit(new == nil ? "" : title) { $0[keyPath: path] = new ?? "" } }
+    }
+
+    private func colorRow(_ title: String, isOwn: Bool, shown: AUVThemeColor, _ set: @escaping (String?) -> Void) -> some View {
+        HStack {
             Text(title)
             Spacer()
             if isOwn {
-                Button(say("Automatic", "自动")) { editor.edit { $0[keyPath: path] = "" } }.controlSize(.small)
+                Button(say("Automatic", "自动")) { set(nil) }.controlSize(.small)
             } else {
                 Text(say("Automatic", "自动")).font(AUVType.caption).foregroundStyle(.secondary)
             }
@@ -854,26 +995,10 @@ struct AUVThemePane: View {
                 guard let new = new.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil),
                       let parts = new.components, parts.count >= 3 else { return }
                 let color = AUVThemeColor(min(1, max(0, parts[0])), min(1, max(0, parts[1])), min(1, max(0, parts[2])))
-                editor.edit(title) { $0[keyPath: path] = color.hex }
+                set(color.hex)
             }), supportsOpacity: false)
             .labelsHidden()
         }
-    }
-}
-
-/// One pose, small, read from disk once.
-private struct AUVThemeThumbnail: View {
-    let store: AUVThemeStore
-    let art: String
-    let pose: Int
-    @State private var image: CGImage?
-
-    var body: some View {
-        Group {
-            if let image { Image(decorative: image, scale: 2).resizable().scaledToFit() } else { Color.clear }
-        }
-        .frame(height: 64)
-        .task(id: "\(art)/\(pose)") { image = store.shelf?.image(art, .pose(pose))?.limited(to: 136) }
     }
 }
 

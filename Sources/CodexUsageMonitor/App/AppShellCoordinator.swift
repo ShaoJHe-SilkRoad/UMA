@@ -188,6 +188,7 @@ final class AppShellCoordinator {
     private let mainWindowController: MainWindowController
     private let settingsWindowController: SettingsWindowController
     private let themeEditorWindowController = ThemeEditorWindowController()
+    private let setupGuideWindowController = SetupGuideWindowController()
     private let assistantController: DesktopAssistantPanelController
     private var commandRouter: ApplicationMenuController!
     private var runtime: UsageMonitorRuntime?
@@ -239,6 +240,7 @@ final class AppShellCoordinator {
             mainWindowController.window,
             settingsWindowController.window,
             themeEditorWindowController.window,
+            setupGuideWindowController.window,
         ].compactMap { window in
             guard let window else { return nil }
             return NotificationCenter.default.addObserver(
@@ -274,7 +276,10 @@ final class AppShellCoordinator {
         if AUVThemeStore.shared.hasOwn, !runtime.preferences.contains(UMAApplicationPreferenceKeys.ownLook) {
             runtime.preferences.set(true, for: UMAApplicationPreferenceKeys.ownLook)
         }
-        UsageBrowserModel.shared.refreshAll = { [weak self] in self?.refreshAllProviders() }
+        // The setup guide reads each site itself, one browser at a time.
+        UsageBrowserModel.shared.refreshAll = { [weak self] in
+            if AUVSetupGuide.current?.isOpen != true { self?.refreshAllProviders() }
+        }
         assistantController.bind(preferences: runtime.preferences)
         let quickActions = QuickPanelActions(
             openMain: { [weak self] in self?.showMainWindow() },
@@ -307,6 +312,17 @@ final class AppShellCoordinator {
             antigravitySettings: runtime.antigravitySettings
         )
         themeEditorWindowController.attach(store: runtime.store)
+        let guide = runtime.makeSetupGuide()
+        AUVSetupGuide.current = guide
+        guide.show = { [weak self] in self?.showSetupGuide() }
+        guide.ended = { [weak self] in self?.setupEnded() }
+        guide.leave = { [weak self] in
+            guard let self else { return }
+            // From Settings, with AUV in use, it just closes.
+            let isFirst = waitsForSetup
+            setupGuideWindowController.growInto(mainWindowController.comingFrame) { if isFirst { AUVMainTour.shared.begin() } }
+        }
+        setupGuideWindowController.attach(guide: guide, store: runtime.store)
         observeAppearance(in: runtime.preferences)
         observeLifecyclePreference(in: runtime.preferences)
         applyAppearance(from: runtime.preferences)
@@ -373,6 +389,7 @@ final class AppShellCoordinator {
 
     func recordRuntimeAttachmentFailure() {
         statusBarController.recordRuntimeAttachmentFailure()
+        setupEnded()
     }
 
     func runMachineDiagnostic(
@@ -537,28 +554,28 @@ final class AppShellCoordinator {
     }
 
     func showMainWindow() {
-        guard !isTornDown else { return }
+        guard !isTornDown, !showsSetupInstead() else { return }
         resumeMonitoringForWindowPresentation()
         mainWindowController.showCanonicalWindow()
         recordMainWindowGeometry()
     }
 
     func showAgent(_ providerID: ProviderProductID) {
-        guard !isTornDown else { return }
+        guard !isTornDown, !showsSetupInstead() else { return }
         resumeMonitoringForWindowPresentation()
         mainWindowController.showAgent(providerID)
         recordMainWindowGeometry()
     }
 
     func showMainWindow(destination: MainSurfaceDestination) {
-        guard !isTornDown else { return }
+        guard !isTornDown, !showsSetupInstead() else { return }
         resumeMonitoringForWindowPresentation()
         mainWindowController.showDestination(destination)
         recordMainWindowGeometry()
     }
 
     func showSettingsWindow() {
-        guard !isTornDown else { return }
+        guard !isTornDown, !showsSetupInstead() else { return }
         resumeMonitoringForWindowPresentation()
         settingsWindowController.showCanonicalWindow()
         lastSettingsWish = .settings
@@ -566,7 +583,7 @@ final class AppShellCoordinator {
     }
 
     func showThemeEditor() {
-        guard !isTornDown else { return }
+        guard !isTornDown, !showsSetupInstead() else { return }
         resumeMonitoringForWindowPresentation()
         themeEditorWindowController.show()
         lastSettingsWish = .themes
@@ -627,12 +644,12 @@ final class AppShellCoordinator {
     }
 
     func showQuickPanel() {
-        guard !isTornDown else { return }
+        guard !isTornDown, !showsSetupInstead() else { return }
         statusBarController.showQuickPanel()
     }
 
     func refreshAll() async {
-        guard let runtime, runtime.store.allowsManualRefresh else { return }
+        guard let runtime, !waitsForSetup, runtime.store.allowsManualRefresh else { return }
         // The agents read from their web pages are asked for first, so they
         // start at once instead of after the local sources. They take turns in
         // the browser helper's queue, Claude first; the scan below then finds
@@ -655,13 +672,45 @@ final class AppShellCoordinator {
         Task { [weak self] in await self?.refreshAll() }
     }
 
+    func showSetupGuide() {
+        guard !isTornDown else { return }
+        setupGuideWindowController.show()
+    }
+
+    /// Setting up comes first: no other window of AUV's and no usage anywhere
+    /// until the guide ends.
+    var waitsForSetup = false {
+        didSet { if waitsForSetup { statusBarController.isHeld = true } }
+    }
+    var showsMainWindowForTesting: Bool { mainWindowController.isVisibleForTesting }
+
+    func welcome() {
+        guard !isTornDown, waitsForSetup else { return }
+        AUVSetupGuide.current?.welcome()
+    }
+
+    private func setupEnded() {
+        guard waitsForSetup, !isTornDown else { return }
+        waitsForSetup = false
+        statusBarController.isHeld = false
+        if let store = runtime?.store { updateAssistant(using: store) }
+        showMainWindow()
+    }
+
+    /// Asked for one of AUV's own windows too early, the guide comes up.
+    private func showsSetupInstead() -> Bool {
+        guard waitsForSetup else { return false }
+        AUVSetupGuide.current?.show()
+        return true
+    }
+
     func scanAllProviders() {
         guard let store = runtime?.store else { return }
         Task { await store.searchForAgents() }
     }
 
     func connectCodex() {
-        guard let store = runtime?.store else { return }
+        guard !waitsForSetup, let store = runtime?.store else { return }
         guard store.currentState == .notAuthorizedByMonitor else {
             store.requestReconnect()
             return
@@ -675,15 +724,17 @@ final class AppShellCoordinator {
     }
 
     func connectClaude() {
+        guard !waitsForSetup else { return }
         runtime?.claudeSettings.connectWithConsent()
     }
 
     func accuracySyncClaude() {
+        guard !waitsForSetup else { return }
         runtime?.claudeSettings.accuracySyncForRefreshAll()
     }
 
     func toggleDesktopAssistant() {
-        guard !isTornDown else { return }
+        guard !isTornDown, !showsSetupInstead() else { return }
         if !assistantController.isEnabled {
             assistantController.setEnabled(true)
             return
@@ -692,7 +743,7 @@ final class AppShellCoordinator {
     }
 
     var canRefreshAll: Bool {
-        runtime?.store.allowsManualRefresh == true
+        !waitsForSetup && runtime?.store.allowsManualRefresh == true
     }
 
     var assistantIsEnabled: Bool { assistantController.isEnabled }
@@ -703,6 +754,7 @@ final class AppShellCoordinator {
         assistantStoreObserver = store.assistantCardsPublisher
             .combineLatest(store.$language)
             .sink { [weak self] cards, language in
+                guard self?.waitsForSetup == false else { return }
                 self?.assistantController.update(
                     cards: cards.map { DesktopAssistantCard(shared: $0, language: language) },
                     readAt: Self.readTimes(cards)
@@ -722,6 +774,7 @@ final class AppShellCoordinator {
     }
 
     private func updateAssistant(using store: UsageStore) {
+        guard !waitsForSetup else { return }
         assistantController.update(
             cards: store.assistantPresentationCards.map {
                 DesktopAssistantCard(shared: $0, language: store.language)
@@ -763,6 +816,7 @@ final class AppShellCoordinator {
         let hasVisibleApplicationWindow = mainWindowController.isVisibleForTesting
             || settingsWindowController.isVisibleForTesting
             || themeEditorWindowController.window?.isVisible == true
+            || setupGuideWindowController.window?.isVisible == true
         if hasVisibleApplicationWindow
             || runtime.preferences.value(
                 for: UMAApplicationPreferenceKeys.keepMonitoringWhenWindowsClose
@@ -824,6 +878,7 @@ final class AppShellCoordinator {
         settingsDockIcon?.tearDown()
         settingsDockIcon = nil
         themeEditorWindowController.tearDown()
+        setupGuideWindowController.tearDown()
         assistantController.tearDown()
         statusBarController.tearDown()
         commandRouter.tearDown()

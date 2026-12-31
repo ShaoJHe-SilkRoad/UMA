@@ -182,6 +182,42 @@ struct UMA014M1NativeShellTests {
         }
     }
 
+    @Test("Until setting up has ended no way opens the main window")
+    @MainActor
+    func setupComesBeforeTheMainWindow() {
+        let shell = AppShellCoordinator()
+        defer { shell.tearDown() }
+        shell.waitsForSetup = true
+        shell.start(presentMainWindow: false)
+        shell.showMainWindow()
+        shell.showAgent(.claude)
+        shell.showMainWindow(destination: .threadOS)
+        #expect(!shell.showsMainWindowForTesting)
+        // Without the runtime there is no guide to wait for.
+        shell.recordRuntimeAttachmentFailure()
+        #expect(!shell.waitsForSetup && shell.showsMainWindowForTesting)
+    }
+
+    @Test("The guide's window grows to the main one's place, then ends and makes way")
+    @MainActor
+    func guideGrowsIntoTheMainWindow() async throws {
+        let controller = SetupGuideWindowController()
+        defer { controller.tearDown() }
+        let guide = AUVSetupGuide.preview("greeting", chrome: false)
+        var ended = 0, arrived = 0
+        guide.ended = { ended += 1 }
+        let store = UsageStore()
+        controller.attach(guide: guide, store: store)
+        controller.show()
+        let window = try #require(controller.window), target = NSRect(x: 180, y: 160, width: 900, height: 620)
+        controller.growInto(target) { arrived += 1 }
+        for _ in 0..<60 where ended == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(ended == 1 && (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || window.frame == target))
+        for _ in 0..<60 where arrived == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        withExtendedLifetime(store) {}
+        #expect(arrived == 1 && !window.isVisible && ended == 1 && !guide.isOpen)
+    }
+
     @Test("Native Edit commands use the first responder chain")
     @MainActor
     func nativeEditMenuUsesStandardResponderActions() throws {

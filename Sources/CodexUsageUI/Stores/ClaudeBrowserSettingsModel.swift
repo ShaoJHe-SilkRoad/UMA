@@ -125,6 +125,8 @@ public struct ClaudeSafariSetup: Equatable, Sendable {
         case installBridge
         case updateBridge
         case repairBridge
+        /// The helper is installed, but Safari does not list its extension.
+        case reopenSafari
         case enableExtension
         case allowSite
         case signIn
@@ -138,8 +140,13 @@ public struct ClaudeSafariSetup: Equatable, Sendable {
     public let needsSiteAccess: Bool
     public let needsSignIn: Bool
     public let hasExactReading: Bool
+    /// Safari was asked and does not list the extension.
+    public var extensionNotFound = false
+    /// The last read got no answer from the extension.
+    public var extensionSilent = false
 
-    public var bridgeDone: Bool { bridge == .ready }
+    /// Installed is not enough: Safari has to have found it too.
+    public var bridgeDone: Bool { bridge == .ready && !extensionNotFound }
     public var extensionDone: Bool? { bridgeDone ? extensionEnabled : false }
     public var siteDone: Bool { bridgeDone && !needsSiteAccess && !needsSignIn }
 
@@ -151,7 +158,8 @@ public struct ClaudeSafariSetup: Equatable, Sendable {
         case .needsRepair: return .repairBridge
         case .ready: break
         }
-        if extensionEnabled == false { return .enableExtension }
+        if extensionNotFound { return .reopenSafari }
+        if extensionEnabled == false || (extensionEnabled == nil && extensionSilent) { return .enableExtension }
         if needsSiteAccess { return .allowSite }
         if needsSignIn { return .signIn }
         return hasExactReading ? .done : .syncOnce
@@ -333,6 +341,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     /// When the browser was last changed; an older reading says nothing about
     /// whether this one is signed in.
     private var browserChangedAt: Date?
+    private var openingSafariSettings = false
     private var configurationRestoreFailure: ClaudeSettingsPresentationState?
     /// Only the running app can ask; a model made for a test or a preview,
     /// and the command-line verifier, never shows a prompt.
@@ -344,6 +353,8 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     /// Only the running app carries a Bridge to install; elsewhere this stays
     /// nil and the Bridge reads as ready, as before.
     private var installedSafariBridge: ClaudeSafariBridgeInstaller?
+    /// Nothing is installed, started or read before the person has agreed.
+    var consent = AUVConsent.app
     private var safariBridge: ClaudeSafariBridgeInstaller? {
         browser == .safari ? installedSafariBridge : nil
     }
@@ -352,7 +363,22 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     /// When AUV last replaced the Bridge: Safari keeps the old extension
     /// until it is quit and opened again, so the main window says so.
     @Published public private(set) var safariBridgeUpdatedAt: Date?
-    @Published private(set) var safariExtensionEnabled: Bool?
+    /// What Safari last said about the extension, asked by the helper.
+    @Published private(set) var safariExtensionState: ClaudeSafariExtensionState = .unknown
+    var safariExtensionEnabled: Bool? {
+        switch safariExtensionState {
+        case .on: true
+        case .off: false
+        case .notFound, .unknown: nil
+        }
+    }
+    /// Safari's Settings did not come up when asked for, so the notice says
+    /// how to get there by hand.
+    @Published public private(set) var safariSettingsNotShown = false
+    private var extensionQuestionTask: Task<Void, Never>?
+    private var extensionWatchTask: Task<Void, Never>?
+    /// The installed copy Safari was already asked to look for again.
+    private var registeredAgainFor: Date?
     /// Why the last install, update or repair failed; nil once one works.
     @Published public private(set) var safariBridgeFailure: ClaudeSafariBridgeInstallError?
     /// When AUV last put back a helper that had gone missing.
@@ -369,7 +395,6 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     @Published private(set) var claudeSignInNeeded = false
     /// After "Sign in to Claude in Safari", AUV checks now and then until the
     /// person has signed in, so the figures arrive without another click.
-    private var signInWatchTask: Task<Void, Never>?
     /// When a read last checked whether Safari is signed in again.
     private var lastSignInCheckAt: Date?
     private let now: @MainActor () -> Date
@@ -384,7 +409,9 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
             extensionEnabled: safariExtensionEnabled,
             needsSiteAccess: state == .websiteAccessRequired,
             needsSignIn: state == .signInRequired || claudeSignInNeeded,
-            hasExactReading: safariBridge == nil || exact
+            hasExactReading: safariBridge == nil || exact,
+            extensionNotFound: safariExtensionNotFound,
+            extensionSilent: safariBridge != nil && safariCompanionSilent
         )
     }
     private var bridgeActivationObserver: AnyCancellable?
@@ -396,12 +423,6 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     /// A timed sync that brought no reading is tried once more after this long:
     /// past the connector's own 45-second limit, well before the next interval.
     static let automaticRetryDelay: TimeInterval = 20
-
-    /// The checks after "Sign in to Claude in Safari", each this long after the
-    /// last: often while signing in is fresh, then less, about 13 minutes in
-    /// all. A signed-out read only shows claude.ai's sign-in page for a moment
-    /// in a background tab before it closes.
-    static let signInWatchDelays: [TimeInterval] = [20, 20, 20, 30, 30, 60, 60, 120, 180, 240]
 
     /// While Safari is signed out, timed syncs check this seldom instead of
     /// opening claude.ai at every interval.
@@ -474,7 +495,6 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         observationTask?.cancel()
         periodicAccuracySyncTask?.cancel()
         automaticRetryTask?.cancel()
-        signInWatchTask?.cancel()
     }
 
     func checkCompanion() {
@@ -516,8 +536,8 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
             return
         }
         // The extension gave no answer: what is left is in Safari's settings.
-        if agentControlState == .companionStarting, let safariBridge {
-            Task { await safariBridge.openSafariExtensionSettings() }
+        if agentControlState == .companionStarting, safariBridge != nil {
+            openSafariExtensionSettings()
             return
         }
         guard !actionInProgress, canConnectLocalSmartMode else { return }
@@ -617,8 +637,6 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         browserChangedAt = now()
         automaticRetryTask?.cancel()
         automaticRetryTask = nil
-        signInWatchTask?.cancel()
-        signInWatchTask = nil
         lastSignInCheckAt = nil
         if claudeSignInNeeded { setClaudeSignInNeeded(false) }
         safariPromptPolicy = ClaudeSafariPromptPolicy()
@@ -659,7 +677,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     /// Each state is tried once; if that fails, the main window says why and
     /// how to fix it by hand.
     private func fixSafariBridgeIfNeeded() {
-        guard safariBridge != nil, !actionInProgress, safariBridgeAutoFixTried != safariBridgeStatus else { return }
+        guard consent.isGiven, safariBridge != nil, !actionInProgress, safariBridgeAutoFixTried != safariBridgeStatus else { return }
         let wanted = consentStore.safariBridgeWanted
         switch safariBridgeStatus {
         case .outdated, .needsRepair:
@@ -673,23 +691,88 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         installSafariBridge(quiet: true)
     }
 
+    /// Looks at the installed copies again without fixing anything, so a helper
+    /// removed in the Finder is not shown as installed until AUV is used next.
+    public func recheckSafariBridgeFiles() {
+        guard !actionInProgress, let status = safariBridge?.status(), status != safariBridgeStatus else { return }
+        safariBridgeStatus = status
+        if status != .ready { safariExtensionState = .unknown }
+    }
+
     private func refreshSafariExtensionState() {
+        // Asking Safari starts the helper.
+        guard consent.isGiven, safariBridge != nil, safariBridgeStatus == .ready else {
+            if safariExtensionState != .unknown { safariExtensionState = .unknown }
+            return
+        }
+        guard extensionQuestionTask == nil else { return }
+        extensionQuestionTask = Task { [weak self] in
+            await self?.askSafariAboutExtension()
+            self?.extensionQuestionTask = nil
+        }
+    }
+
+    /// Asks once. When Safari does not list the extension, the installed copy
+    /// is registered again, once for each install, before the person is asked
+    /// to reopen Safari.
+    private func askSafariAboutExtension() async {
         guard let safariBridge, safariBridgeStatus == .ready else { return }
-        Task {
-            let enabled = await safariBridge.extensionEnabled()
-            if enabled != safariExtensionEnabled { safariExtensionEnabled = enabled }
+        var answer = await safariBridge.extensionState()
+        if answer == .notFound {
+            let installedAt = safariBridgeInstalledAt ?? .distantPast
+            if registeredAgainFor != installedAt {
+                registeredAgainFor = installedAt
+                await safariBridge.listAgain()
+                answer = await safariBridge.extensionState()
+            }
+        }
+        guard safariBridgeStatus == .ready else { return }
+        note(extensionState: answer)
+    }
+
+    /// The person has just ticked the extension: read at once, so the figures
+    /// arrive without going back to AUV.
+    private func note(extensionState answer: ClaudeSafariExtensionState) {
+        let before = safariExtensionState
+        if answer != before { safariExtensionState = answer }
+        guard answer == .on else { return }
+        if safariSettingsNotShown { safariSettingsNotShown = false }
+        extensionWatchTask?.cancel()
+        extensionWatchTask = nil
+        guard before != .on, before != .unknown || safariCompanionSilent,
+              browserIsRunning(), accuracySyncCanRun else { return }
+        accuracySync(trigger: .automatic)
+    }
+
+    /// How often, and how long, AUV looks whether the extension was ticked
+    /// after Safari's Settings were opened for it.
+    static let extensionWatchInterval: TimeInterval = 3
+    static let extensionWatchChecks = 60
+
+    private func watchForExtension() {
+        extensionWatchTask?.cancel()
+        let sleep = automaticRetrySleep
+        extensionWatchTask = Task { [weak self] in
+            for _ in 0..<Self.extensionWatchChecks {
+                guard (try? await sleep(Self.extensionWatchInterval)) != nil, !Task.isCancelled,
+                      let self, self.safariBridgeStatus == .ready else { return }
+                if self.extensionQuestionTask == nil { await self.askSafariAboutExtension() }
+                if self.safariExtensionState == .on { return }
+            }
         }
     }
 
     /// What the page's button and each line of the setup list do.
     public func takeSafariSetupStep(_ step: ClaudeSafariSetup.Step) {
         if step == .signIn { return signInToClaudeInSafari() }
-        guard let safariBridge else { return }
+        guard safariBridge != nil else { return }
         switch step {
         case .installBridge, .updateBridge, .repairBridge:
             installSafariBridge()
         case .enableExtension, .allowSite:
-            Task { await safariBridge.openSafariExtensionSettings() }
+            openSafariExtensionSettings()
+        case .reopenSafari:
+            restartSafari()
         case .syncOnce:
             accuracySyncForRefreshAll()
         case .signIn, .moveToApplications, .done:
@@ -706,7 +789,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     /// `quiet` is AUV fixing the helper by itself: no alert either way, and a
     /// failure is shown in the main window instead.
     func installSafariBridge(quiet: Bool) {
-        guard let safariBridge, let safariBridgeAlerts, !actionInProgress else { return }
+        guard consent.isGiven, let safariBridge, let safariBridgeAlerts, !actionInProgress else { return }
         let restoring = safariBridgeStatus == .missing
         safariBridgeInstalling = true
         actionInProgress = true
@@ -730,7 +813,7 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
                 activeAction = nil
                 refreshSafariBridgeStatus()
                 if !quiet, firstInstall, safariBridgeAlerts.installed() {
-                    await safariBridge.openSafariExtensionSettings()
+                    openSafariExtensionSettings()
                 }
             } catch {
                 let failure = error as? ClaudeSafariBridgeInstallError ?? .copyFailed
@@ -767,6 +850,10 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         consentGranted && productState.companionRuntime == .starting
     }
     public var safariExtensionTurnedOff: Bool { safariExtensionEnabled == false }
+    /// Safari was asked and does not list the extension at all.
+    public var safariExtensionNotFound: Bool {
+        safariBridge != nil && safariBridgeStatus == .ready && safariExtensionState == .notFound
+    }
     /// Claude's last read stopped at Safari's website permission.
     public var safariSiteAccessNeeded: Bool {
         consentGranted && state == .websiteAccessRequired
@@ -802,26 +889,26 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
 
     /// Opens Safari's Extensions settings, where the AUV extension is ticked
     /// and allowed on the sites it reads.
+    /// Pressed again while Safari is still being asked, it counts once.
     public func openSafariExtensionSettings() {
-        guard let safariBridge else { return }
-        Task { await safariBridge.openSafariExtensionSettings() }
+        guard let safariBridge, !openingSafariSettings else { return }
+        openingSafariSettings = true
+        Task {
+            let shown = await safariBridge.openSafariExtensionSettings()
+            openingSafariSettings = false
+            if safariSettingsNotShown == shown { safariSettingsNotShown = !shown }
+            watchForExtension()
+        }
     }
 
     /// Quits Safari politely and opens it again, so it loads the extension
     /// from the Bridge now installed; then `then` runs (a refresh). Safari
     /// restores its windows itself; if it asks something before quitting,
     /// nothing is forced and Safari is left as it is.
-    public func restartSafari(then: (@MainActor () -> Void)? = nil) {
+    /// `asks` is off where the button itself already said all this.
+    public func restartSafari(asks: Bool = true, then: (@MainActor () -> Void)? = nil) {
         guard !actionInProgress else { return }
-        let alert = NSAlert()
-        let zh = consentLanguageIsChinese
-        alert.messageText = zh ? "退出并重新打开 Safari？" : "Quit and reopen Safari?"
-        alert.informativeText = zh
-            ? "Safari 要重新打开一次，才会用新安装的 AUV 扩展。Safari 会恢复你的窗口；网页里还没提交的内容可能丢失。"
-            : "Safari loads the newly installed AUV extension only once it opens again. Safari restores your windows; anything not yet submitted on a page may be lost."
-        alert.addButton(withTitle: zh ? "重新打开 Safari" : "Reopen Safari")
-        alert.addButton(withTitle: zh ? "取消" : "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        if asks, !confirmsRestart() { return }
         actionInProgress = true
         activeAction = .connecting
         Task { @MainActor in
@@ -843,6 +930,18 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         }
     }
 
+    private func confirmsRestart() -> Bool {
+        let alert = NSAlert()
+        let zh = consentLanguageIsChinese
+        alert.messageText = zh ? "退出并重新打开 Safari？" : "Quit and reopen Safari?"
+        alert.informativeText = zh
+            ? "Safari 要重新打开一次，才会用新安装的 AUV 扩展。Safari 会恢复您的窗口；网页里还没提交的内容可能丢失。"
+            : "Safari loads the newly installed AUV extension only once it opens again. Safari restores your windows; anything not yet submitted on a page may be lost."
+        alert.addButton(withTitle: zh ? "重新打开 Safari" : "Reopen Safari")
+        alert.addButton(withTitle: zh ? "取消" : "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     /// The Bridge's state for the main window's notice.
     public var safariBridgeNoticeStatus: ClaudeSafariBridgeStatus { safariBridgeStatus }
     public var safariBridgeActionInProgress: Bool { actionInProgress }
@@ -861,8 +960,11 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     /// Removes every installed copy and installs the Bridge AUV carries afresh,
     /// for when an update did not take. Offered only while the Bridge is not
     /// the one AUV is pinned to.
-    public func forceReinstallSafariBridge() {
-        guard let safariBridge, let safariBridgeAlerts, !actionInProgress else { return }
+    public func forceReinstallSafariBridge() { forceReinstallSafariBridge(quiet: false) }
+
+    /// `quiet` is the setup guide's: it says itself how it went.
+    func forceReinstallSafariBridge(quiet: Bool) {
+        guard consent.isGiven, let safariBridge, let safariBridgeAlerts, !actionInProgress else { return }
         safariBridgeInstalling = true
         actionInProgress = true
         activeAction = .connecting
@@ -877,9 +979,8 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
                 activeAction = nil
                 // Safari may turn the extension off when its app is replaced;
                 // if so, the setup list's next step says to turn it back on.
-                let enabled = await safariBridge.extensionEnabled()
-                if enabled == false, safariBridgeAlerts.installed() {
-                    await safariBridge.openSafariExtensionSettings()
+                if !quiet, await safariBridge.extensionState() == .off, safariBridgeAlerts.installed() {
+                    openSafariExtensionSettings()
                 }
             } catch {
                 let failure = error as? ClaudeSafariBridgeInstallError ?? .copyFailed
@@ -888,9 +989,17 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
                 actionInProgress = false
                 activeAction = nil
                 refreshSafariBridgeStatus()
-                safariBridgeAlerts.failed(failure)
+                if !quiet { safariBridgeAlerts.failed(failure) }
             }
         }
+    }
+
+    /// The person does not agree: a helper an earlier copy of AUV left goes too.
+    func withdrawSafariBridge() async {
+        consentStore.safariBridgeWanted = false
+        guard let safariBridge, !safariBridge.installed.isEmpty else { return }
+        try? await safariBridge.uninstall()
+        safariBridgeStatus = safariBridge.status()
     }
 
     /// Removes every installed copy, after the person confirms.
@@ -973,11 +1082,20 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     /// Where Accuracy Sync may run at all: consent, nothing else in flight,
     /// and a state that offers it.
     private var accuracySyncCanRun: Bool {
-        consentGranted
-            && helperIsReady
-            && !actionInProgress
-            && !safariPromptOpen
-            && offersAccuracySync
+        canReadNow && offersAccuracySync
+    }
+
+    private var canReadNow: Bool {
+        consent.isGiven && consentGranted && helperIsReady && !actionInProgress && !safariPromptOpen
+    }
+
+    /// The setup guide's read. It asks whatever the last one ended in, because
+    /// the person has just changed something. False when it can't be asked now.
+    func readForSetup() -> Bool {
+        refreshSafariBridgeStatus()
+        guard canReadNow else { return false }
+        accuracySync(trigger: .user, scansAgentsAfter: false)
+        return true
     }
 
     /// Refresh All includes Accuracy Sync when Claude is in the list, so one
@@ -1041,8 +1159,8 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
     }
 
     /// Opens claude.ai's sign-in page in the chosen browser, in front, in a tab
-    /// that is the person's own: AUV never closes it. AUV then checks now and
-    /// then until the person has signed in, and the figures arrive by themselves.
+    /// that is the person's own: AUV never closes it. The browser helper says when
+    /// the person has signed in, and the figures arrive by themselves.
     public func signInToClaudeInSafari() {
         if browser == .chrome {
             if let page = ClaudeSafariBridgeProcess.claudeSignInPage { browser.open(page) }
@@ -1051,35 +1169,12 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         } else {
             Task { await ClaudeSafariBridgeProcess.openClaudeInSafari() }
         }
-        startSignInWatch()
-    }
-
-    func startSignInWatch() {
-        signInWatchTask?.cancel()
-        guard claudeSignInNeeded else {
-            signInWatchTask = nil
-            return
-        }
-        let sleep = automaticRetrySleep
-        signInWatchTask = Task { [weak self] in
-            for delay in Self.signInWatchDelays {
-                do {
-                    try await sleep(delay)
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled, let self, self.claudeSignInNeeded else { return }
-                guard self.accuracySyncCanRun, self.browserIsRunning() else { continue }
-                self.lastSignInCheckAt = self.now()
-                self.accuracySync(trigger: .automatic)
-            }
-            self?.signInWatchTask = nil
-        }
     }
 
     /// Someone who has just signed in in Safari often comes back to AUV.
     func checkSignInOnReturn() {
-        guard claudeSignInNeeded, accuracySyncCanRun, browserIsRunning() else { return }
+        // The setup guide is told when the person is signed in.
+        guard claudeSignInNeeded, accuracySyncCanRun, browserIsRunning(), AUVSetupGuide.current?.isOpen != true else { return }
         if let lastSignInCheckAt,
            now().timeIntervalSince(lastSignInCheckAt) < Self.signInCheckOnReturnSpacing { return }
         lastSignInCheckAt = now()
@@ -1133,6 +1228,12 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         at date: Date = Date()
     ) {
         guard let safariRecovery, !safariPromptOpen else { return }
+        // The guide is AUV's only window while it is open, and has its own page
+        // for a browser to reopen. One that is closed simply starts.
+        if AUVSetupGuide.current?.isOpen == true {
+            if prompt == .launch, trigger == .user { startSafariThenSync(prompt, using: safariRecovery) }
+            return
+        }
         let promptsOff = consentStore.automaticSafariPromptsOff
         switch prompt {
         case .launch:
@@ -1338,8 +1439,6 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
                 consentStore.safariSetupFinished = false
                 safariSetupFinished = false
                 setClaudeSignInNeeded(false)
-                signInWatchTask?.cancel()
-                signInWatchTask = nil
                 state = .disconnected
             } catch {
                 consentGranted = consentStore.consentGranted
@@ -1425,8 +1524,6 @@ public final class ClaudeBrowserSettingsModel: ObservableObject {
         case .accuracyExactReceived:
             if claudeSignInNeeded {
                 setClaudeSignInNeeded(false)
-                signInWatchTask?.cancel()
-                signInWatchTask = nil
             }
         default:
             break
@@ -1622,11 +1719,11 @@ public enum ClaudeAccuracySyncMachineVerifier {
         let containerPath = URL(fileURLWithPath: endpoint.rootDirectoryPath)
             .deletingLastPathComponent().path
         do {
-            return try ClaudeBrowserOwnedTabReceiptStore.load(
+            return try ClaudeBrowserOwnedTabReceiptStore.isEmpty(
                 endpoint: .safariHostOwnedTab(
                     containerDirectoryPath: containerPath
                 )
-            ) == nil
+            )
         } catch {
             return nil
         }

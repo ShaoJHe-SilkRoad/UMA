@@ -103,10 +103,21 @@
   const receipts = new Map();
   let tabSequence = 70;
   let windowSequence = 900;
+  // The windows reads opened themselves, and the person's own.
   const windows = new Map();
+  let personsWindows = [{ id: 1, type: "normal", state: "normal", incognito: false }];
+  // How Safari treats a request for a window in the Dock: "minimized",
+  // "minimizedLater" (only once asked again), "visible" or "refused".
+  let windowBehavior = "minimized";
+  // Tabs by ID, with the address they still show; one the page's script ran in
+  // has lost the read's code.
+  const tabs = new Map();
+  // Tabs whose page has loaded, with what Safari says of them.
+  const loadedTabs = new Map();
   let nativeAnswers = root.UMACompanionHarnessNativeAnswersAtStart !== false;
   let receiptLoads = 0;
-  let plantedReceiptID = null;
+  // What loadV2 finds: provider to request ID, or to "unreadable" or "foreign".
+  const planted = new Map();
   // Lifecycle states the native store refuses to move a receipt into, as when
   // its reply came too late or a revision moved under the page.
   const refusedStates = new Set();
@@ -133,31 +144,39 @@
     switch (payload.action) {
       case "loadV2": {
         receiptLoads += 1;
-        const planted = plantedReceiptID ? receipts.get(plantedReceiptID) : null;
-        if (!planted) return { ok: true, found: false };
         return {
           ok: true,
-          found: true,
-          schemaVersion: 3,
-          requestID: plantedReceiptID,
-          runtimeGenerationID: root.UMA_BROWSER_CONFIG.runtimeGenerationID,
-          ownershipNonceDigest: "a".repeat(64),
-          createdAt: new Date(nowMilliseconds - 300_000).toISOString(),
-          expiresAt: new Date(nowMilliseconds - 180_000).toISOString(),
-          lifecycleState: planted.state,
-          revision: planted.revision,
-          ...(Number.isInteger(planted.ownedTabID)
-            ? { providerCandidateTabID: planted.ownedTabID, providerOwnedTabID: planted.ownedTabID }
-            : {}),
+          receipts: [...planted].flatMap(([provider, requestID]) => {
+            if (requestID === "unreadable") return [{ provider }];
+            const receipt = receipts.get(requestID);
+            if (!receipt) return [];
+            return [{
+              provider,
+              schemaVersion: 3,
+              requestID,
+              runtimeGenerationID: receipt.generation || root.UMA_BROWSER_CONFIG.runtimeGenerationID,
+              ownershipNonceDigest: "a".repeat(64),
+              createdAt: new Date(nowMilliseconds - 300_000).toISOString(),
+              expiresAt: new Date(nowMilliseconds - 180_000).toISOString(),
+              lifecycleState: receipt.state,
+              revision: receipt.revision,
+              ...(Number.isInteger(receipt.ownedTabID)
+                ? { providerCandidateTabID: receipt.ownedTabID, providerOwnedTabID: receipt.ownedTabID }
+                : {}),
+            }];
+          }),
         };
       }
       case "saveV2":
-        receipts.set(id, { revision: 1, state: payload.lifecycleState });
+        // One file for each provider, as the native store keeps them.
+        if ([...receipts.values()].some((one) => one.provider === payload.provider)) return { ok: false };
+        receipts.set(id, { provider: payload.provider, revision: 1, state: payload.lifecycleState });
         return { ok: true, revision: 1 };
       case "transitionV2":
       case "bindCandidateV2": {
         const receipt = receipts.get(id);
-        if (!receipt || receipt.revision !== payload.expectedRevision) return { ok: false };
+        if (!receipt || receipt.provider !== payload.provider
+            || receipt.revision !== payload.expectedRevision) return { ok: false };
         if (refusedStates.has(payload.nextLifecycleState)) return { ok: false };
         // Binding the same tab again is a confirmation, not a new revision.
         if (payload.action === "bindCandidateV2"
@@ -170,6 +189,7 @@
         return { ok: true, revision: receipt.revision };
       }
       case "removeV2":
+        if (receipts.get(id)?.provider !== payload.provider) return { ok: false };
         receipts.delete(id);
         log.push(`receipt-removed ${payload.terminalLifecycleState}`);
         return { ok: true };
@@ -181,6 +201,7 @@
   function nativeReply(payload) {
     if (payload?.kind === "claudeOwnedProviderTabV2ReceiptCommand") return receiptReply(payload);
     if (payload?.kind === "claudeBrowserAutomationEvent") log.push(`automation ${payload.status}`);
+    if (payload?.kind === "umaProviderSignedInV1") log.push(`signedIn ${Object.keys(payload).length} ${payload.provider}`);
     if (payload?.kind === "umaCompanionPageTraceV1") log.push(`trace ${payload.trace}`);
     if (payload?.kind === "claudeBrowserTerminalPacket") terminals.push(JSON.parse(JSON.stringify(payload)));
     return { ok: true };
@@ -192,6 +213,7 @@
       onMessage: listenerSet(),
       onConnect: listenerSet(),
       reload() { log.push("runtime.reload"); },
+      getURL: (path) => `safari-web-extension://auv/${path}`,
       sendNativeMessage(_application, payload) {
         if (!nativeAnswers) return new Promise(() => {});
         return Promise.resolve(nativeReply(payload));
@@ -218,20 +240,38 @@
       async create(properties) {
         tabSequence += 1;
         createdURLs.push(properties.url);
+        tabs.set(tabSequence, properties.url);
         log.push(`tabs.create ${properties.active === false ? "background" : "active"}`);
+        if (properties.windowId !== undefined) log.push(`tabs.create window=${properties.windowId}`);
         return { id: tabSequence };
       },
-      async remove(id) { log.push(`tabs.remove ${id}`); },
-      async get(id) { return { id }; },
+      async remove(id) { tabs.delete(id); log.push(`tabs.remove ${id}`); },
+      async get(id) {
+        if (loadedTabs.has(id)) return { id, status: "complete", ...loadedTabs.get(id) };
+        if (tabsShown === "address") return { id, active: false, url: tabs.get(id) };
+        return tabsShown === "behind" ? { id, active: false } : { id };
+      },
     },
     windows: {
       async create(properties) {
+        log.push(`windows.create focused=${properties.focused} state=${properties.state}`);
+        if (properties.width !== undefined && properties.state) throw new Error("no size for a minimized window");
+        if (windowBehavior === "refused") throw new Error("state is not supported");
         windowSequence += 1;
         tabSequence += 1;
-        const created = { id: windowSequence, tabs: [{ id: tabSequence }] };
+        createdURLs.push(properties.url);
+        const created = {
+          id: windowSequence, type: "normal", incognito: false, tabs: [{ id: tabSequence }],
+          state: windowBehavior === "minimized" ? "minimized" : "normal",
+        };
         windows.set(created.id, created);
-        log.push(`windows.create focused=${properties.focused} ${properties.width}x${properties.height}`);
-        return created;
+        return { ...created };
+      },
+      async getAll() { return [...personsWindows, ...windows.values()]; },
+      async update(id, properties) {
+        log.push(`windows.update ${id} ${Object.entries(properties).map((pair) => pair.join("=")).join(" ")}`);
+        if (windowBehavior === "minimizedLater") windows.get(id).state = properties.state;
+        return windows.get(id);
       },
       async get(id) {
         if (!windows.has(id)) throw new Error("no window");
@@ -245,6 +285,8 @@
   };
 
   let providerPort = null;
+  const providerPorts = new Map();
+  let tabsShown = "nothing";
   // JavaScriptCore has no URL; the provider sender check needs these two parts.
   root.URL = root.URL || class {
     constructor(value) {
@@ -274,6 +316,7 @@
         postMessage(message) { posted.push(message); },
         disconnect() {},
       };
+      providerPorts.set(tabID, providerPort);
       for (const listener of root.browser.runtime.onConnect.listeners.slice()) {
         listener(providerPort);
       }
@@ -285,9 +328,37 @@
         listener({ type: "umaProviderSignInPageV1" }, sender);
       }
     },
+    // A page of the person's that shows them signed in, as content-script.js says it.
+    signedInPage(tabID, url) {
+      const sender = { id: root.browser.runtime.id, frameId: 0, url, tab: { id: tabID, url } };
+      for (const listener of root.browser.runtime.onMessage.listeners.slice()) {
+        listener({ type: "umaProviderSignedInPageV1" }, sender);
+      }
+    },
+    // The page in a tab has loaded; without a URL it is on another site.
+    pageLoaded(tabID, url) {
+      loadedTabs.set(tabID, url ? { url } : {});
+      for (const listener of root.browser.tabs.onUpdated.listeners.slice()) listener(tabID, { status: "complete" });
+    },
     providerSend(message) {
       for (const listener of providerPort.onMessage.listeners.slice()) listener(message);
     },
+    // The same, for one of several pages.
+    providerSendFrom(tabID, message) {
+      for (const listener of providerPorts.get(tabID).onMessage.listeners.slice()) listener(message);
+    },
+    providerPostedIn: (tabID) => providerPorts.get(tabID).posted.map((message) => message.type),
+    setPersonsWindows(states) {
+      personsWindows = states.map((state, index) => ({
+        id: index + 1, type: "normal", incognito: state === "private",
+        state: state === "private" ? "normal" : state,
+      }));
+    },
+    setWindowBehavior(value) { windowBehavior = value; },
+    // What Safari says about a tab a read opened: nothing but its ID, that it
+    // is "behind" the others, or its "address" too.
+    showTabs(value) { tabsShown = value; },
+    openOwnWindows: () => windows.size,
     providerPosted: () => providerPort.posted.map((message) => message.type),
     providerClearPosted: () => { providerPort.posted.length = 0; },
     entries: () => log.slice(),
@@ -301,14 +372,18 @@
     // A receipt the native side saved after the page stopped waiting for it.
     // With a terminal state and a tab, it is one whose cleanup was confirmed
     // but whose removal reply never came back.
-    plantExpiredReceipt(requestID, state, ownedTabID) {
-      plantedReceiptID = requestID;
+    plantExpiredReceipt(requestID, state, ownedTabID, provider = "claude", generation) {
+      planted.set(provider, requestID);
       receipts.set(requestID, {
+        provider,
+        generation,
         revision: state ? 8 : 1,
         state: state || root.UMAOwnedProviderTabV2Reducer.STATES.requestIntentPersisted,
         ownedTabID,
       });
     },
+    plantUnreadableReceipt(provider) { planted.set(provider, "unreadable"); },
+    removePlantedReceipt(provider) { receipts.delete(planted.get(provider)); planted.delete(provider); },
     refuseTransitionsTo(state) { refusedStates.add(state); },
     // While false, sendNativeMessage returns a promise that never settles.
     setNativeAnswers(value) { nativeAnswers = value; },

@@ -154,14 +154,19 @@ public struct ClaudeBrowserOwnedTabReceipt: Codable, Equatable, Sendable {
     }
 }
 
-/// A single content-free ownership receipt for the one in-flight Accuracy
-/// Sync tab. It is not browser history and cannot describe any page or user.
+/// Content-free ownership receipts, one for each provider's in-flight read, so
+/// reads of different providers never touch each other's. They are not browser
+/// history and cannot describe any page or user.
+///
+/// `provider` names whose receipt a call is about. Without it, it is the one
+/// file that companions up to 0.15.11 shared between all providers; no read
+/// uses that file any more, it is only cleared away.
 public enum ClaudeBrowserOwnedTabReceiptStore {
     private static let lock = NSLock()
     private static let maximumBytes = 4_096
 
     /// The immutable Safari Host creates the owner-only receipt directory at
-    /// startup. The extension may then update only the one bounded receipt;
+    /// startup. The extension may then update only the bounded receipts in it;
     /// it never creates an arbitrary alternate storage root.
     public static func prepare(
         endpoint: ClaudeBrowserFileHandoffEndpoint,
@@ -189,12 +194,13 @@ public enum ClaudeBrowserOwnedTabReceiptStore {
     }
 
     public static func load(
+        provider: BrowserUsageProvider? = nil,
         endpoint: ClaudeBrowserFileHandoffEndpoint,
         uid: uid_t = getuid()
     ) throws -> ClaudeBrowserOwnedTabReceipt? {
         try lock.withLock {
             try validateDirectory(endpoint.directoryPath, uid: uid)
-            let path = receiptPath(endpoint)
+            let path = receiptPath(endpoint, provider)
             let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
             if descriptor < 0 {
                 guard errno == ENOENT else { throw ClaudeBrowserBridgeError.socketUnsafe }
@@ -215,6 +221,7 @@ public enum ClaudeBrowserOwnedTabReceiptStore {
 
     public static func save(
         _ receipt: ClaudeBrowserOwnedTabReceipt,
+        provider: BrowserUsageProvider? = nil,
         endpoint: ClaudeBrowserFileHandoffEndpoint,
         uid: uid_t = getuid()
     ) throws {
@@ -228,7 +235,7 @@ public enum ClaudeBrowserOwnedTabReceiptStore {
         }
         try lock.withLock {
             try validateDirectory(endpoint.directoryPath, uid: uid)
-            let path = receiptPath(endpoint)
+            let path = receiptPath(endpoint, provider)
             if let existing = try loadUnlocked(path: path, uid: uid) {
                 guard existing == receipt else {
                     throw ClaudeBrowserBridgeError.invalidContract
@@ -252,12 +259,13 @@ public enum ClaudeBrowserOwnedTabReceiptStore {
         nextState: ClaudeBrowserOwnedTabReceiptState,
         providerCandidateTabID: Int? = nil,
         providerOwnedTabID: Int? = nil,
+        provider: BrowserUsageProvider? = nil,
         endpoint: ClaudeBrowserFileHandoffEndpoint,
         uid: uid_t = getuid()
     ) throws -> ClaudeBrowserOwnedTabReceipt? {
         try lock.withLock {
             try validateDirectory(endpoint.directoryPath, uid: uid)
-            let path = receiptPath(endpoint)
+            let path = receiptPath(endpoint, provider)
             guard let existing = try loadUnlocked(path: path, uid: uid),
                   existing.requestID.lowercased() == requestID.lowercased(),
                   existing.runtimeGenerationID.lowercased()
@@ -324,13 +332,14 @@ public enum ClaudeBrowserOwnedTabReceiptStore {
         ownershipNonceDigest: String,
         expectedRevision: Int,
         providerCandidateTabID: Int,
+        provider: BrowserUsageProvider? = nil,
         endpoint: ClaudeBrowserFileHandoffEndpoint,
         uid: uid_t = getuid()
     ) throws -> ClaudeBrowserOwnedTabReceipt? {
         guard providerCandidateTabID >= 0 else { return nil }
         return try lock.withLock {
             try validateDirectory(endpoint.directoryPath, uid: uid)
-            let path = receiptPath(endpoint)
+            let path = receiptPath(endpoint, provider)
             guard let existing = try loadUnlocked(path: path, uid: uid),
                   existing.requestID.lowercased() == requestID.lowercased(),
                   existing.runtimeGenerationID.lowercased()
@@ -371,12 +380,13 @@ public enum ClaudeBrowserOwnedTabReceiptStore {
         ownershipNonceDigest: String,
         expectedRevision: Int,
         terminalState: ClaudeBrowserOwnedTabReceiptState,
+        provider: BrowserUsageProvider? = nil,
         endpoint: ClaudeBrowserFileHandoffEndpoint,
         uid: uid_t = getuid()
     ) throws -> Bool {
         try lock.withLock {
             try validateDirectory(endpoint.directoryPath, uid: uid)
-            let path = receiptPath(endpoint)
+            let path = receiptPath(endpoint, provider)
             // Terminal success requires positive proof that this exact receipt
             // existed and was removed by this compare-and-delete. Treating an
             // already-missing file as success would conceal unexpected receipt
@@ -407,12 +417,13 @@ public enum ClaudeBrowserOwnedTabReceiptStore {
     public static func discardExpiredForeignReceipt(
         currentGenerationID: String,
         now: Date = Date(),
+        provider: BrowserUsageProvider? = nil,
         endpoint: ClaudeBrowserFileHandoffEndpoint,
         uid: uid_t = getuid()
     ) throws -> Bool {
         try lock.withLock {
             try validateDirectory(endpoint.directoryPath, uid: uid)
-            let path = receiptPath(endpoint)
+            let path = receiptPath(endpoint, provider)
             guard let receipt = try loadUnlocked(path: path, uid: uid),
                   receipt.runtimeGenerationID.lowercased() != currentGenerationID.lowercased(),
                   let expiry = receipt.expiryDate,
@@ -423,8 +434,19 @@ public enum ClaudeBrowserOwnedTabReceiptStore {
         }
     }
 
-    private static func receiptPath(_ endpoint: ClaudeBrowserFileHandoffEndpoint) -> String {
-        endpoint.directoryPath + "/owned-tab-receipt.plist"
+    /// Whether no read has left a receipt, whichever companion wrote it.
+    public static func isEmpty(
+        endpoint: ClaudeBrowserFileHandoffEndpoint,
+        uid: uid_t = getuid()
+    ) throws -> Bool {
+        let slots: [BrowserUsageProvider?] = [nil] + BrowserUsageProvider.allCases
+        return try slots.allSatisfy { try load(provider: $0, endpoint: endpoint, uid: uid) == nil }
+    }
+
+    private static func receiptPath(
+        _ endpoint: ClaudeBrowserFileHandoffEndpoint, _ provider: BrowserUsageProvider?
+    ) -> String {
+        endpoint.directoryPath + "/owned-tab-receipt" + (provider.map { ".\($0.rawValue)" } ?? "") + ".plist"
     }
 
     private static func validateDirectory(_ path: String, uid: uid_t) throws {

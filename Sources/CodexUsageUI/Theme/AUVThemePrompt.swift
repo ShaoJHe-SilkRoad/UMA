@@ -24,6 +24,10 @@ public struct AUVThemePrompt: Codable, Equatable, Sendable {
     public var wishes = ""
     /// Four moments of every state, so that the character moves.
     public var moves = true
+    /// A whole theme on three or four pictures, or everything on one.
+    public var isWhole = true
+    /// How many pictures of every state.
+    public var versions = 2
     /// What it is doing, by agent; empty has AUV's own idea.
     public var actions: [String: String] = [:]
     /// The text as the person rewrote it; the choices then leave it alone.
@@ -31,7 +35,7 @@ public struct AUVThemePrompt: Codable, Equatable, Sendable {
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case change, style, medium, line, colouring, texture, mood, key, scene, colours, wishes, moves, actions, rewritten }
+    enum CodingKeys: String, CodingKey { case change, style, medium, line, colouring, texture, mood, key, scene, colours, wishes, moves, isWhole, versions, actions, rewritten }
 
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -41,9 +45,10 @@ public struct AUVThemePrompt: Codable, Equatable, Sendable {
         read(.change, \.change); read(.style, \.style); read(.medium, \.medium); read(.line, \.line)
         read(.colouring, \.colouring); read(.texture, \.texture); read(.mood, \.mood); read(.key, \.key)
         read(.scene, \.scene); read(.colours, \.colours); read(.wishes, \.wishes)
-        read(.moves, \.moves); read(.actions, \.actions)
+        read(.moves, \.moves); read(.actions, \.actions); read(.isWhole, \.isWhole); read(.versions, \.versions)
         rewritten = try? box.decodeIfPresent(String.self, forKey: .rewritten)
         change = min(5, max(0, change))
+        versions = min(2, max(1, versions))
     }
 
     public func text(_ language: AppLanguage, for agent: String? = nil) -> String { rewritten ?? standard(language, for: agent) }
@@ -112,7 +117,7 @@ public struct AUVThemePrompt: Codable, Equatable, Sendable {
 
     // MARK: The fixed text
 
-    private func styleParts(_ zh: Bool) -> [String] {
+    func styleParts(_ zh: Bool) -> [String] {
         switch style {
         case .keep: []
         case .pixel: zh ? ["16 位主机时代的像素画", "一格宽的深色轮廓，没有抗锯齿", "纯色块，不超过 32 种颜色，不用渐变", "全图只用一种像素大小"]
@@ -144,7 +149,7 @@ public struct AUVThemePrompt: Codable, Equatable, Sendable {
                "Keep only the reference's colours and most recognisable features and redesign it as a very simple mascot: big head, big eyes, geometric body, large blocks of colour, recognisable at a glance when 40 pixels tall."])[min(5, max(0, change))]
     }
 
-    private func moodRule(_ zh: Bool) -> String {
+    func moodRule(_ zh: Bool) -> String {
         switch mood {
         case .automatic: zh ? "先从参考图判断角色的性格，再用这个性格来演" : "First judge the character's personality from the reference, then act the states with it"
         case .lively: zh ? "性格元气外放，动作大" : "Lively and outgoing, with big gestures"

@@ -381,7 +381,7 @@ struct M5RMXSAFARIG1ProductionExtensionTests {
         #expect(!background.contains(
             "await sendNative(observationEnvelope(read.requestID, observation))"
         ))
-        #expect(background.contains("pendingV2Receipt = read"))
+        #expect(background.contains("holdV2Receipt(read)"))
     }
 
     @Test
@@ -397,7 +397,7 @@ struct M5RMXSAFARIG1ProductionExtensionTests {
         #expect(background.contains("recoverV2Receipt"))
         #expect(background.contains("ownedTabRecoveryPromise"))
         #expect(background.contains("runtimeGenerationID"))
-        #expect(background.contains("let automaticRead = null"))
+        #expect(background.contains("read: null, pendingV2Receipt: null, blocked: false, expiryTimer: null"))
         #expect(background.contains("ownershipNonceDigest"))
         #expect(background.contains("providerOwnedTabID"))
         #expect(background.contains("api.runtime.onConnect?.addListener((port) =>"))
@@ -419,7 +419,7 @@ struct M5RMXSAFARIG1ProductionExtensionTests {
     @Test
     func eachOneShotCreatesExactlyOneFreshInactiveTab() throws {
         let background = try source("BrowserExtension/Shared/background-core.js")
-        #expect(background.contains("if (automaticRead)"))
+        #expect(background.contains("if (!lane || !hasRoom())"))
         #expect(background.contains("await api.tabs.create({ url: providerURL, active: false })"))
         #expect(background.contains("providerURLForNonce(read.rawNonce, read.provider)"))
         #expect(background.contains("const senderTabID = port.sender.tab.id"))
@@ -432,7 +432,7 @@ struct M5RMXSAFARIG1ProductionExtensionTests {
         let removalFailureContract = "await api.tabs.remove(read.providerOwnedTabID)"
         #expect(background.contains(removalFailureContract))
         #expect(background.contains("finalStatus = \"ownedTabOwnershipLost\""))
-        #expect(background.contains("pendingV2Receipt = read"))
+        #expect(background.contains("holdV2Receipt(read)"))
         #expect(!background.contains("api.storage"))
         #expect(!background.contains("tabs.query({})"))
     }
@@ -444,7 +444,7 @@ struct M5RMXSAFARIG1ProductionExtensionTests {
         let manifest = try source("BrowserExtension/Safari/manifest.json")
 
         let persist = try #require(background.range(of: "await saveV2Intent(read)"))
-        let create = try #require(background.range(of: "await api.tabs.create({ url: providerURL, active: false })"))
+        let create = try #require(background.range(of: "await openProviderPage(read, providerURL, placement)"))
         #expect(persist.lowerBound < create.lowerBound)
         #expect(background.contains("root.crypto?.randomUUID?.()"))
         #expect(background.contains("ownershipNonceDigest"))
@@ -456,7 +456,7 @@ struct M5RMXSAFARIG1ProductionExtensionTests {
         #expect(background.contains("umaClaudeProviderRecoveryResponseV2"))
         #expect(background.contains("api.tabs.onRemoved.addListener(removalListener)"))
         #expect(!background.contains("tabs.query"))
-        #expect(content.contains("reconnectsRemaining: 1"))
+        #expect(content.contains("reconnectsRemaining: safariOwnedChannel ? 3 : 1"))
         #expect(content.contains("runtimeGenerationID"))
         #expect(content.contains("umaClaudeProviderDocumentDiscoveredV2"))
         #expect(!content.contains("tabs.remove"))

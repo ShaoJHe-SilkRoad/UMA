@@ -229,7 +229,15 @@ struct M5RMXOwnedProviderTabV2Tests {
           function send(type){ portMessageHandler({type:type,requestID:"r",runtimeGenerationID:"g"}); }
           function results(){ return outbound.filter(function(m){return m.type==="umaClaudeProviderResultV2";}).length; }
           function deadlines(){ return Object.keys(timers).filter(function(id){return timers[id].delay===20000;}).length; }
-          send("umaClaudeProviderOwnershipAcceptedV2");
+          // Another page's, which Safari can deliver here too: not taken.
+          portMessageHandler({type:"umaClaudeProviderOwnershipAcceptedV2",provider:"gemini",requestID:"other",runtimeGenerationID:"g"});
+          var answersToAnother=outbound.filter(function(m){return m.requestID==="other";}).length;
+          // The hello is repeated until the page is asked for its figures.
+          function hellos(){ return outbound.filter(function(m){return m.type==="umaClaudeProviderDocumentDiscoveredV2";}).length; }
+          function repeatHello(){ Object.keys(timers).filter(function(id){return timers[id].delay===1000;}).forEach(function(id){ var t=timers[id]; delete timers[id]; t.callback(); }); }
+          portMessageHandler({type:"umaClaudeProviderOwnershipAcceptedV2",provider:"claude",requestID:"r",runtimeGenerationID:"g"});
+          repeatHello();
+          var hellosBeforeAsked=hellos();
           send("umaClaudeExtractProviderUsageV2");
           var deadlinesAfterFirst=deadlines();
           send("umaClaudeExtractProviderUsageV2");
@@ -246,6 +254,8 @@ struct M5RMXOwnedProviderTabV2Tests {
           var resultsAfterLimit=results();
           send("umaClaudeProviderResultAcceptedV2");
           var steps=outbound.filter(function(m){return m.type==="umaClaudeProviderProgressV2";}).map(function(m){return m.step;}).join(",");
+          repeatHello();
+          var hellosAtEnd=hellos();
           var aliveAnswers=outbound.filter(function(m){return m.type==="umaClaudeProviderAliveV2";}).length;
         """#)
         #expect(context.exception == nil)
@@ -257,8 +267,63 @@ struct M5RMXOwnedProviderTabV2Tests {
         #expect(context.evaluateScript("resultsAfterResend")?.toInt32() == 2)
         #expect(context.evaluateScript("resultsAfterLimit")?.toInt32() == 2)
         #expect(context.evaluateScript("aliveAnswers")?.toInt32() == 2)
+        #expect(context.evaluateScript("answersToAnother")?.toInt32() == 0)
+        #expect(context.evaluateScript("hellosBeforeAsked")?.toInt32() == 2)
+        #expect(context.evaluateScript("hellosAtEnd")?.toInt32() == 2)
         #expect(context.evaluateScript("steps")?.toString()
             == "extractReceived,extractorThrew,dataSeen,resultPostedBy-routeEvent,resultResent")
+    }
+
+    /// Signed out, Gemini moves the read's page to its start page, where it
+    /// waited out 20 seconds. And a page of the person's says once that they
+    /// are signed in, and nothing else.
+    @Test
+    func aPageSaysSignedOutAtOnceAndThePersonsOwnSaysSignedIn() throws {
+        let content = try String(
+            contentsOf: v2RepositoryRoot().appendingPathComponent("BrowserExtension/Shared/content-script.js"), encoding: .utf8)
+        func page(own: Bool) throws -> JSContext {
+            let context = try #require(JSContext())
+            context.exceptionHandler = { _, exception in Issue.record("JavaScript exception: \(exception?.toString() ?? "unknown")") }
+            context.evaluateScript(#"""
+              var take = null, outbound = [], said = [], timers = [], signedIn = false;
+              var location = {origin:"https://gemini.google.com", pathname:"/app"}, history = {};
+              var document = {readyState:"complete", documentElement:{}, addEventListener:function(){}, removeEventListener:function(){}};
+              function MutationObserver(){ this.observe=function(){}; this.disconnect=function(){}; }
+              function setTimeout(callback, delay){ timers.push({callback:callback,delay:delay}); return timers.length; }
+              function clearTimeout(){}
+              function queueMicrotask(callback){ callback(); }
+              function run(){ var due=timers.filter(function(t){return t.delay<2000;}); timers=timers.filter(function(t){return t.delay>=2000;}); due.forEach(function(t){t.callback();}); }
+              globalThis.addEventListener=function(){}; globalThis.removeEventListener=function(){};
+              globalThis.UMAProviderOwnershipV2={parseProviderMarker:function(){return "\#(own ? "n" : "")";},finalizeProviderRoute:function(){return true;}};
+              globalThis.UMAGeminiUsageExtractor={
+                CONTRACT:{origin:"https://gemini.google.com",provider:"gemini"}, FAILURE_REASONS:{},
+                exactUsageURL:function(){return \#(!own);}, usageRouteState:function(){return "\#(own ? "rejected" : "exact")";},
+                showsSignedOut:function(){return true;},
+                extractResult:function(){ return signedIn ? {status:"success",observation:{buckets:[]}} : {status:"signInRequired"}; }
+              };
+              var port={onMessage:{addListener:function(f){take=f;}},onDisconnect:{addListener:function(){}},postMessage:function(m){outbound.push(m);},disconnect:function(){}};
+              globalThis.browser={runtime:{getManifest:function(){return {manifest_version:3};},connect:function(){return port;},sendMessage:function(m){said.push(JSON.stringify(m));},onMessage:{addListener:function(){}}}};
+            """#)
+            context.evaluateScript(content)
+            return context
+        }
+        let read = try page(own: true)
+        read.evaluateScript(#"""
+          take({type:"umaClaudeProviderOwnershipAcceptedV2",provider:"gemini",requestID:"r",runtimeGenerationID:"g"});
+          take({type:"umaClaudeExtractProviderUsageV2",requestID:"r",runtimeGenerationID:"g"});
+          take({type:"umaClaudeProviderRouteEventV2",requestID:"r",runtimeGenerationID:"g"});
+          var result=outbound.filter(function(m){return m.type==="umaClaudeProviderResultV2";})[0]||{};
+        """#)
+        #expect(read.evaluateScript("result.status")?.toString() == "signInRequired")
+        #expect(read.evaluateScript("result.providerFailureReason")?.toString() == "PROVIDER_SESSION_UNAVAILABLE")
+        #expect(read.evaluateScript("said.length")?.toInt32() == 0)
+
+        let persons = try page(own: false)
+        persons.evaluateScript("run(); run();")
+        #expect(persons.evaluateScript("said.length")?.toInt32() == 0)
+        persons.evaluateScript("signedIn = true; run(); run(); run();")
+        #expect(persons.evaluateScript("said.join()")?.toString() == #"{"type":"umaProviderSignedInPageV1"}"#)
+        #expect(persons.evaluateScript("outbound.length")?.toInt32() == 0)
     }
 
     /// A tab that is not on screen runs no animation frames. When the page then
@@ -315,7 +380,7 @@ struct M5RMXOwnedProviderTabV2Tests {
         """#)
         context.evaluateScript(content)
         context.evaluateScript(#"""
-          portMessageHandler({type:"umaClaudeProviderOwnershipAcceptedV2",requestID:"r",runtimeGenerationID:"g"});
+          portMessageHandler({type:"umaClaudeProviderOwnershipAcceptedV2",provider:"claude",requestID:"r",runtimeGenerationID:"g"});
           dataReady=true;
           portMessageHandler({type:"umaClaudeExtractProviderUsageV2",requestID:"r",runtimeGenerationID:"g"});
           var deliveredBeforeTimer=outbound.filter(function(m){return m.type==="umaClaudeProviderResultV2";}).length;
@@ -383,7 +448,7 @@ struct M5RMXOwnedProviderTabV2Tests {
         """#)
         context.evaluateScript(content)
         context.evaluateScript(#"""
-          portMessageHandler({type:"umaClaudeProviderOwnershipAcceptedV2",requestID:"r",runtimeGenerationID:"g"});
+          portMessageHandler({type:"umaClaudeProviderOwnershipAcceptedV2",provider:"claude",requestID:"r",runtimeGenerationID:"g"});
           portMessageHandler({type:"umaClaudeExtractProviderUsageV2",requestID:"r",runtimeGenerationID:"g"});
           route="pending"; listeners.hashchange();
           var readsWhilePending=domReads;
@@ -393,10 +458,10 @@ struct M5RMXOwnedProviderTabV2Tests {
           portMessageHandler({type:"umaClaudeExtractProviderUsageV2",requestID:"r",runtimeGenerationID:"g"});
           var deliveredBeforeDisconnect=outbound.filter(function(m){return m.type==="umaClaudeProviderResultV2";}).length;
           var firstDisconnect=disconnectHandler; firstDisconnect();
-          portMessageHandler({type:"umaClaudeProviderOwnershipAcceptedV2",requestID:"r",runtimeGenerationID:"g"});
+          portMessageHandler({type:"umaClaudeProviderOwnershipAcceptedV2",provider:"claude",requestID:"r",runtimeGenerationID:"g"});
           var deliveredAfterRecovery=outbound.filter(function(m){return m.type==="umaClaudeProviderResultV2";}).length;
           var secondDisconnect=disconnectHandler; secondDisconnect();
-          portMessageHandler({type:"umaClaudeProviderOwnershipAcceptedV2",requestID:"r",runtimeGenerationID:"g"});
+          portMessageHandler({type:"umaClaudeProviderOwnershipAcceptedV2",provider:"claude",requestID:"r",runtimeGenerationID:"g"});
           var deliveredAfterSecondDisconnect=outbound.filter(function(m){return m.type==="umaClaudeProviderResultV2";}).length;
           var terminalResultCount=outbound.filter(function(m){return m.type==="umaClaudeProviderTerminalV2";}).length;
         """#)
@@ -406,7 +471,7 @@ struct M5RMXOwnedProviderTabV2Tests {
         #expect(context.evaluateScript("deliveredBeforeDisconnect")?.toInt32() == 1)
         #expect(context.evaluateScript("deliveredAfterRecovery")?.toInt32() == 2)
         #expect(context.evaluateScript("deliveredAfterSecondDisconnect")?.toInt32() == 2)
-        #expect(context.evaluateScript("connectCount")?.toInt32() == 2)
+        #expect(context.evaluateScript("connectCount")?.toInt32() == 3)
         #expect(context.evaluateScript("terminalResultCount")?.toInt32() == 0)
     }
 

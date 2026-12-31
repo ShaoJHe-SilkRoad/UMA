@@ -61,6 +61,10 @@ import HESectoriumRuntime
             openSettings: {}, scanAll: {}, refreshAll: {}, connectCodex: {}, disconnectCodex: {},
             claudeControlState: { .onlineVerificationUnavailable }, connectClaude: {}, accuracySyncClaude: {},
             hesectoriumStore: storage, promptPreferences: preferences)
+        // --preview-tour=0…3 shows that hint of the main window's.
+        if let stop = CommandLine.arguments.first(where: { $0.hasPrefix("--preview-tour=") }).flatMap({ Int($0.dropFirst(15)) }).flatMap(AUVMainTour.Stop.init) {
+            AUVMainTour.shared.begin(at: stop)
+        }
         // --preview-window=settings shows Global Settings instead of the main window.
         let showsSettings = CommandLine.arguments.contains("--preview-window=settings")
         preferences.set(AUVLook.current.rawValue, for: UMAApplicationPreferenceKeys.look)
@@ -109,6 +113,19 @@ import HESectoriumRuntime
             window.title = AUVThemeEditorSurface.title(language)
             window.contentViewController = editor
             window.setContentSize(NSSize(width: 1020, height: asked ?? 700))
+        // --preview-window=setup shows the setup guide; --preview-step=<name>
+        // one of its pages, --preview-in-chrome as with Chrome.
+        } else if CommandLine.arguments.contains("--preview-window=setup") {
+            let guide = AUVSetupGuide.preview(
+                CommandLine.arguments.first { $0.hasPrefix("--preview-step=") }.map { String($0.dropFirst("--preview-step=".count)) } ?? "choose",
+                chrome: CommandLine.arguments.contains("--preview-in-chrome"), showsHelp: CommandLine.arguments.contains("--preview-help"))
+            window.toolbar = nil
+            SetupGuideWindowController.dress(window)
+            window.title = AUVSetupGuideView.title(language)
+            let view = NSHostingView(rootView: AUVSetupGuideView(guide: guide, store: store))
+            view.safeAreaRegions = []
+            window.contentView = view
+            window.setContentSize(AUVSetupGuideView.size)
         } else if CommandLine.arguments.contains("--preview-window=assistant") {
             // The Desktop Assistant's smaller modes, next to each other.
             let cards = assistantCards(language: language)
@@ -125,6 +142,7 @@ import HESectoriumRuntime
                 navigation: GlobalSettingsNavigationState(
                     pane: CommandLine.arguments.contains("--preview-pane=agents") ? .agents
                         : CommandLine.arguments.contains("--preview-pane=look") ? .look
+                        : CommandLine.arguments.contains("--preview-pane=update") ? .update
                         : CommandLine.arguments.contains("--preview-pane=browser") ? .browser
                         : CommandLine.arguments.contains("--preview-pane=simulator") ? .simulator
                         : CommandLine.arguments.contains("--preview-pane=look") ? .look

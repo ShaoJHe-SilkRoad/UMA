@@ -167,6 +167,11 @@ struct UsageBrowserPane: View {
             } else {
                 LabeledContent(copy.t("Browser", "浏览器"), value: model.browser.name)
             }
+            if let guide = AUVSetupGuide.current {
+                Button(AUVSetupCopy(language: language).stepByStep, action: guide.show)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("uma.settings.browser.guide")
+            }
         }
         // After the view update it appears in, which may not publish changes.
         .task { model.refresh() }
@@ -255,7 +260,7 @@ struct UsageBrowserPane: View {
         guard browser == .chrome else { return one }
         return one + copy.t(
             " AUV opens the usage page in a background tab, reads only the usage, and closes that tab. It never reads your own tabs, cookies or passwords.",
-            "AUV 在后台标签页打开用量页，只读用量，读完就关掉这个标签页；不读你自己的标签页、Cookie 或密码。"
+            "AUV 在后台标签页打开用量页，只读用量，读完就关掉这个标签页；不读您自己的标签页、Cookie 或密码。"
         )
     }
 }

@@ -338,6 +338,7 @@ final class StatusBarController: NSObject {
 
     private func updateStatusButton() {
         repairStatusButtonContractIfNeeded()
+        let menuReading = isHeld ? nil : menuReading, showsRemainingValue = showsRemainingValue && !isHeld
         // The icon is the logo of the agent whose number is shown.
         if let button = statusItem.button {
             let logo = menuReading?.provider.flatMap {
@@ -385,6 +386,9 @@ final class StatusBarController: NSObject {
 
     private var welcomeTaps = AUVWelcomeTapCounter()
 
+    /// While AUV is being set up the item shows no usage and leads to the guide.
+    var isHeld = false { didSet { if isHeld != oldValue { updateStatusButton() } } }
+
     @objc
     private func handleStatusItemAction() {
         guard !isTornDown else {
@@ -405,6 +409,8 @@ final class StatusBarController: NSObject {
         record(.toggleRequested)
         if eventType == .rightMouseDown || eventType == .rightMouseUp {
             showContextMenu()
+        } else if isHeld {
+            AUVSetupGuide.current?.show()
         } else {
             panelController?.toggle()
             // Five quick clicks on the AUV button play the welcome sound once.
@@ -474,6 +480,7 @@ final class StatusBarController: NSObject {
     private func showContextMenu() {
         guard let store, assistantController != nil else { return }
         let menu = NSMenu()
+        if !isHeld {
         // Named as everywhere else: it is the same Refresh All.
         let refresh = NSMenuItem(
             title: store.language == .simplifiedChinese ? "全部刷新" : "Refresh All",
@@ -486,6 +493,7 @@ final class StatusBarController: NSObject {
         menu.addItem(.separator())
         menu.addItem(desktopAssistantMenuItem())
         menu.addItem(.separator())
+        }
         let quit = NSMenuItem(
             title: store.language.quitApplication,
             action: #selector(quitApplication),

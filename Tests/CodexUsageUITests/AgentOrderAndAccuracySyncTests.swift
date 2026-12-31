@@ -249,9 +249,9 @@ struct SettingsEntryPointTests {
         // The page's own Refresh read as this agent only but refreshed all.
         #expect(!page.contains("Button(localized(\"Refresh\", \"刷新\"), action: refresh)"))
         // Settings come last; Codex's Disconnect is the module's last row.
-        let body = try #require(page.range(of: "header\n                    if providerID != .codex { claudeActionCallout }"))
+        let body = try #require(page.range(of: "if poster == nil { callouts }"))
         let settings = try #require(page.range(of: "settingsModule\n", range: body.upperBound..<page.endIndex))
-        #expect(page[body.upperBound..<settings.lowerBound].contains("codexDashboard(for:"))
+        #expect(page[body.upperBound..<settings.lowerBound].contains("codexDashboard(isShort:"))
         #expect(page.contains("\"uma.agent.codex.disconnect\""))
     }
 

@@ -103,7 +103,7 @@ struct M5RMXImmutableSafariHostPackagingTests {
     @Test("Host migration refuses any active or unsafe owned-tab receipt before registration mutation")
     func hostMigrationGatesOwnedTabReceipt() throws {
         let installer = try source("script/install_uma_safari_host_test.sh")
-        let gate = try #require(installer.range(of: "owned_tab_receipt_status \"$OWNED_TAB_RECEIPT\""))
+        let gate = try #require(installer.range(of: "owned_tab_receipt_status \"$one_receipt\""))
         let firstRegistrationMutation = try #require(installer.range(of: "/usr/bin/pluginkit -r"))
 
         #expect(gate.lowerBound < firstRegistrationMutation.lowerBound)

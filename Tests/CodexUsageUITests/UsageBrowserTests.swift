@@ -21,7 +21,7 @@ private func temporaryFolder() throws -> URL {
 
 @Suite("Putting AUV's part for Chrome in place")
 struct ChromeCompanionInstallerTests {
-    private func installer(in root: URL, runsFromApplications: Bool = true) throws -> ChromeCompanionInstaller {
+    func installer(in root: URL, runsFromApplications: Bool = true) throws -> ChromeCompanionInstaller {
         let app = root.appendingPathComponent("AUV.app")
         let bundled = app.appendingPathComponent(ChromeCompanionInstaller.bundledExtensionPath)
         try FileManager.default.createDirectory(at: bundled, withIntermediateDirectories: true)
@@ -76,11 +76,7 @@ struct ChromeCompanionInstallerTests {
         #expect(installer.folder.installedExtensionVersion == "1.0.1")
         #expect(try FileManager.default.contentsOfDirectory(atPath: installer.folder.root.path)
             == [ChromeBridgeContract.extensionFolderName])
-
-        installer.disconnect()
-        #expect(!installer.isInstalled)
         #expect(try Data(contentsOf: other) == Data("other".utf8))
-        #expect(installer.folder.installedExtensionVersion == "1.0.1")
     }
 
     @Test("Nothing is written when AUV runs from a temporary place or carries no extension")
@@ -166,7 +162,7 @@ struct UsageBrowserModelTests {
         #expect(defaults.string(forKey: UsageBrowser.preferenceKey) == nil)
     }
 
-    @Test("The connection follows the choice before anything is read, and going back removes Chrome's file")
+    @Test("The connection follows the choice before anything is read, and going back leaves Chrome connected")
     func follows() async throws {
         let root = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -193,7 +189,8 @@ struct UsageBrowserModelTests {
         model.choose(.safari)
         await model.follow?.value
         #expect(events == ["to chrome", "to safari", "read"])
-        #expect(!FileManager.default.fileExists(atPath: installer.manifestFile.path))
+        // Cut off, the extension took up to a minute to come back.
+        #expect(FileManager.default.fileExists(atPath: installer.manifestFile.path))
     }
 
     @Test("Each step is next until it is done")

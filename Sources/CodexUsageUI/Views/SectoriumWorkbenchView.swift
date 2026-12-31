@@ -272,7 +272,7 @@ public struct SectoriumWorkbenchView: View {
                 operationStatus
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
-                        Text(text("YOUR DRIVES", "你的硬盘"))
+                        Text(text("YOUR DRIVES", "您的硬盘"))
                             .font(.caption.weight(.semibold)).tracking(1.2).foregroundStyle(.secondary)
                         Spacer()
                         Button { model.scanDrivesForRecordedVolumes() } label: {

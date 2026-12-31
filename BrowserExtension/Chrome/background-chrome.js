@@ -63,11 +63,13 @@
   const readTimeout = 30_000;
   const nudgeInterval = 1_000;
   // A page that has not answered for this long is suspended: the read ends early
-  // and AUV tries again in a window of its own.
+  // and AUV tries again with a new page.
   const silentPageLimit = 6_000;
   // A page that finished loading somewhere other than the usage page gets this
   // long to move on by itself before it counts as a sign-in page.
   const redirectSettle = 1_500;
+  // How long Chrome gets to put a read's own window into the Dock.
+  const minimizeSettle = 500;
   const pingReplyLimit = 8_000;
   const updateReloadSpacing = 2 * 60_000;
   const reconnectDelays = [0, 1_000, 5_000, 15_000, 60_000];
@@ -296,11 +298,11 @@
     } catch (_) {}
   }
 
-  // A read opens as a tab behind the others, in a normal Chrome window. With no
-  // such window (Chrome stays open without one on the Mac), or when AUV asks for
-  // it because a background tab went silent, it gets a small window of its own,
-  // which goes away with its last tab. Pages open one after another, so reads
-  // that start together without a normal window share the first one's.
+  // A read never puts a page in front of the person. It opens as a tab behind
+  // the others in a normal Chrome window, minimized or not; Chrome loads it in
+  // either. Only with no such window (Chrome stays open without one on the Mac)
+  // is one opened, in the Dock, and it goes away with its last tab. Pages open
+  // one after another, so reads that start together share the first one's.
   let openQueue = Promise.resolve();
   function openPage(read, url) {
     const next = openQueue.then(() => read.finished ? null : placePage(read, url));
@@ -308,13 +310,26 @@
     return next;
   }
   async function placePage(read, url) {
-    if (read.placement === "backgroundTab") {
-      const windows = (await api.windows.getAll({ windowTypes: ["normal"] })).filter((one) => !one.incognito);
-      const home = windows.find((one) => one.state !== "minimized") || windows[0];
-      if (home) return api.tabs.create({ url, active: false, windowId: home.id });
+    const windows = (await api.windows.getAll({ windowTypes: ["normal"] })).filter((one) => !one.incognito);
+    const home = windows.find((one) => one.state !== "minimized") || windows[0];
+    if (home) return api.tabs.create({ url, active: false, windowId: home.id });
+    const created = await api.windows.create({ url, focused: false, state: "minimized" });
+    if (created.state !== "minimized" && !await putInDock(created.id)) {
+      await api.windows.remove(created.id).catch(() => {});
+      throw new Error("Chrome did not minimize the window");
     }
-    const created = await api.windows.create({ url, focused: false, width: 480, height: 640 });
-    return created?.tabs?.[0] ?? (await api.tabs.query({ windowId: created.id }))[0];
+    return created.tabs?.[0] ?? (await api.tabs.query({ windowId: created.id }))[0];
+  }
+  // For a Chrome that opens the window without minimizing it.
+  async function putInDock(windowID) {
+    try {
+      await api.windows.update(windowID, { state: "minimized" });
+      if ((await api.windows.get(windowID)).state === "minimized") return true;
+      await new Promise((resolve) => setTimeout(resolve, minimizeSettle));
+      return (await api.windows.get(windowID)).state === "minimized";
+    } catch (_) {
+      return false;
+    }
   }
 
   // ---- One read ----
@@ -374,9 +389,21 @@
     });
     if (read.tabID !== null) await closeOwnTab(read.tabID, !read.proven);
     reads.delete(read.requestID);
+    if (status === "refreshCompleted") failedProviders.delete(read.provider); else failedProviders.add(read.provider);
     if (!details.silent) {
       send(terminalEnvelope(read.requestID, status, { ...details, provider: read.provider }));
     }
+  }
+
+  // Sites whose last read failed. A page of the person's that shows them signed
+  // in is passed on for these, once, as the site's name and nothing else.
+  const failedProviders = new Set();
+  function takeSignedInPage(sender) {
+    const provider = providerForURL(sender?.url);
+    if (!provider || sender.id !== api.runtime.id || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id)
+        || !failedProviders.has(provider) || allReads().some((one) => one.provider === provider)) return;
+    failedProviders.delete(provider);
+    send({ kind: "umaProviderSignedInV1", provider });
   }
 
   // ---- A read sent to a sign-in page ----
@@ -419,8 +446,8 @@
       && (sender.origin === undefined || sender.origin === providers[provider].extractor.CONTRACT.origin)
       && Number.isInteger(sender.tab?.id) ? provider : null;
   }
-  function tellPage(read, type) {
-    try { read.port?.postMessage({ type, requestID: read.requestID, runtimeGenerationID: config.runtimeGenerationID }); } catch (_) {}
+  function tellPage(read, type, more = {}) {
+    try { read.port?.postMessage({ type, requestID: read.requestID, runtimeGenerationID: config.runtimeGenerationID, ...more }); } catch (_) {}
   }
 
   // The page proves it is the read's own by the one-time code in the address the
@@ -434,7 +461,7 @@
     read.proven = true;
     clearTimeout(read.redirectTimer);
     note(read, "pageProven");
-    tellPage(read, "umaClaudeProviderOwnershipAcceptedV2");
+    tellPage(read, "umaClaudeProviderOwnershipAcceptedV2", { provider: read.provider });
   }
 
   // The page may miss a message while it is busy loading, so it is asked again
@@ -474,6 +501,10 @@
         break;
       case "umaClaudeProviderProgressV2":
         if (pageSteps.has(message.step) || pageShape.test(message.step || "")) note(read, message.step);
+        // Seen once; a page in the background is slow to look again itself.
+        if (message.step === "dataSeen") {
+          setTimeout(() => { if (!read.finished) tellPage(read, "umaClaudeProviderRouteEventV2"); }, 80);
+        }
         break;
       case "umaClaudeProviderResultV2":
         takeResult(read, message);
@@ -561,6 +592,7 @@
       setDark(message.dark);
       return;
     }
+    if (message?.type === "umaProviderSignedInPageV1") { takeSignedInPage(sender); return; }
     const read = readOfTab(sender?.tab?.id);
     if (!read || read.finished || read.port || message?.type !== "umaProviderSignInPageV1"
         || redirectStatus(sender.url, read.provider) !== "signInRequired") return;

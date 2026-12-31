@@ -173,7 +173,7 @@ struct States {
         #expect(try box(-400).minX == box(-40).minX && left.minX > 50)
 
         let old = try JSONDecoder().decode(AUVTheme.self, from: Data(#"{"characterSize":120,"sizes":[1,2],"shifts":[0,900,0,0]}"#.utf8))
-        #expect(old.size(1) == 120 && old.shifts == [0, 40, 0, 0], "from before there were any, or broken")
+        #expect(old.size(1) == 120 && old.shifts == [0, 40] + AUVTheme.even(0.0).dropFirst(2), "from before there were any, or broken")
     }
 
     @Test("Large pictures are kept small, and saving and opening again and again does not change them")

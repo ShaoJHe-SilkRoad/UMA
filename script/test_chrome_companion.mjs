@@ -83,10 +83,25 @@ class World {
       windows: {
         getAll: async () => [...world.windows.values()].map((one) => ({ ...one })),
         get: async (id) => ({ ...world.windows.get(id) }),
-        create: async ({ url, focused }) => {
+        // `keepsInView`: how often this Chrome shows the window although it was
+        // asked to minimize it.
+        create: async ({ url, focused, state, width, height }) => {
+          if (state === "minimized" && (width || height)) throw new Error("Invalid value for state");
           const id = world.nextID++;
-          world.windows.set(id, { id, state: "normal", incognito: false, focused, temporary: true });
-          return { id, tabs: [world.newTab(url, id, true)] };
+          const shown = (world.keepsInView ?? 0) > 0 ? "normal" : state ?? "normal";
+          world.windows.set(id, { id, state: shown, incognito: false, focused, temporary: true });
+          if (shown === "normal") world.keepsInView -= 1;
+          return { ...world.windows.get(id), tabs: [world.newTab(url, id, true)] };
+        },
+        update: async (id, change) => {
+          world.windowChanges = [...(world.windowChanges ?? []), { id, ...change }];
+          if ((world.keepsInView ?? 0) > 0) world.keepsInView -= 1;
+          else Object.assign(world.windows.get(id), change);
+          return { ...world.windows.get(id) };
+        },
+        remove: async (id) => {
+          for (const tab of [...world.tabs.values()]) if (tab.windowId === id) world.tabs.delete(tab.id);
+          world.windows.delete(id);
         },
       },
       tabs: {
@@ -267,17 +282,37 @@ await check("the page may prove itself before Chrome has said which tab it is", 
   return (!early && world.end(id)?.status === "refreshCompleted" && world.tabs.size === 0) || { early, end: world.end(id) };
 });
 
-await check("with no Chrome window, or when AUV asks for it, the read gets a small window that goes away", async () => {
-  for (const setup of [(world) => world.windows.clear(), () => {}]) {
-    const world = new World(); setup(world);
-    const id = world.read("claude", world.windows.size ? "temporaryWindow" : "backgroundTab");
-    await flush();
+await check("with no Chrome window, the read gets one in the Dock that goes away", async () => {
+  for (const keepsInView of [0, 1]) {
+    const world = new World(); world.windows.clear(); world.keepsInView = keepsInView;
+    const id = world.read(); await flush();
     const [tab] = world.created;
     const window = world.windows.get(tab.windowId);
-    if (!window?.temporary || window.focused) return { window };
+    if (!window?.temporary || window.focused || window.state !== "minimized") return { window };
+    if ((world.windowChanges?.length ?? 0) !== keepsInView) return { changes: world.windowChanges };
     world.page(tab, "claude", success(claudeFigures));
     await world.advance(50);
     if (world.end(id)?.status !== "refreshCompleted" || world.windows.has(tab.windowId)) return { end: world.end(id) };
+  }
+  return true;
+});
+
+await check("a window that will not leave the screen is closed, and the read ends", async () => {
+  const world = new World(); world.windows.clear(); world.keepsInView = 9;
+  const id = world.read(); await flush(); await world.advance(1_000);
+  return (world.end(id)?.status === "tabUnavailable" && world.windows.size === 0) || { end: world.end(id), windows: world.windows.size };
+});
+
+await check("with only minimized windows, three reads are tabs behind the others and no window is opened, raised or changed", async () => {
+  for (const placement of ["backgroundTab", "temporaryWindow"]) {
+    const world = new World(); Object.assign(world.windows.get(1), { state: "minimized", focused: false });
+    const ids = ["claude", "gemini", "grok"].map((provider) => world.read(provider, placement)); await flush();
+    if (world.created.length !== 3 || world.created.some((tab) => tab.windowId !== 1 || tab.active)) return { created: world.created };
+    world.page(world.created[0], "claude", success(claudeFigures)); await world.advance(50);
+    if (world.end(ids[0])?.status !== "refreshCompleted") return { end: world.end(ids[0]) };
+    await world.advance(31_000);
+    const window = world.windows.get(1);
+    if (world.tabs.size || world.windows.size !== 1 || world.windowChanges || window.state !== "minimized" || window.focused) return { window, tabs: world.tabs.size };
   }
   return true;
 });
@@ -327,6 +362,17 @@ await check("the sign-in page script is believed only for the read's own tab", a
   const other = world.end(id);
   say(world.created[0].id); await flush();
   return (!other && world.end(id)?.status === "signInRequired") || { other, end: world.end(id) };
+});
+
+await check("a page that shows the person signed in is passed on once, and only after a failed read", async () => {
+  const world = new World(); const id = world.read("claude"); await flush();
+  const say = (url) => world.events.onMessage.fire({ type: "umaProviderSignedInPageV1" }, { id: extensionID, frameId: 0, url, tab: { id: 7 } });
+  const passed = () => world.ports.flatMap((port) => port.inbox).filter((one) => one.kind === "umaProviderSignedInV1");
+  say(providers.claude.clean); await flush();
+  const early = passed().length;
+  world.events.onMessage.fire({ type: "umaProviderSignInPageV1" }, { url: "https://claude.ai/login", tab: { id: world.created[0].id } }); await flush();
+  say("https://claude.ai/login"); say("https://gemini.google.com/usage"); say(providers.claude.clean); say(providers.claude.clean); await flush();
+  return (early === 0 && world.end(id)?.status === "signInRequired" && JSON.stringify(passed()) === '[{"kind":"umaProviderSignedInV1","provider":"claude"}]') || passed();
 });
 
 await check("a sign-in page the person has in front stays open and is theirs", async () => {
@@ -396,7 +442,7 @@ await check("three sites are read at once, each in its own tab; a fourth, or the
     && world.tabs.size === 1) || { early, ends: ids.map((id) => world.end(id)?.status), tabs: world.tabs.size };
 });
 
-await check("reads that start together without a Chrome window share one small window", async () => {
+await check("reads that start together without a Chrome window share one in the Dock", async () => {
   const world = new World(); world.windows.clear();
   const ids = [world.read("claude"), world.read("grok"), world.read("gemini")]; await flush();
   const shared = new Set(world.created.map((tab) => tab.windowId)).size;

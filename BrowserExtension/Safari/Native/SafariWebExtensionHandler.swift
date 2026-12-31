@@ -73,9 +73,16 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             replyItem.userInfo = [SFExtensionMessageKey: ["ok": true]]
             return
         }
-        if let command = Self.ownedTabReceiptCommand(from: object),
+        if let value = object as? [String: Any], let provider = AUVSignedInSignal.provider(from: value) {
+            logger.notice("Claude companion diagnostic stage=signedInPage provider=\(provider, privacy: .public)")
+            AUVSignedInSignal.post(provider)
+            replyItem.userInfo = [SFExtensionMessageKey: ["ok": true]]
+            return
+        }
+        if let (provider, command) = Self.ownedTabReceiptCommand(from: object),
            let receiptReply = Self.handleOwnedTabReceiptCommand(
             command,
+            provider: provider,
             runtime: signedRuntime
            ) {
             replyItem.userInfo = [SFExtensionMessageKey: receiptReply]
@@ -541,9 +548,20 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         }
     }
 
-    private static func ownedTabReceiptCommand(from object: Any) -> OwnedTabReceiptCommand? {
-        guard let value = object as? [String: Any],
-              value["kind"] as? String == "claudeOwnedProviderTabV2ReceiptCommand",
+    /// Every command but the load names the provider whose receipt it is about.
+    private static func ownedTabReceiptCommand(
+        from object: Any
+    ) -> (provider: BrowserUsageProvider?, command: OwnedTabReceiptCommand)? {
+        guard var value = object as? [String: Any] else { return nil }
+        let named = value.removeValue(forKey: "provider")
+        let provider = (named as? String).flatMap(BrowserUsageProvider.init(rawValue:))
+        guard let command = ownedTabReceiptCommand(fields: value) else { return nil }
+        if case .load = command { return named == nil ? (nil, command) : nil }
+        return provider.map { ($0, command) }
+    }
+
+    private static func ownedTabReceiptCommand(fields value: [String: Any]) -> OwnedTabReceiptCommand? {
+        guard value["kind"] as? String == "claudeOwnedProviderTabV2ReceiptCommand",
               value["schemaVersion"] as? Int == ClaudeBrowserOwnedTabReceipt.schemaVersion,
               let action = value["action"] as? String
         else { return nil }
@@ -681,8 +699,39 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         return tabID >= 0
     }
 
+    /// One provider's receipt as the page gets it, or nil when there is none.
+    /// One that cannot be read is named without its fields: it holds back that
+    /// provider alone.
+    private static func ownedTabReceiptReply(
+        for provider: BrowserUsageProvider,
+        generation: String,
+        endpoint: ClaudeBrowserFileHandoffEndpoint
+    ) -> [String: Any]? {
+        var reply: [String: Any] = ["provider": provider.rawValue]
+        do {
+            try ClaudeBrowserOwnedTabReceiptStore.discardExpiredForeignReceipt(
+                currentGenerationID: generation, provider: provider, endpoint: endpoint
+            )
+            guard let receipt = try ClaudeBrowserOwnedTabReceiptStore.load(
+                provider: provider, endpoint: endpoint
+            ) else { return nil }
+            reply["schemaVersion"] = receipt.schemaVersion
+            reply["requestID"] = receipt.requestID
+            reply["runtimeGenerationID"] = receipt.runtimeGenerationID
+            reply["ownershipNonceDigest"] = receipt.ownershipNonceDigest
+            reply["createdAt"] = receipt.createdAt
+            reply["expiresAt"] = receipt.expiresAt
+            reply["lifecycleState"] = receipt.lifecycleState.rawValue
+            reply["revision"] = receipt.revision
+            reply["providerCandidateTabID"] = receipt.providerCandidateTabID
+            reply["providerOwnedTabID"] = receipt.providerOwnedTabID
+        } catch {}
+        return reply
+    }
+
     private static func handleOwnedTabReceiptCommand(
         _ command: OwnedTabReceiptCommand,
+        provider: BrowserUsageProvider?,
         runtime: SignedRuntimeIdentity
     ) -> [String: Any]? {
         guard let endpoint = ownedTabEndpoint(for: runtime) else {
@@ -694,36 +743,22 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                 guard currentGenerationID == runtime.runtimeGenerationID else {
                     return ["ok": false]
                 }
-                try ClaudeBrowserOwnedTabReceiptStore.discardExpiredForeignReceipt(
-                    currentGenerationID: currentGenerationID,
-                    endpoint: endpoint
+                // The one file companions up to 0.15.11 shared: nothing here
+                // reads or waits for it, and it goes once it has expired.
+                _ = try? ClaudeBrowserOwnedTabReceiptStore.discardExpiredForeignReceipt(
+                    currentGenerationID: currentGenerationID, endpoint: endpoint
                 )
-                guard let receipt = try ClaudeBrowserOwnedTabReceiptStore.load(
-                    endpoint: endpoint
-                ) else { return ["ok": true, "found": false] }
                 return [
                     "ok": true,
-                    "found": true,
-                    "schemaVersion": receipt.schemaVersion,
-                    "requestID": receipt.requestID,
-                    "runtimeGenerationID": receipt.runtimeGenerationID,
-                    "ownershipNonceDigest": receipt.ownershipNonceDigest,
-                    "createdAt": receipt.createdAt,
-                    "expiresAt": receipt.expiresAt,
-                    "lifecycleState": receipt.lifecycleState.rawValue,
-                    "revision": receipt.revision,
-                ].merging(
-                    receipt.providerCandidateTabID.map {
-                        ["providerCandidateTabID": $0]
-                    } ?? [:]
-                ) { current, _ in current }.merging(
-                    receipt.providerOwnedTabID.map { ["providerOwnedTabID": $0] } ?? [:]
-                ) { current, _ in current }
+                    "receipts": BrowserUsageProvider.allCases.compactMap {
+                        ownedTabReceiptReply(for: $0, generation: currentGenerationID, endpoint: endpoint)
+                    },
+                ]
             case let .save(receipt):
                 guard receipt.runtimeGenerationID == runtime.runtimeGenerationID else {
                     return ["ok": false]
                 }
-                try ClaudeBrowserOwnedTabReceiptStore.save(receipt, endpoint: endpoint)
+                try ClaudeBrowserOwnedTabReceiptStore.save(receipt, provider: provider, endpoint: endpoint)
                 return ["ok": true, "revision": receipt.revision]
             case let .bindCandidate(
                 requestID, generation, digest, expectedRevision, candidateTabID
@@ -735,6 +770,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                         ownershipNonceDigest: digest,
                         expectedRevision: expectedRevision,
                         providerCandidateTabID: candidateTabID,
+                        provider: provider,
                         endpoint: endpoint
                       )
                 else { return ["ok": false] }
@@ -753,6 +789,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                         nextState: nextState,
                         providerCandidateTabID: candidateTabID,
                         providerOwnedTabID: ownedTabID,
+                        provider: provider,
                         endpoint: endpoint
                       )
                 else { return ["ok": false] }
@@ -770,6 +807,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
                         ownershipNonceDigest: digest,
                         expectedRevision: expectedRevision,
                         terminalState: terminalState,
+                        provider: provider,
                         endpoint: endpoint
                     ),
                 ]

@@ -8,61 +8,29 @@ struct AUVInstallNoticeTests {
     @Test("Where AUV runs from decides the notice")
     func location() {
         let home = "/Users/someone"
-        #expect(AUVInstallNotice.location(bundlePath: "/Applications/UMA.app", homeDirectory: home,
+        #expect(AUVInstallPlace.location(bundlePath: "/Applications/UMA.app", homeDirectory: home,
                                           isOnReadOnlyVolume: false) == .applications)
-        #expect(AUVInstallNotice.location(bundlePath: "\(home)/Applications/UMA.app", homeDirectory: home,
+        #expect(AUVInstallPlace.location(bundlePath: "\(home)/Applications/UMA.app", homeDirectory: home,
                                           isOnReadOnlyVolume: false) == .applications)
-        #expect(AUVInstallNotice.location(bundlePath: "/Volumes/AUV 0.18.9/UMA.app", homeDirectory: home,
+        #expect(AUVInstallPlace.location(bundlePath: "/Volumes/AUV 0.18.9/UMA.app", homeDirectory: home,
                                           isOnReadOnlyVolume: true) == .diskImageOrTemporary)
-        #expect(AUVInstallNotice.location(
+        #expect(AUVInstallPlace.location(
             bundlePath: "/private/var/folders/x/T/AppTranslocation/ABC/d/UMA.app", homeDirectory: home,
             isOnReadOnlyVolume: false) == .diskImageOrTemporary)
         // A development build or a copy left in Downloads stays quiet.
-        #expect(AUVInstallNotice.location(bundlePath: "\(home)/Downloads/UMA.app", homeDirectory: home,
+        #expect(AUVInstallPlace.location(bundlePath: "\(home)/Downloads/UMA.app", homeDirectory: home,
                                           isOnReadOnlyVolume: false) == .elsewhere)
     }
 
-    @Test("Installed is said once per build; not installed is said every time")
-    func decide() {
-        let key = "0.18.9 (2026111507)"
-        #expect(AUVInstallNotice.decide(location: .applications, version: "0.18.9", versionKey: key,
-                                        lastNoticedKey: nil) == .installed(version: "0.18.9"))
-        #expect(AUVInstallNotice.decide(location: .applications, version: "0.18.9", versionKey: key,
-                                        lastNoticedKey: "0.18.8 (2026111506)") == .installed(version: "0.18.9"))
-        #expect(AUVInstallNotice.decide(location: .applications, version: "0.18.9", versionKey: key,
-                                        lastNoticedKey: key) == nil)
-        #expect(AUVInstallNotice.decide(location: .diskImageOrTemporary, version: "0.18.9", versionKey: key,
-                                        lastNoticedKey: key) == .notInstalled)
-        #expect(AUVInstallNotice.decide(location: .elsewhere, version: "0.18.9", versionKey: key,
-                                        lastNoticedKey: nil) == nil)
-    }
-
-    @Test("Both notices read in both languages")
-    func copy() {
-        for language in [AppLanguage.english, .simplifiedChinese] {
-            for notice in [AUVInstallNotice.installed(version: "0.18.9"), .notInstalled] {
-                #expect(!notice.title(language).isEmpty)
-                #expect(!notice.message(language, installerMounted: false).isEmpty)
-            }
-            #expect(AUVInstallNotice.installed(version: "0.18.9").message(language, installerMounted: true)
-                .count > AUVInstallNotice.installed(version: "0.18.9").message(language, installerMounted: false).count)
-        }
-        #expect(AUVInstallNotice.installed(version: "0.18.9").title(.simplifiedChinese) == "AUV 0.18.9 已安装")
-    }
-
-    @Test("The notice is shown from the run loop, and Quit goes through the run loop")
-    func presenterAvoidsMainQueueBlocks() throws {
-        // A modal alert inside a main-queue block deadlocked Quit in build
-        // 2026111507: termination waits for a main-actor task that cannot run.
+    @Test("Installing raises no alert of AUV's own")
+    func installsWithoutAlerts() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let source = try String(
-            contentsOf: root.appendingPathComponent("Sources/CodexUsageUI/Services/AUVInstallNotice.swift"),
-            encoding: .utf8)
-        #expect(!source.contains("DispatchQueue.main"))
-        #expect(source.contains("RunLoop.main.add(timer, forMode: .common)"))
-        #expect(!source.contains("NSApp.terminate(nil)"))
-        #expect(source.contains("NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)"))
+        for file in ["Sources/CodexUsageUI/Services/AUVInstallNotice.swift", "Sources/CodexUsageMonitor/App/CodexUsageMonitorApp.swift",
+                     "Sources/CodexUsageUI/Stores/AUVSetupGuide.swift", "Sources/CodexUsageUI/Stores/AUVSetupGuideLive.swift"] {
+            let source = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
+            #expect(!source.contains("NSAlert") && !source.contains("runModal"), "\(file)")
+        }
     }
 
     @Test("Five quick clicks play the welcome sound once")
@@ -105,6 +73,33 @@ struct AUVInstallNoticeTests {
         }
         #expect(AUVWelcomeSound.data(.english, style: .standard) == AUVWelcomeSoundData.en)
         #expect(AUVWelcomeSound.data(.simplifiedChinese, style: .standard) == AUVWelcomeSoundData.zh)
+    }
+
+    @Test("Choosing a look plays one short note of its own; Brutalist is 40 % quieter")
+    @MainActor
+    func lookNotes() throws {
+        for style in AUVWelcomeSound.Style.allCases {
+            let note = try #require(NSSound(data: AUVWelcomeSound.note(style)))
+            #expect(note.duration > 0.5 && note.duration < 3.5)
+        }
+        #expect(AUVWelcomeSound.volume(.brutalist) == 0.6 && AUVWelcomeSound.volume(.standard) == 1 && AUVWelcomeSound.volume(.wabiSabi) == 1)
+    }
+
+    @Test("The copy on the disk opens the AUV in Applications only once that is whole and not older")
+    func diskCopyFindsTheInstalledOne() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("auv-disk-copy-\(UUID().uuidString)", isDirectory: true)
+        defer { try? files.removeItem(at: root) }
+        let folders = [root.appendingPathComponent("a", isDirectory: true), root.appendingPathComponent("b", isDirectory: true)]
+        func found(_ build: Int, isWhole: Bool = true) -> URL? { AUVDiskCopy.installed(atLeast: build, in: folders, isGenuine: { _ in isWhole }) }
+        #expect(found(5) == nil)
+        let app = folders[1].appendingPathComponent("AUV.app", isDirectory: true)
+        try files.createDirectory(at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        #expect(found(5) == nil, "still being copied")
+        try (["CFBundleVersion": "5"] as NSDictionary).write(to: app.appendingPathComponent("Contents/Info.plist"))
+        #expect(found(5, isWhole: false) == nil)
+        #expect(found(5) == app && found(4) == app)
+        #expect(found(6) == nil, "an old one is not what the person is installing")
     }
 
     @Test("AUV.app in Applications retires an old UMA.app of the same identity, and only that")

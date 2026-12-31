@@ -1,8 +1,9 @@
 {
   "manifest_version": 2,
-  "name": "AUV Browser Companion for Claude",
+  "name": "AUV",
+  "default_locale": "en",
   "version": "1.4.0",
-  "description": "Sends normalized Claude plan-limit percentages from the exact official Usage route to AUV.",
+  "description": "__MSG_description__",
   "permissions": [
     "nativeMessaging",
     "https://claude.ai/new*",
@@ -22,7 +23,7 @@
     "512": "icons/extension-512.png"
   },
   "browser_action": {
-    "default_title": "AUV — syncs Claude usage automatically",
+    "default_title": "AUV",
     "default_icon": {
       "16": "icons/toolbar-16.png",
       "19": "icons/toolbar-19.png",

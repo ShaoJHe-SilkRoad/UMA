@@ -16,10 +16,12 @@ struct AUVThemedCard: View {
     @ObservedObject private var turns = AUVThemeTurns.shared
     @Environment(\.auvThemeCheers) private var cheers
     @Environment(\.auvThemeTurns) private var changes
+    @Environment(\.auvThemeSecond) private var second
     @Environment(\.auvThemeMoves) private var moves
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.auvThemeCardGround) private var ground
+    @Environment(\.auvPortraitIsShown) private var isShownLarge
     @Environment(\.auvThemeScheme) private var scheme
 
     var body: some View {
@@ -33,6 +35,7 @@ struct AUVThemedCard: View {
         var scene = AUVThemeScene(theme: theme, size: size)
         let isDark = theme.shade == .dark || (theme.shade == .system && scheme ?? (colorScheme == .dark))
         if theme.inks(isDark).ground.isEmpty, let ground { scene.theme.groundColor = ground.hex }
+        if isShownLarge { scene.theme.showsCharacter = false }
         scene.providerID = providerID
         scene.showsLogo = showsLogo
         scene.trouble = .init(statusColor: statusColor, isDark: colorScheme == .dark)
@@ -41,7 +44,8 @@ struct AUVThemedCard: View {
         scene.resetIsTime = reading.lead == .fiveHour || reading.lead == .sevenDay
         scene.secondReset = secondaryText
         scene.take(reading, moment, cheers: cheers || cheer.holds(providerID),
-                   turn: changes && moves && !reduceMotion && theme.moves && theme.showsCharacter ? { turns.state(providerID) } : nil)
+                   turn: changes && moves && !reduceMotion && theme.moves && scene.theme.showsCharacter ? { turns.state(providerID) } : nil,
+                   info: AUVThemeStore.shared.info(theme.art), second: second)
         return scene
     }
 }
@@ -62,6 +66,7 @@ struct AUVThemedCapsule: View {
     @ObservedObject private var turns = AUVThemeTurns.shared
     @Environment(\.auvThemeCheers) private var cheers
     @Environment(\.auvThemeTurns) private var changes
+    @Environment(\.auvThemeSecond) private var second
     @Environment(\.auvThemeMoves) private var moves
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -73,14 +78,15 @@ struct AUVThemedCapsule: View {
         scene.showsLevel = showsLevel
         scene.trouble = .init(statusColor: statusColor, isDark: colorScheme == .dark)
         scene.take(reading, moment, cheers: cheers || cheer.holds(providerID),
-                   turn: changes && moves && !reduceMotion && theme.moves && theme.showsCharacter ? { turns.state(providerID) } : nil)
+                   turn: changes && moves && !reduceMotion && theme.moves && theme.showsCharacter ? { turns.state(providerID) } : nil,
+                   info: AUVThemeStore.shared.info(theme.art), second: second)
         scene.value = value
         return AUVThemePicture(scene: scene)
     }
 }
 
 extension AUVThemeScene {
-    mutating func take(_ reading: UsageGaugeReading, _ moment: UsageGaugeMoment?, cheers: Bool = false, turn: (() -> Int)? = nil) {
+    mutating func take(_ reading: UsageGaugeReading, _ moment: UsageGaugeMoment?, cheers: Bool = false, turn: (() -> Int)? = nil, info: AUVThemeShelf.Info? = nil, second: Bool = false) {
         value = reading.primaryValueText
         unit = reading.lead == .unlimited ? "API" : reading.primaryLabel
         week = reading.secondaryValueText
@@ -89,9 +95,9 @@ extension AUVThemeScene {
         tier = reading.primaryTier
         weekTier = reading.barTier
         isSingle = reading.lead == .sevenDay || reading.lead == .unlimited || reading.lead == .unavailable
-        var asked = false
-        pose = Self.pose(reading, cheers: cheers, turn: turn.map { turn in { asked = true; return turn() } })
-        turns = asked
+        let pick = Self.pick(reading, cheers: cheers, turn: turn, info: info)
+        (pose, version, turns) = (pick.state, pick.version, pick.turns)
+        if turn == nil, second, info?.hasTwo(pose) == true { version = 1 }
         if let moment, moment.isRefill {
             heat = moment.heat
             seconds = moment.seconds
@@ -101,16 +107,27 @@ extension AUVThemeScene {
     /// Plenty, half, nearly out, as the colours divide them; cheering only
     /// from the reading that filled it up to the next. With `turn` the two calm
     /// ones take turns while there is plenty.
-    static func pose(_ reading: UsageGaugeReading, cheers: Bool = false, turn: (() -> Int)? = nil) -> Int {
-        if cheers, !reading.isOutdated, reading.lead != .unavailable { return 3 }
-        let turn = reading.isOutdated ? nil : turn
+    static func pick(_ reading: UsageGaugeReading, cheers: Bool = false, turn: (() -> Int)? = nil, info: AUVThemeShelf.Info? = nil) -> AUVThemeShelf.Info.Pick {
+        let now = state(reading, cheers: cheers)
+        return (info ?? .init()).pick(now.state, isCalm: now.isCalm, turn: reading.isOutdated ? nil : turn)
+    }
+
+    /// Of one agent in a list; with nothing known, the calm face.
+    static func state(_ provider: ProviderProductState, _ language: AppLanguage) -> Int {
+        guard let reading = UsageGaugeReading.from(provider: provider, language: language), !reading.isOutdated else { return 0 }
+        return state(reading).state
+    }
+
+    /// By the reading alone; calm is one with enough left to change about.
+    static func state(_ reading: UsageGaugeReading, cheers: Bool = false) -> (state: Int, isCalm: Bool) {
+        if cheers, !reading.isOutdated, reading.lead != .unavailable { return (3, false) }
         switch reading.lead {
-        case .unlimited: return turn?() ?? 0
-        case .unavailable: return 2
+        case .unlimited: return (0, true)
+        case .unavailable: return (2, false)
         case .fiveHour, .sevenDay, .credits:
-            guard let percent = reading.primary?.remainingPercent else { return reading.creditsAreLow ? 2 : turn?() ?? 0 }
-            if percent >= AUVThemeTurns.least, let turn { return turn() }
-            return percent > 50 ? 0 : percent >= 20 ? 1 : 2
+            guard let percent = reading.primary?.remainingPercent else { return reading.creditsAreLow ? (2, false) : (0, true) }
+            // What is shown as 0% is nothing.
+            return (percent > 50 ? 0 : percent >= 20 ? 1 : percent < 0.5 ? 4 : 2, percent >= AUVThemeTurns.least)
         }
     }
 }
@@ -290,18 +307,19 @@ enum AUVThemePictures {
         return parts
     }
 
-    private struct IconKey: Hashable { let art: String; let part: AUVThemeShelf.Part; let turned: Bool; let side: Int }
+    private struct IconKey: Hashable { let art: String; let part: AUVThemeShelf.Part; let place: AUVTheme.Place; let turned: Bool; let side: Int }
     private static var icons: [IconKey: CGImage] = [:]
 
     /// The character's face or the person's own picture, small; nil where the
     /// theme keeps the agent's logo.
-    static func icon(_ theme: AUVTheme, side: Int) -> CGImage? {
+    static func icon(_ theme: AUVTheme, side: Int, state: Int = 0) -> CGImage? {
         let store = AUVThemeStore.shared
         guard side > 0, theme.avatar != .logo, let info = store.info(theme.art) else { return nil }
-        let isFace = theme.avatar == .face, pose = info.pose(0)
+        let isFace = theme.avatar == .face, face = isFace ? info.face(state) : nil, pose = info.pose(0)
         // Before avatars had a picture of their own, the card's icon was used.
-        guard let part: AUVThemeShelf.Part = isFace ? pose.map({ .pose($0) }) : info.hasAvatar == true ? .avatar : info.hasMark ? .mark : nil else { return nil }
-        let key = IconKey(art: theme.art, part: part, turned: isFace && theme.flips != theme.turned[pose ?? 0], side: side)
+        guard let part: AUVThemeShelf.Part = isFace ? face.map({ .face($0) }) ?? pose.map({ .pose($0) }) : info.hasAvatar == true ? .avatar : info.hasMark ? .mark : nil else { return nil }
+        let place = isFace ? theme.place(part) : .init()
+        let key = IconKey(art: theme.art, part: part, place: place, turned: isFace && (face == nil ? theme.isTurned(pose ?? 0) : theme.isTurned(part)), side: side)
         if let known = icons[key] { return known }
         guard let image = store.shelf?.image(theme.art, part), let pixels = AUVThemePixels(side, side) else { return nil }
         let c = pixels.context, full = CGFloat(side)
@@ -310,7 +328,7 @@ enum AUVThemePictures {
         c.interpolationQuality = .high
         // A face fills the circle; the person's own picture is shown whole.
         let whole = CGFloat(max(image.width, image.height))
-        let shown = isFace ? AUVThemeFace.head(image)
+        let shown = isFace ? AUVThemeFace.area(face == nil ? AUVThemeFace.head(image) : AUVThemeFace.outer(image), place)
             : CGRect(x: (CGFloat(image.width) - whole) / 2, y: (CGFloat(image.height) - whole) / 2, width: whole, height: whole)
         let scale = full / shown.width, size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
         c.draw(image, in: CGRect(x: -shown.minX * scale, y: full - size.height + shown.minY * scale, width: size.width, height: size.height))
@@ -326,6 +344,7 @@ enum AUVThemePictures {
         kept = [:]
         icons = [:]
         order = []
+        AUVThemePortraits.forget()
         keptLayers = [:]
         layerOrder = []
         keptParts = [:]

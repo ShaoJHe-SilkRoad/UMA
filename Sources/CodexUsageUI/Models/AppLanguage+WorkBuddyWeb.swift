@@ -11,7 +11,7 @@ extension AppLanguage {
     var workBuddyWebQuotaScope: String {
         self == .english
             ? "WorkBuddy and CodeBuddy share one account and one credit pool. The card shows every credit you can spend now, including purchased and reward credits, and when your plan's credits are next topped up."
-            : "WorkBuddy 与 CodeBuddy 共用一个账号和积分池。卡片显示你现在能用的全部积分（含购买积分和奖励积分），以及套餐积分下次刷新的时间。"
+            : "WorkBuddy 与 CodeBuddy 共用一个账号和积分池。卡片显示您现在能用的全部积分（含购买积分和奖励积分），以及套餐积分下次刷新的时间。"
     }
 
     var workBuddyWebPrivacySummary: String {

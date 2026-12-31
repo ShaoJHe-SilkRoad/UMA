@@ -331,7 +331,7 @@ public struct AgentGlanceRow: View {
                 Capsule().fill(ink.opacity(selected && page == nil ? 0.7 : 0)).frame(width: 2, height: 14)
             }
             AUVThemedLogo(providerID: provider.id.rawValue, tint: inverted ? textColor : gaugeLogoColor,
-                          isWell: AgentGlancePresentationPolicy.status(for: provider) == .connected, diameter: 18, faceDiameter: 22)
+                          isWell: AgentGlancePresentationPolicy.status(for: provider) == .connected, diameter: 18, faceDiameter: 22, state: AUVThemeScene.state(provider, language))
                 .frame(width: 18, height: 18)
                 .accessibilityHidden(true)
             Text(displayName)
@@ -617,7 +617,7 @@ public struct AgentGlanceRow: View {
 
     private var providerMark: some View {
         AUVThemedLogo(providerID: provider.id.rawValue, tint: statusColor,
-                      isWell: AgentGlancePresentationPolicy.status(for: provider) == .connected, diameter: style == .mainList ? 22 : 24)
+                      isWell: AgentGlancePresentationPolicy.status(for: provider) == .connected, diameter: style == .mainList ? 22 : 24, state: AUVThemeScene.state(provider, language))
         .overlay(alignment: .bottomTrailing) {
             Circle()
                 .fill(statusColor)
@@ -1003,6 +1003,8 @@ public struct AgentWorkspaceSurface: View {
     private let claudeAccuracySync: () -> Void
     private let referenceDate: Date?
     @State private var showingClaudeConsent = false
+    @ObservedObject private var themes = AUVThemeStore.shared
+    @Environment(\.auvPortraitIsShown) private var portraitIsAside
 
     public init(
         store: UsageStore,
@@ -1030,38 +1032,59 @@ public struct AgentWorkspaceSurface: View {
 
     public var body: some View {
         GeometryReader { geometry in
+            let wanted = AUVThemePortraits.place(providerID.rawValue), poster = pageGauge == nil ? nil : wanted.poster
+            // Without a reading there is no figure to make a poster of.
+            let place = wanted.poster != nil && poster == nil ? .top : AUVThemePortraitPlan.place(wanted, width: geometry.size.width)
+            let most = place == .back ? AUVThemePortraitPlan.column(geometry.size.width) : Self.maxContentWidth
+            let content = min(most, geometry.size.width - AgentWorkspaceLayoutPolicy.horizontalPadding * 2
+                              - (AUVLook.current == .wabiSabi && page == nil ? 76 : 0))
             ScrollView {
+                if let poster, let pageGauge {
+                    posterHead(poster, pageGauge, geometry.size)
+                }
                 VStack(alignment: .leading, spacing: AUVShape.cardSpacing) {
-                    header
-                    if providerID != .codex { claudeActionCallout }
-                    if providerID == .claude { claudeAccountCallout }
+                    if poster != nil {
+                        EmptyView()
+                    } else if place == .top {
+                        portraitHead(width: content)
+                    } else {
+                        header
+                    }
+                    if poster == nil { callouts }
                     // One way to show the remaining share on this page: the
                     // usage card. Without a reading, the module says why.
                     if let gauge = pageGauge {
-                        pageGaugeCard(gauge, width: min(Self.maxContentWidth, geometry.size.width
-                                      - AgentWorkspaceLayoutPolicy.horizontalPadding * 2
-                                      - (AUVLook.current == .wabiSabi ? 76 : 0)))
+                        if place != .top, poster == nil { pageGaugeCard(gauge, width: content) }
                     } else {
                         usageModule
                     }
                     if providerID == .codex {
-                        codexDashboard(for: geometry.size.width)
+                        codexDashboard(isShort: showsFacts(geometry.size, poster), for: place == .back ? content : geometry.size.width)
                     } else {
-                        standardWorkspace(for: geometry.size.width)
+                        standardWorkspace(isShort: showsFacts(geometry.size, poster), for: place == .back ? content : geometry.size.width)
                     }
                     settingsModule
                 }
                 // One column; on a very wide window it stops at 760 pt and
                 // centres, so a value stays near its label. Wabi-sabi keeps
                 // it to the left, with a wide quiet margin on the right.
-                .frame(maxWidth: Self.maxContentWidth)
-                .frame(maxWidth: .infinity, alignment: AUVLook.current == .wabiSabi ? .leading : .center)
+                .frame(maxWidth: most)
+                .frame(maxWidth: .infinity, alignment: AUVLook.current == .wabiSabi || place == .back ? .leading : .center)
                 .padding(.horizontal, AgentWorkspaceLayoutPolicy.horizontalPadding)
                 // Wabi-sabi: a deeper margin on both sides, widest on the right.
                 .padding(.leading, AUVLook.current == .wabiSabi ? 20 : 0)
                 .padding(.trailing, AUVLook.current == .wabiSabi ? 56 : 0)
                 .padding(.vertical, AUVLook.current == .wabiSabi ? 30 : 18)
             }
+            // Beside the modules, and still there when they are scrolled.
+            .background(alignment: .bottomTrailing) {
+                if place == .back {
+                    let room = geometry.size.width - content - AgentWorkspaceLayoutPolicy.horizontalPadding - 10
+                    AUVThemePortrait(providerID: providerID.rawValue, reading: pageGauge,
+                                     size: CGSize(width: room, height: AUVThemePortraitPlan.behind(geometry.size.height, providerID.rawValue)), looksBack: true)
+                }
+            }
+            .environment(\.auvPortraitIsShown, portraitIsAside || place == .top || place == .back)
         }
         .background(AUVThemeCanvas())
         .environment(\.auvCardOnCanvas, true)
@@ -1088,17 +1111,17 @@ public struct AgentWorkspaceSurface: View {
     }
 
     /// One column: the connection, then the cost estimate below it when on.
-    @ViewBuilder private func standardWorkspace(for width: CGFloat) -> some View {
+    @ViewBuilder private func standardWorkspace(isShort: Bool, for width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: AgentWorkspaceLayoutPolicy.moduleSpacing) {
             if providerID == .libTV { LibTVWorkspaceModule(language: store.language) }
-            connectionModule
+            if !isShort || hasMoreToSay { connectionModule(isShort: isShort) }
             if showsAPICostCard, localCostEstimate != nil { localCostModule }
         }
     }
 
     /// Below the usage card: account metrics, the dated trend, and the
     /// connection with recent local activity folded into it.
-    private func codexDashboard(for width: CGFloat) -> some View {
+    private func codexDashboard(isShort: Bool, for width: CGFloat) -> some View {
         // Wabi-sabi has no boxes, so only space separates the modules: the
         // same breath as between every other module on the page.
         VStack(alignment: .leading,
@@ -1107,7 +1130,7 @@ public struct AgentWorkspaceSurface: View {
             // The trend only when there are days to draw; otherwise the
             // connection module says so in one row.
             if hasDailyHistory { trendGapCard }
-            connectionModule
+            connectionModule(isShort: isShort)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("uma.agent.codex.dashboard")
@@ -1557,13 +1580,89 @@ public struct AgentWorkspaceSurface: View {
         }
     }
 
+    /// Name, usage and the character in one: the card gives up the width the
+    /// character stands on, and the modules follow at once.
+    private func portraitHead(width: CGFloat) -> some View {
+        let tall = AUVThemePortraitPlan.tallest - 14, wide = min(tall, (width * 0.42).rounded())
+        return HStack(alignment: .bottom, spacing: 10) {
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 0)
+                header
+                Spacer(minLength: 0)
+                if let gauge = pageGauge { pageGaugeCard(gauge, width: width - wide - 10) }
+            }
+            .frame(width: width - wide - 10)
+            AUVThemePortrait(providerID: providerID.rawValue, reading: pageGauge, size: CGSize(width: wide, height: tall), looksBack: true)
+        }
+        .frame(height: tall)
+        .environment(\.auvPortraitIsShown, true)
+    }
+
+    @ViewBuilder private var callouts: some View {
+        if providerID != .codex { claudeActionCallout }
+        if providerID == .claude { claudeAccountCallout }
+    }
+
+    /// What a poster says at its foot, so that the module below need not.
+    private func showsFacts(_ page: CGSize, _ style: AUVPosterStyle?) -> Bool { style.map { !$0.isWhole } == true && page.width >= 560 && page.height >= 500 }
+
+    /// The other agents with a reading, in the order they are listed, from
+    /// the one after this.
+    private var posterOthers: [AUVPosterPage.Other] {
+        let all = store.orderedWorkspaceProviders, at = all.firstIndex { $0.id == providerID } ?? 0
+        return (all[at...] + all[..<at]).compactMap { provider in
+            guard provider.id != providerID, let reading = UsageGaugeReading.from(provider: provider, language: store.language), reading.lead != .unavailable else { return nil }
+            return .init(providerID: provider.id.rawValue, reading: reading, words: .init(reading, name: provider.id.displayName(in: store.language), language: store.language))
+        }
+    }
+
+    /// The page as a poster. The next module looks out from under it, so
+    /// that one sees there is more.
+    private func posterHead(_ style: AUVPosterStyle, _ gauge: UsageGaugeReading, _ page: CGSize) -> some View {
+        let tall = max(400, page.height - 62)
+        return VStack(spacing: 0) {
+            VStack(spacing: 10) { callouts }
+                .frame(maxWidth: Self.maxContentWidth)
+                .padding(.horizontal, AgentWorkspaceLayoutPolicy.horizontalPadding)
+            AUVPosterPage(style: style, providerID: providerID.rawValue, reading: gauge,
+                          words: .init(gauge, name: providerID.displayName(in: store.language), language: store.language), tall: tall, others: style == .versus ? posterOthers : [])
+                .overlay(alignment: .bottomLeading) {
+                    if showsFacts(page, style) {
+                        VStack(spacing: 6) {
+                            HStack(spacing: 6) {
+                                Circle().fill(workspaceLogoColor).frame(width: 7, height: 7).accessibilityHidden(true)
+                                factRow(localized("Status", "状态"), provider?.lastReadFailed == true ? localized("Couldn't read", "读取失败") : connectionLabel)
+                            }
+                            factRow(localized("Source", "来源"), sourceLabel)
+                            if let capturedAt = provider?.capturedAt { factRow(localized("Updated", "更新于"), relativeUpdateDescription(since: capturedAt)) }
+                        }
+                        .font(AUVType.secondary)
+                        .frame(width: min(250, max(172, page.width * (style == .double ? 0.34 : style == .big ? 0.23 : 0.32))))
+                        .padding(.leading, max(16, 26 * page.width / 864)).padding(.bottom, 20)
+                    }
+                }
+                .frame(width: page.width, height: tall)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(pageGaugeAccessibilityLabel(gauge, primary: UsageGaugeText.primaryReset(gauge, language: store.language),
+                                                                secondary: UsageGaugeText.secondary(gauge, language: store.language)))
+                .accessibilityIdentifier("uma.agent.poster")
+        }
+    }
+
+    /// Its face is not shown beside the whole character.
+    private var showsHeaderLogo: Bool {
+        let place = AUVThemePortraits.place(providerID.rawValue)
+        guard portraitIsAside || place == .top || place == .back else { return true }
+        return themes.theme(for: providerID.rawValue)?.avatar != .face
+    }
+
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            AUVThemedLogo(providerID: providerID.rawValue, tint: pageLogoColor,
-                          isWell: provider.map { AgentGlancePresentationPolicy.status(for: $0) == .connected } ?? false, diameter: 30, faceDiameter: 44)
+            if showsHeaderLogo { AUVThemedLogo(providerID: providerID.rawValue, tint: pageLogoColor,
+                          isWell: provider.map { AgentGlancePresentationPolicy.status(for: $0) == .connected } ?? false, diameter: 30, faceDiameter: 44, state: pageGauge.map { AUVThemeScene.state($0).state } ?? 0)
                 // Level with the two lines as they are seen, from capital to baseline.
                 .alignmentGuide(VerticalAlignment.center) { $0[VerticalAlignment.center] - 1.5 }
-                .accessibilityHidden(true)
+                .accessibilityHidden(true) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(providerID.displayName(in: store.language))
                     .font(AUVLookType.display(22, standard: .system(size: 22, weight: .semibold)))
@@ -1759,22 +1858,30 @@ public struct AgentWorkspaceSurface: View {
         }
     }
 
-    private var connectionModule: some View {
+    /// Anything about the connection beyond what a poster says at its foot.
+    private var hasMoreToSay: Bool {
+        providerID == .claude || provider?.freshness != .fresh || provider?.diagnosticReason != nil || pageGauge?.lead == .sevenDay
+    }
+
+    /// `isShort` leaves out what the poster above has said.
+    private func connectionModule(isShort: Bool) -> some View {
         module(localized("Connection & Source", "连接与来源"), systemImage: "link") {
             VStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Circle().fill(workspaceLogoColor).frame(width: 7, height: 7)
-                        .accessibilityHidden(true)
-                    // The line under the name already says since when.
-                    factRow(localized("Status", "状态"), provider?.lastReadFailed == true
-                        ? localized("Couldn't read", "读取失败") : connectionLabel)
+                if !isShort {
+                    HStack(spacing: 6) {
+                        Circle().fill(workspaceLogoColor).frame(width: 7, height: 7)
+                            .accessibilityHidden(true)
+                        // The line under the name already says since when.
+                        factRow(localized("Status", "状态"), provider?.lastReadFailed == true
+                            ? localized("Couldn't read", "读取失败") : connectionLabel)
+                    }
+                    factRow(localized("Source", "来源"), sourceLabel)
                 }
-                factRow(localized("Source", "来源"), sourceLabel)
                 // Only when the reading is not current: "current" says nothing.
                 if provider?.freshness != .fresh {
                     factRow(localized("Freshness", "新鲜度"), freshnessLabel)
                 }
-                if let capturedAt = provider?.capturedAt {
+                if !isShort, let capturedAt = provider?.capturedAt {
                     HStack {
                         Text(localized("Updated", "更新于")).foregroundStyle(.secondary)
                         Spacer()
@@ -2244,8 +2351,8 @@ final class GlobalSettingsViewModel: ObservableObject {
         preferences.set(value.rawValue, for: UMAApplicationPreferenceKeys.look)
         ownLook = false
         preferences.set(false, for: UMAApplicationPreferenceKeys.ownLook)
-        // Each look has its own welcome sound; choosing one plays it.
-        AUVWelcomeSound.play(language, style: AUVWelcomeSound.Style(rawValue: value.rawValue))
+        // Each look has its own sound; choosing one plays a note of it.
+        if let style = AUVWelcomeSound.Style(rawValue: value.rawValue) { AUVWelcomeSound.playNote(style) }
     }
 
     func setMenuBarShowsRemaining(_ value: Bool) {
@@ -2722,6 +2829,7 @@ public enum GlobalSettingsPane: String, CaseIterable, Identifiable, Sendable {
     case desktopWizard = "Desktop Wizard"
     // A made-up situation, played on the Desktop Assistant.
     case simulator = "Simulator"
+    case update = "Software Update"
     case privacy = "Privacy & Data"
     // Sectorium's settings are on the Sectorium tab, beside the drive they act
     // on; a second copy here ran on its own store and never saw that drive.
@@ -2742,6 +2850,7 @@ public struct GlobalSettingsSurface: View {
     @StateObject private var model: GlobalSettingsViewModel
     @ObservedObject private var notifications = AUVBreakNotifications.shared
     @ObservedObject private var usageBrowser = UsageBrowserModel.shared
+    @State private var showsNotice = false
     private let store: UsageStore
     private let geminiSettings: GeminiSettingsModel?
     private let agentReconnection: (any AgentReconnecting)?
@@ -2782,7 +2891,7 @@ public struct GlobalSettingsSurface: View {
                     groups: [
                         (localized("This Mac", "这台 Mac"), [.refresh, .browser, .menuBar, .desktopWizard, .simulator]),
                         (localized("Universal Settings", "通用设置"), [.general, .look, .agents]),
-                        (localized("About", "关于"), [.privacy]),
+                        (localized("About", "关于"), [.update, .privacy]),
                     ]
                 )
                 .padding(.top, titlebarHeight)
@@ -3170,7 +3279,14 @@ public struct GlobalSettingsSurface: View {
                 SimulatorPane(language: model.language, look: model.ownLook ? nil : model.look) { look in
                     if let look { model.setLook(look) } else { model.setOwnLook() }
                 }
+            case .update:
+                settingsSection("AUV") { AUVUpdateRows(language: model.language) }
             case .privacy:
+                settingsSection(localized("Privacy and Terms", "隐私与使用声明")) {
+                    Button(localized("Show…", "查看…")) { showsNotice = true }
+                        .sheet(isPresented: $showsNotice) { AUVPrivacyNoticeSheet(language: model.language) }
+                        .accessibilityIdentifier("uma.settings.privacy.notice")
+                }
                 settingsSection(localized("What AUV Keeps", "AUV 保留的内容")) {
                     settingFact(
                         localized("Usage data", "用量数据"),
@@ -3236,7 +3352,7 @@ public struct GlobalSettingsSurface: View {
                 )
                 : localized(
                     "AUV sees use only when it refreshes. Turn on Refresh › Refresh automatically, or no time is counted.",
-                    "AUV 刷新时才看得出你在用。请打开“刷新 › 自动刷新”，否则没法计时。"
+                    "AUV 刷新时才看得出您在用。请打开“刷新 › 自动刷新”，否则没法计时。"
                 )
         ) {
             AUVLookMenuPicker(
@@ -3325,6 +3441,7 @@ public struct GlobalSettingsSurface: View {
         case .menuBar: "menubar.rectangle"
         case .desktopWizard: "capsule.fill"
         case .simulator: "play.rectangle.fill"
+        case .update: "arrow.down.circle.fill"
         case .privacy: "hand.raised.fill"
         }
     }
@@ -3339,6 +3456,7 @@ public struct GlobalSettingsSurface: View {
         case .menuBar: localized("Menu Bar", "菜单栏")
         case .desktopWizard: localized("Desktop Assistant", "桌面助手")
         case .simulator: localized("Simulator", "模拟器")
+        case .update: localized("Software Update", "软件更新")
         case .privacy: localized("Privacy & Data", "隐私与数据")
         }
     }

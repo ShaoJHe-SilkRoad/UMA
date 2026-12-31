@@ -51,6 +51,10 @@ export DEVELOPER_DIR="$DEVELOPER_DIR_REQUIRED" SDKROOT="$SDK_REQUIRED"
 swift_env=(/usr/bin/env HOME="$scratch/home" TMPDIR="$scratch/tmp" CLANG_MODULE_CACHE_PATH="$scratch/cache/clang" SWIFTPM_MODULECACHE_OVERRIDE="$scratch/cache/swiftpm")
 swift="$scratch/swift"; pushd "$src" >/dev/null
 swift_options=(--disable-sandbox --disable-keychain --disable-netrc --manifest-cache local --cache-path "$scratch/cache/swiftpm" --config-path "$scratch/config" --security-path "$scratch/security" --sdk "$SDK_REQUIRED" -Xswiftc -sdk -Xswiftc "$SDK_REQUIRED" -Xswiftc -D -Xswiftc UMA_PRODUCTION_RELEASE --scratch-path "$swift")
+# Apple silicon and Intel, as AUV itself: a helper for one of them only leaves
+# the other's Safari without readings.
+readonly ARCHITECTURES=(arm64 x86_64)
+swift_options+=(--arch arm64 --arch x86_64)
 "${swift_env[@]}" /usr/bin/xcrun swift build "${swift_options[@]}" -c release --product UMASafariBridgeHost
 bin="$("${swift_env[@]}" /usr/bin/xcrun swift build "${swift_options[@]}" -c release --show-bin-path)"; popd >/dev/null
 host="$scratch/AUV Safari Bridge.app"; appex="$host/Contents/PlugIns/ClaudeBrowserCompanion.appex"
@@ -58,9 +62,19 @@ mkdir -p "$host/Contents/MacOS" "$host/Contents/Resources" "$appex/Contents/MacO
 install -m 755 "$bin/UMASafariBridgeHost" "$host/Contents/MacOS/UMASafariBridgeHost"
 cp "$src/ProductionSigning/SafariHost/App/Info.plist" "$host/Contents/Info.plist"; cp "$src/ProductionSigning/SafariHost/Extension/Info.plist" "$appex/Contents/Info.plist"
 cp "$host_profile" "$host/Contents/embedded.provisionprofile"; cp "$extension_profile" "$appex/Contents/embedded.provisionprofile"
-"${swift_env[@]}" /usr/bin/xcrun swiftc -sdk "$SDK_REQUIRED" -target arm64-apple-macosx14.0 -application-extension -Xlinker -application_extension -O -parse-as-library -D UMA_PRODUCTION_RELEASE -module-name ClaudeBrowserCompanion -I "$bin" "$handler" "$bin/ClaudeBrowserBridgeProtocol.o" "$bin/ClaudeBrowserNativeHostCore.o" -framework Foundation -framework SafariServices -Xlinker -e -Xlinker _NSExtensionMain -o "$appex/Contents/MacOS/ClaudeBrowserCompanion"
+for arch in "${ARCHITECTURES[@]}"; do
+"${swift_env[@]}" /usr/bin/xcrun swiftc -sdk "$SDK_REQUIRED" -target "$arch-apple-macosx14.0" -application-extension -Xlinker -application_extension -O -parse-as-library -D UMA_PRODUCTION_RELEASE -module-name ClaudeBrowserCompanion -I "$bin" "$handler" "$bin/ClaudeBrowserBridgeProtocol.o" "$bin/ClaudeBrowserNativeHostCore.o" -framework Foundation -framework SafariServices -Xlinker -e -Xlinker _NSExtensionMain -o "$scratch/ClaudeBrowserCompanion-$arch"
+done
+lipo -create "$scratch/ClaudeBrowserCompanion-arm64" "$scratch/ClaudeBrowserCompanion-x86_64" -output "$appex/Contents/MacOS/ClaudeBrowserCompanion"
+for program in "$host/Contents/MacOS/UMASafariBridgeHost" "$appex/Contents/MacOS/ClaudeBrowserCompanion"; do
+  built=" $(lipo -archs "$program") "
+  for arch in "${ARCHITECTURES[@]}"; do [[ "$built" == *" $arch "* ]] || { echo PRODUCTION_ARCHITECTURE_MISSING >&2; exit 1; }; done
+done
 for f in background-core.js claude-usage-extractor.js gemini-usage-extractor.js workbuddy-usage-extractor.js libtv-usage-extractor.js grok-usage-extractor.js jimeng-usage-extractor.js content-script.js sign-in-page.js provider-ownership-v2.js owned-provider-tab-v2-reducer.js; do install -m 644 "$src/BrowserExtension/Shared/$f" "$appex/Contents/Resources/Shared/$f"; done
 install -m 644 "$src/Assets/AppIcon.icns" "$host/Contents/Resources/AppIcon.icns"
+# The setup guide's one page, at the root: its name is what Safari resolves.
+# What Safari's Settings say of the extension, in the Mac's language.
+for d in "$src"/BrowserExtension/Safari/_locales/*/; do l="$(basename "$d")"; mkdir -p "$appex/Contents/Resources/_locales/$l"; install -m 644 "$d/messages.json" "$appex/Contents/Resources/_locales/$l/messages.json"; done
 for f in "$src"/BrowserExtension/Safari/icons/*.png; do install -m 644 "$f" "$appex/Contents/Resources/icons/$(basename "$f")"; done
 cp "$src/BrowserExtension/Safari/manifest.json" "$appex/Contents/Resources/manifest.json"; /usr/bin/ruby -rjson -e 'p=ARGV[0]; j=JSON.parse(File.binread(p)); j["version"]=ARGV[1]; File.binwrite(p,JSON.pretty_generate(j)+"\n")' "$appex/Contents/Resources/manifest.json" "$version"
 /usr/bin/ruby -rjson -e 'j=JSON.parse(File.binread(ARGV[0])); s=Array(j["content_scripts"]); ok=Array(j["permissions"]).sort == ["https://claude.ai/login*","https://claude.ai/new*","https://gemini.google.com/usage*","https://www.workbuddy.cn/login*","https://www.workbuddy.cn/profile/plans-usage*","https://www.liblib.art/calculation*","https://grok.com/dashboard/usage*","https://jimeng.jianying.com/ai-tool/home*","nativeMessaging"].sort && s.length == 7 && Array(s[0]["matches"]) == ["https://claude.ai/new*"] && Array(s[1]["matches"]) == ["https://claude.ai/login*","https://www.workbuddy.cn/login*"] && Array(s[1]["js"]) == ["Shared/sign-in-page.js"] && Array(s[2]["matches"]) == ["https://gemini.google.com/usage*"] && Array(s[3]["matches"]) == ["https://www.workbuddy.cn/profile/plans-usage*"] && Array(s[4]["matches"]) == ["https://www.liblib.art/calculation*"] && Array(s[5]["matches"]) == ["https://grok.com/dashboard/usage*"] && Array(s[6]["matches"]) == ["https://jimeng.jianying.com/ai-tool/home*"] && s.all?{|c| c["all_frames"] == false}; abort "PRODUCTION_MANIFEST_PERMISSION_MISMATCH" unless ok' "$appex/Contents/Resources/manifest.json"
@@ -82,6 +96,9 @@ globalThis.UMA_BROWSER_CONFIG = Object.freeze({
   teamIdentifier: "$TEAM", runtimeGenerationID: "$generation"
 });
 EOF
+# Every script Safari loads is plain ASCII, so the Mac's language can't change how it reads.
+/usr/bin/ruby "$src/script/ascii_extension_scripts.rb" "$appex/Contents/Resources/Shared/"*.js "$appex/Contents/Resources/Safari/"*.js
+if LC_ALL=C /usr/bin/grep -lq '[^ -~[:space:]]' "$appex/Contents/Resources/Shared/"*.js "$appex/Contents/Resources/Safari/"*.js; then echo PRODUCTION_SCRIPT_NOT_ASCII >&2; exit 1; fi
 for loader_contract in 'supportsAutomaticRefresh: true' 'supportsManualAction: false' 'wakeMessageName: "umaClaudeWakeBridge"' 'automaticRefreshMessageName: "umaClaudeAutomaticRefresh"' 'closeOwnedTabMessageName: "umaClaudeCloseOwnedUsageTab"'; do /usr/bin/grep -Fq "$loader_contract" "$appex/Contents/Resources/Safari/background-loader.js"; done
 setv(){ plutil -replace "$2" -string "$3" "$1" 2>/dev/null || plutil -insert "$2" -string "$3" "$1"; }
 for p in "$host/Contents/Info.plist" "$appex/Contents/Info.plist"; do setv "$p" CFBundleShortVersionString "$version"; setv "$p" CFBundleVersion "$build"; setv "$p" UMARuntimeChannel production-safari-host; setv "$p" UMAContainingApplicationIdentifier "$HOST_ID"; setv "$p" UMAExtensionBundleIdentifier "$EXTENSION_ID"; setv "$p" UMATeamIdentifier "$TEAM"; setv "$p" UMARuntimeGenerationID "$generation"; setv "$p" UMAAppVersion "$version"; setv "$p" UMAAppBuild "$build"; setv "$p" UMAExtensionVersion "$version"; setv "$p" UMAExtensionBuild "$build"; setv "$p" UMAAppGroupIdentifier "$APP_GROUP"; done

@@ -17,9 +17,11 @@ struct AUVThemeFigure: Equatable {
     let pace: Double
     /// Nearly out: slower.
     let isTired: Bool
+    /// Slanted round its middle, in degrees, clockwise.
+    var tilt: CGFloat = 0
 
     static func == (a: Self, b: Self) -> Bool {
-        a.id == b.id && a.box == b.box && a.floor == b.floor && a.isTurned == b.isTurned && a.isTired == b.isTired
+        a.id == b.id && a.box == b.box && a.floor == b.floor && a.isTurned == b.isTurned && a.isTired == b.isTired && a.tilt == b.tilt
     }
 }
 
@@ -54,7 +56,12 @@ final class AUVThemeFigureLayer: CALayer {
         skin.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         skin.bounds = body.bounds
         skin.position = CGPoint(x: box.width / 2, y: box.height / 2)
-        skin.transform = figure.isTurned ? CATransform3DMakeScale(-1, 1, 1) : CATransform3DIdentity
+        #if os(macOS)
+        let slant = CATransform3DMakeRotation(-figure.tilt * .pi / 180, 0, 0, 1)
+        #else
+        let slant = CATransform3DMakeRotation(figure.tilt * .pi / 180, 0, 0, 1)
+        #endif
+        skin.transform = figure.isTurned ? CATransform3DScale(slant, -1, 1, 1) : slant
         skin.magnificationFilter = figure.cell > 0 ? .nearest : .linear
         skin.minificationFilter = figure.cell > 0 ? .nearest : .trilinear
         let old = shown

@@ -1584,7 +1584,7 @@ public final class HESectoriumStore: ObservableObject {
         guard volumeRows.contains(where: { $0.id == profileID && $0.canLoad }) else { return }
         loadProgressOverride = service.uncleanRemoval(profileID: profileID) == nil ? nil : .init(
             english: "Loading the development volume… The drive was unplugged without Disconnect last time, so AUV first checks the volume read-only (about 1–2 minutes). macOS then asks for your password or Touch ID to mount it.",
-            chinese: "正在加载开发卷…上次拔盘前没有点“断开”，AUV 先只读检查开发卷（约 1–2 分钟），然后 macOS 会请你输入密码或使用 Touch ID 来挂载。")
+            chinese: "正在加载开发卷…上次拔盘前没有点“断开”，AUV 先只读检查开发卷（约 1–2 分钟），然后 macOS 会请您输入密码或使用 Touch ID 来挂载。")
         SectoriumTimingTrace.shared.begin("Load " + (volumeRows.first { $0.id == profileID }?.profile.name ?? profileID))
         performWorkbench({ $0.startDevelopmentDisk(profileID: profileID, password: password) },
             profileID: profileID, actionKind: .load)

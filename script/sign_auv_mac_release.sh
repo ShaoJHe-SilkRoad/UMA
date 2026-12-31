@@ -7,8 +7,10 @@
 #     and team, which macOS allows only with this profile. Without it, any Mac
 #     that has not installed the profile some other way refuses to launch AUV
 #     ("cannot be opened"), while codesign, spctl and notarization all pass.
-#   - Contents/Library/SafariBridge/AUV Safari Bridge.app: the notarized Bridge
+#   - Contents/Library/SafariBridge/AUV Safari Bridge.zip: the notarized Bridge
 #     build this AUV is pinned to, which AUV installs for Claude's exact sync.
+#     Packed, because macOS takes an app inside an app for one more app, and
+#     Safari can then list its extension twice.
 #
 # Usage:
 #   script/sign_auv_mac_release.sh --rc <uma-0.18-rc-… folder> --version 0.18.6 --build 2026111501 \
@@ -71,8 +73,14 @@ xattr -cr "$app"
 cp "$profile" "$app/Contents/embedded.provisionprofile"
 chmod 644 "$app/Contents/embedded.provisionprofile"
 mkdir -p "$app/Contents/Library/SafariBridge"
-ditto "$bridge_src" "$app/Contents/Library/SafariBridge/AUV Safari Bridge.app"
-codesign --verify --deep --strict "$app/Contents/Library/SafariBridge/AUV Safari Bridge.app"
+bridge_zip="Contents/Library/SafariBridge/AUV Safari Bridge.zip"
+ditto -c -k --keepParent "$bridge_src" "$app/$bridge_zip"
+unpacked="$(mktemp -d)"
+ditto -x -k "$app/$bridge_zip" "$unpacked"
+codesign --verify --deep --strict "$unpacked/AUV Safari Bridge.app"
+xcrun stapler validate "$unpacked/AUV Safari Bridge.app" >/dev/null || { echo "the packed Bridge lost its ticket" >&2; exit 1; }
+rm -rf "$unpacked"
+[[ -z "$(find "$app" -name '*.appex' -print -quit)" ]] || { echo "AUV.app carries an extension macOS could list" >&2; exit 1; }
 
 for helper in ClaudeStatusLineRelay HESectoriumControl AUVChromeBridge; do
   codesign --force --options runtime --timestamp --sign "$IDENTITY" --identifier "$helper" "$app/Contents/Helpers/$helper"
@@ -81,6 +89,10 @@ codesign --force --options runtime --timestamp --sign "$IDENTITY" --identifier c
   "$app/Contents/Helpers/AUVSettings.app"
 codesign --force --options runtime --timestamp --sign "$IDENTITY" --identifier com.silkrd.uma \
   --entitlements "$out/signing-entitlements.plist" "$app"
+# Every account on the Mac may open AUV, not only the one that installed it. The
+# candidate is built readable by its owner alone, and copies keep that.
+chmod -R a+rX "$app"
+[[ -z "$(find "$app" ! -perm -004 -print -quit)" ]] || { echo "part of AUV.app is closed to other accounts" >&2; exit 1; }
 codesign --verify --deep --strict "$app"
 echo "signed $app"
 [[ -z "$test_only" ]] || exit 0
@@ -99,7 +111,9 @@ ditto -x -k "$zip_name" "$check"
 xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;" "$check/AUV.app"
 spctl -a -vv -t exec "$check/AUV.app"
 test -f "$check/AUV.app/Contents/embedded.provisionprofile"
-spctl -a -vv -t exec "$check/AUV.app/Contents/Library/SafariBridge/AUV Safari Bridge.app"
+mkdir "$check/bridge"
+ditto -x -k "$check/AUV.app/$bridge_zip" "$check/bridge"
+spctl -a -vv -t exec "$check/bridge/AUV Safari Bridge.app"
 rm -rf "$check"
 
 # The DMG holds the stapled app and a shortcut to Applications. It is signed,

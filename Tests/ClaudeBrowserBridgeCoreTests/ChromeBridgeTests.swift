@@ -161,6 +161,11 @@ struct ChromeBridgeTests {
                    "companionVersion": "99.0.10", "runtimeGenerationID": generation])
         #expect(ahead.answers.last?.outcome == .companionVerified)
 
+        // The store's copy waits for a review, so an older one still works.
+        let waiting = Harness(connected: false, source: .store)
+        waiting.hello(ChromeBridgeContract.oldestStoreVersion)
+        #expect(waiting.accepted == 1 && waiting.commands.isEmpty)
+
         let behind = Harness(connected: false, source: .store)
         behind.installed = nil
         behind.hello("1.2.9")

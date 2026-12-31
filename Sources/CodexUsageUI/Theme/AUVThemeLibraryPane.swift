@@ -127,6 +127,12 @@ struct AUVThemeLibraryPane: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title(saved)).font(.system(size: 12.5, weight: isOn ? .semibold : .regular)).lineLimit(1)
                     if !saved.author.isEmpty { Text(saved.author).font(AUVType.caption).foregroundStyle(.secondary).lineLimit(1) }
+                    ForEach(saved.credits ?? [], id: \.self) { credit in
+                        let name = AUVThemeCredit(artist: credit.artist).line(zh)
+                        if let link = credit.link { Link(name, destination: link).font(AUVType.caption).lineLimit(1).help(link.absoluteString) }
+                        else if !credit.artist.isEmpty { Text(name).font(AUVType.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        if !credit.terms.isEmpty { Text(credit.terms).font(AUVType.caption).foregroundStyle(.secondary).lineLimit(2) }
+                    }
                 }
                 Spacer(minLength: 0)
                 Menu { actions(saved) } label: { Image(systemName: "ellipsis") }

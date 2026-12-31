@@ -1,16 +1,20 @@
+import ClaudeBrowserBridgeProtocol
+import AppKit
+import ClaudeSafariHostIPC
 import Foundation
+import SwiftUI
 import Testing
 @testable import CodexUsageUI
 
 @Suite("Installing the Safari Bridge AUV carries", .timeLimit(.minutes(1)))
 @MainActor
 struct ClaudeSafariBridgeInstallerTests {
-    nonisolated private static let pinned = ClaudeSafariBridgeIdentity(build: "202611062222", generation: "gen-pinned")
+    nonisolated static let pinnedIdentity = ClaudeSafariBridgeIdentity(build: "202611062222", generation: "gen-pinned")
 
     /// A folder standing in for one Mac: AUV with its Bridge inside, and an
     /// Applications folder for the copy.
     @MainActor
-    private final class Disk {
+    final class Disk {
         let root: URL
         let app: URL
         let bundled: URL
@@ -28,7 +32,20 @@ struct ClaudeSafariBridgeInstallerTests {
             app = root.appendingPathComponent("Applications/AUV.app", isDirectory: true)
             bundled = app.appendingPathComponent(ClaudeSafariBridgeInstaller.bundledRelativePath, isDirectory: true)
             applications = root.appendingPathComponent("home/Applications", isDirectory: true)
-            try Self.makeBridge(at: bundled, identity: ClaudeSafariBridgeInstallerTests.pinned)
+            let packed = root.appendingPathComponent("build/AUV Safari Bridge.app", isDirectory: true)
+            try Self.makeBridge(at: packed, identity: ClaudeSafariBridgeInstallerTests.pinnedIdentity)
+            try Self.pack(packed, into: bundled)
+        }
+
+        /// As the release script packs it.
+        static func pack(_ app: URL, into archive: URL) throws {
+            try FileManager.default.createDirectory(at: archive.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? FileManager.default.removeItem(at: archive)
+            let ditto = Process()
+            ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            ditto.arguments = ["-c", "-k", "--keepParent", app.path, archive.path]
+            try ditto.run()
+            ditto.waitUntilExit()
         }
 
         deinit { try? FileManager.default.removeItem(at: root) }
@@ -47,7 +64,7 @@ struct ClaudeSafariBridgeInstallerTests {
         func installer(runsFromApplications: Bool = true) -> ClaudeSafariBridgeInstaller {
             var installer = ClaudeSafariBridgeInstaller(
                 bundledBridge: bundled,
-                expected: ClaudeSafariBridgeInstallerTests.pinned,
+                expected: ClaudeSafariBridgeInstallerTests.pinnedIdentity,
                 appBundle: app,
                 runsFromApplications: runsFromApplications,
                 installDirectory: applications,
@@ -79,7 +96,7 @@ struct ClaudeSafariBridgeInstallerTests {
     func pinned() throws {
         let disk = try Disk()
         let installed = disk.applications.appendingPathComponent("AUV Safari Bridge.app")
-        try Disk.makeBridge(at: installed, identity: Self.pinned)
+        try Disk.makeBridge(at: installed, identity: Self.pinnedIdentity)
         disk.copies = [installed]
         #expect(disk.installer().status() == .ready)
 
@@ -92,11 +109,12 @@ struct ClaudeSafariBridgeInstallerTests {
     @Test("A pinned copy that still has the download flag needs a repair, and installing clears the flag")
     func quarantinedCopyIsRepaired() async throws {
         let disk = try Disk()
-        // The Bridge inside AUV carries the flag, as it does after a download.
+        // The archive inside AUV carries the flag, as it does after a download.
         ClaudeSafariBridgeQuarantine.setForTest(disk.bundled)
         let installed = disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true)
         try FileManager.default.createDirectory(at: disk.applications, withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: disk.bundled, to: installed)
+        try Disk.makeBridge(at: installed, identity: Self.pinnedIdentity)
+        ClaudeSafariBridgeQuarantine.setForTest(installed)
         disk.copies = [installed]
         #expect(ClaudeSafariBridgeQuarantine.isQuarantined(installed))
         #expect(disk.installer().status() == .needsRepair)
@@ -115,7 +133,7 @@ struct ClaudeSafariBridgeInstallerTests {
         let disk = try Disk()
         let current = disk.applications.appendingPathComponent("AUV Safari Bridge.app")
         let older = disk.root.appendingPathComponent("Applications/AUV Safari Bridge.app")
-        try Disk.makeBridge(at: current, identity: Self.pinned)
+        try Disk.makeBridge(at: current, identity: Self.pinnedIdentity)
         try Disk.makeBridge(at: older, identity: .init(build: "202610282230", generation: "older"))
         disk.copies = [current, older]
         #expect(disk.installer().status() == .outdated)
@@ -131,7 +149,7 @@ struct ClaudeSafariBridgeInstallerTests {
         let disk = try Disk()
         let current = disk.applications.appendingPathComponent("AUV Safari Bridge.app")
         let older = disk.root.appendingPathComponent("Applications/AUV Safari Bridge.app")
-        try Disk.makeBridge(at: current, identity: Self.pinned)
+        try Disk.makeBridge(at: current, identity: Self.pinnedIdentity)
         try Disk.makeBridge(at: older, identity: .init(build: "202610282230", generation: "older"))
         disk.copies = [current, older]
 
@@ -164,7 +182,7 @@ struct ClaudeSafariBridgeInstallerTests {
     func ignoresOwnCopyAndTrash() throws {
         let disk = try Disk()
         let trashed = disk.root.appendingPathComponent("home/.Trash/AUV Safari Bridge.app")
-        try Disk.makeBridge(at: trashed, identity: Self.pinned)
+        try Disk.makeBridge(at: trashed, identity: Self.pinnedIdentity)
         disk.copies = [disk.bundled, trashed]
         #expect(disk.installer().status() == .missing)
     }
@@ -176,7 +194,7 @@ struct ClaudeSafariBridgeInstallerTests {
         let package = disk.root.appendingPathComponent("Volumes/HE/DEV/UMA/Packages/old/AUV Safari Bridge.app")
         try Disk.makeBridge(at: package, identity: .init(build: "1", generation: "old"))
         let pinnedPackage = disk.root.appendingPathComponent("Volumes/HE/DEV/UMA/Packages/new/AUV Safari Bridge.app")
-        try Disk.makeBridge(at: pinnedPackage, identity: Self.pinned)
+        try Disk.makeBridge(at: pinnedPackage, identity: Self.pinnedIdentity)
         let current = disk.applications.appendingPathComponent("AUV Safari Bridge.app")
         try Disk.makeBridge(at: current, identity: .init(build: "2", generation: "current"))
         disk.copies = [package, pinnedPackage, current]
@@ -185,7 +203,7 @@ struct ClaudeSafariBridgeInstallerTests {
         #expect(installer.status() == .outdated)
         let target = try await installer.install()
         #expect(target.path == current.path)
-        #expect(ClaudeSafariBridgeIdentity.of(app: current) == Self.pinned)
+        #expect(ClaudeSafariBridgeIdentity.of(app: current) == Self.pinnedIdentity)
         #expect(ClaudeSafariBridgeIdentity.of(app: package) == .init(build: "1", generation: "old"))
         disk.copies = [package, pinnedPackage]
         #expect(installer.status() == .missing)
@@ -197,7 +215,7 @@ struct ClaudeSafariBridgeInstallerTests {
         let installer = disk.installer()
         let target = try await installer.install()
         #expect(target == disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true))
-        #expect(ClaudeSafariBridgeIdentity.of(app: target) == Self.pinned)
+        #expect(ClaudeSafariBridgeIdentity.of(app: target) == Self.pinnedIdentity)
         #expect(disk.registered == [target])
         #expect(disk.launched == [target])
         #expect(disk.quits == 1)
@@ -213,7 +231,7 @@ struct ClaudeSafariBridgeInstallerTests {
         disk.copies = [elsewhere]
         let target = try await disk.installer().install()
         #expect(target.path == elsewhere.path)
-        #expect(ClaudeSafariBridgeIdentity.of(app: elsewhere) == Self.pinned)
+        #expect(ClaudeSafariBridgeIdentity.of(app: elsewhere) == Self.pinnedIdentity)
         #expect(!FileManager.default.fileExists(atPath: disk.applications.path))
     }
 
@@ -226,7 +244,7 @@ struct ClaudeSafariBridgeInstallerTests {
         #expect(disk.installer().status() == .outdated)
         let target = try await disk.installer().install()
         #expect(target == disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true))
-        #expect(ClaudeSafariBridgeIdentity.of(app: target) == Self.pinned)
+        #expect(ClaudeSafariBridgeIdentity.of(app: target) == Self.pinnedIdentity)
         #expect(!FileManager.default.fileExists(atPath: legacy.path))
         #expect(disk.forgotten == [legacy])
         disk.copies = [target]
@@ -277,7 +295,7 @@ struct ClaudeSafariBridgeInstallerTests {
                 #expect(!copy.title.isEmpty && !copy.message.isEmpty)
             }
             #expect(ClaudeSafariSetupCopy.step(.enableExtension, language: language).message
-                .contains("AUV Browser Companion for Claude"))
+                .contains("“AUV”"))
         }
     }
 
@@ -286,7 +304,7 @@ struct ClaudeSafariBridgeInstallerTests {
         for language in [AppLanguage.english, .simplifiedChinese] {
             let text = ClaudeSafariBridgeCopy.installed(language: language)
             #expect(text.body.contains("claude.ai"))
-            #expect(text.body.contains("AUV Browser Companion for Claude"))
+            #expect(text.body.contains("“AUV”"))
             for error in [ClaudeSafariBridgeInstallError.appNotInApplications, .launchFailed, .copyFailed, .notBundled, .oldCopyInUse] {
                 let (title, body) = ClaudeSafariBridgeCopy.failed(error, language: language)
                 #expect(!title.isEmpty && !body.isEmpty)
@@ -312,7 +330,7 @@ struct ClaudeSafariBridgeInstallerTests {
         let disk = try Disk()
         let trashed = disk.root.appendingPathComponent("home/.Trash/AUV Safari Bridge.app")
         try Disk.makeBridge(at: trashed, identity: .init(build: "1", generation: "old"))
-        disk.copies = [trashed, disk.bundled]
+        disk.copies = [trashed]
         #expect(disk.installer().strayCopies == [trashed])
         _ = try await disk.installer().install()
         #expect(disk.forgotten.contains(trashed))
@@ -329,6 +347,34 @@ struct ClaudeSafariBridgeInstallerTests {
         return (model, consent)
     }
 
+    @Test("Without the person's consent a helper is neither put back nor updated, and one that is there goes if they decline")
+    func nothingBeforeConsent() async throws {
+        let suite = "auv-bridge-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let (model, store) = model(defaults: defaults)
+        model.consent = AUVConsent()
+        model.consent.hold()
+        // An earlier copy of AUV had it.
+        store.consentGranted = true
+        store.safariBridgeWanted = true
+        let disk = try Disk()
+        let target = disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true)
+        model.useSafariBridge(disk.installer(), alerts: ClaudeSafariBridgeAlerts(installed: { false }, failed: { _ in }))
+        model.refreshSafariBridgeStatus()
+        model.installSafariBridge(quiet: true)
+        model.forceReinstallSafariBridge(quiet: true)
+        #expect(!model.actionInProgress && !model.readForSetup())
+        try Disk.makeBridge(at: target, identity: ClaudeSafariBridgeIdentity(build: "1", generation: "old"))
+        disk.copies = [target]
+        model.refreshSafariBridgeStatus()
+        #expect(model.safariBridgeStatus == .outdated && !model.actionInProgress)
+        #expect(disk.launched.isEmpty && ClaudeSafariBridgeIdentity.of(app: target)?.build == "1")
+
+        await model.withdrawSafariBridge()
+        #expect(!FileManager.default.fileExists(atPath: target.path) && !store.safariBridgeWanted)
+    }
+
     @Test("A helper that worked and then went missing is put back without asking")
     func restoresMissingHelper() async throws {
         let suite = "auv-bridge-\(UUID().uuidString)"
@@ -337,7 +383,7 @@ struct ClaudeSafariBridgeInstallerTests {
         let (model, consent) = model(defaults: defaults)
         let disk = try Disk()
         let target = disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true)
-        try Disk.makeBridge(at: target, identity: Self.pinned)
+        try Disk.makeBridge(at: target, identity: Self.pinnedIdentity)
         disk.copies = [target]
         var alerts = 0
         model.useSafariBridge(disk.installer(), alerts: ClaudeSafariBridgeAlerts(
@@ -395,7 +441,7 @@ struct ClaudeSafariBridgeInstallerTests {
         #expect(disk.launched.isEmpty)
 
         // Installed once, then removed on purpose.
-        try Disk.makeBridge(at: target, identity: Self.pinned)
+        try Disk.makeBridge(at: target, identity: Self.pinnedIdentity)
         model.refreshSafariBridgeStatus()
         #expect(consent.safariBridgeWanted)
         model.forceUninstallSafariBridge()
@@ -499,17 +545,208 @@ extension ClaudeSafariBridgeQuarantine {
     }
 }
 
-@Suite("SafariServices replies", .timeLimit(.minutes(1)))
+@Suite("What Safari says about the extension", .timeLimit(.minutes(1)))
 @MainActor
-struct ClaudeSafariServicesReplyTests {
-    /// Asked from the main actor, as the app asks after installing the Bridge.
-    /// SafariServices replies on its own XPC queue; builds 2026111502 and
-    /// 2026111503 trapped there. Whatever Safari answers here, the app must
-    /// get the answer back without quitting.
-    @Test("Asking Safari about the extension from the main actor returns instead of trapping")
-    func extensionStateReplyIsSafeOffMain() async {
-        let enabled = await ClaudeSafariBridgeProcess.extensionEnabled()
-        #expect(enabled == nil || enabled == true || enabled == false)
+struct SafariExtensionStateTests {
+    /// A helper that is installed, and a Safari that answers in turn; the last
+    /// answer stays.
+    private func setup(
+        _ answers: [ClaudeSafariExtensionState], settingsShown: Bool = true, defaults: UserDefaults
+    ) throws -> (model: ClaudeBrowserSettingsModel, disk: ClaudeSafariBridgeInstallerTests.Disk, registered: () -> Int, target: URL) {
+        let model = ClaudeBrowserSettingsModel(
+            connector: BrowserConnectorFixture(consent: false).connector(),
+            consentStore: ClaudeBrowserConsentStore(defaults: defaults),
+            safariIsRunning: { true }, automaticRetrySleep: { _ in try await Task.sleep(for: .milliseconds(5)) }
+        )
+        let disk = try ClaudeSafariBridgeInstallerTests.Disk()
+        let target = disk.applications.appendingPathComponent("AUV Safari Bridge.app", isDirectory: true)
+        try ClaudeSafariBridgeInstallerTests.Disk.makeBridge(at: target, identity: ClaudeSafariBridgeInstallerTests.pinnedIdentity)
+        disk.copies = [target]
+        let script = Script(answers)
+        var installer = disk.installer()
+        installer.extensionState = { script.next() }
+        installer.registerAgain = { _ in await script.noteRegistered() }
+        installer.openSafariExtensionSettings = { settingsShown }
+        model.useSafariBridge(installer, alerts: ClaudeSafariBridgeAlerts(installed: { false }, failed: { _ in }))
+        return (model, disk, { script.registered }, target)
+    }
+
+    @MainActor private final class Script {
+        private var answers: [ClaudeSafariExtensionState]
+        private(set) var registered = 0
+        init(_ answers: [ClaudeSafariExtensionState]) { self.answers = answers }
+        func next() -> ClaudeSafariExtensionState { answers.count > 1 ? answers.removeFirst() : answers[0] }
+        func noteRegistered() { registered += 1 }
+    }
+
+    private func withDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) async throws {
+        let suite = "auv-extension-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        try await body(defaults)
+    }
+
+    @Test("Installed but not listed by Safari is not shown as installed, after one more registration")
+    func notFound() async throws {
+        try await withDefaults { defaults in
+            let (model, disk, registered, _) = try setup([.notFound], defaults: defaults)
+            try await waitForClaudeValue(model.$safariExtensionState, matching: { $0 == .notFound })
+            #expect(registered() == 1)
+            #expect(!model.safariSetup.bridgeDone && model.safariSetup.nextStep == .reopenSafari)
+            model.refreshSafariBridgeStatus()
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(registered() == 1)
+            withExtendedLifetime(disk) {}
+        }
+    }
+
+    @Test("A copy Safari finds once it is registered again needs nothing from the person")
+    func foundAgain() async throws {
+        try await withDefaults { defaults in
+            let (model, disk, registered, _) = try setup([.notFound, .on], defaults: defaults)
+            try await waitForClaudeValue(model.$safariExtensionState, matching: { $0 == .on })
+            #expect(registered() == 1 && model.safariSetup.bridgeDone)
+            withExtendedLifetime(disk) {}
+        }
+    }
+
+    @Test("After the settings open, AUV notices the tick by itself")
+    func noticesTheTick() async throws {
+        try await withDefaults { defaults in
+            let (model, disk, _, _) = try setup([.off, .off, .off, .on], defaults: defaults)
+            try await waitForClaudeValue(model.$safariExtensionState, matching: { $0 == .off })
+            #expect(model.safariSetup.nextStep == .enableExtension && model.safariExtensionTurnedOff)
+            model.openSafariExtensionSettings()
+            try await waitForClaudeValue(model.$safariExtensionState, matching: { $0 == .on })
+            #expect(!model.safariSettingsNotShown)
+            withExtendedLifetime(disk) {}
+        }
+    }
+
+    @Test("Settings that don't open are said, so the notice gives the way by hand")
+    func settingsNotShown() async throws {
+        try await withDefaults { defaults in
+            let (model, disk, _, _) = try setup([.off], settingsShown: false, defaults: defaults)
+            model.openSafariExtensionSettings()
+            try await waitForClaudeValue(model.$safariSettingsNotShown, matching: { $0 })
+            withExtendedLifetime(disk) {}
+        }
+    }
+
+    @Test("A helper removed in the Finder stops showing as installed, without being put back at once")
+    func removedInFinder() async throws {
+        try await withDefaults { defaults in
+            let (model, disk, _, target) = try setup([.on], defaults: defaults)
+            try await waitForClaudeValue(model.$safariExtensionState, matching: { $0 == .on })
+            try FileManager.default.removeItem(at: target)
+            model.recheckSafariBridgeFiles()
+            #expect(model.safariBridgeStatus == .missing && model.safariExtensionState == .unknown)
+            #expect(!model.safariSetup.bridgeDone && model.safariSetup.nextStep == .installBridge)
+            #expect(disk.launched.isEmpty)
+        }
+    }
+
+    /// The setup list once sent people to "sync once" while the notice above it
+    /// asked for the tick.
+    @Test("A silent extension asks for the tick, not for one more sync")
+    func silentAsksForTick() {
+        func next(_ enabled: Bool?, silent: Bool, missing: Bool = false) -> ClaudeSafariSetup.Step {
+            ClaudeSafariSetup(bridge: .ready, extensionEnabled: enabled, needsSiteAccess: false, needsSignIn: false,
+                              hasExactReading: true, extensionNotFound: missing, extensionSilent: silent).nextStep
+        }
+        #expect(next(nil, silent: true) == .enableExtension)
+        #expect(next(nil, silent: false) == .done)
+        #expect(next(true, silent: true) == .done)
+        #expect(next(nil, silent: true, missing: true) == .reopenSafari)
+    }
+
+    @Test("AUV's question reaches the helper, and Safari's answer comes back", .timeLimit(.minutes(1)))
+    func throughTheHelper() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent(".build/auv-ipc-\(UUID().uuidString.prefix(8))")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let endpoint = ClaudeSafariHostIPCEndpoint(rootDirectoryPath: root.path)
+        try endpoint.prepareOwnerOnlyRoot()
+        let generation = UUID().uuidString.lowercased()
+        let responder = ClaudeSafariHostIPCResponder(endpoint: endpoint)
+        let helper = ClaudeSafariHostIPCRequestServer(endpoint: endpoint) { request in
+            let asksToShow = request.operation == .showExtensionSettings
+            try? responder.send(ClaudeSafariHostIPCResponse(
+                requestID: request.requestID, runtimeGenerationID: generation, outcome: .extensionState,
+                extensionState: .off, settingsShown: asksToShow ? true : nil
+            ))
+        }
+        try helper.start()
+        defer { helper.stop() }
+        let safari = BrowserBridgeConnection(
+            browser: .safari, client: ClaudeSafariHostIPCClient(endpoint: endpoint), generation: generation,
+            ready: { .ready }, hasWindowOnCurrentDesktop: { true }
+        )
+        let adapter = ClaudeSafariHostClientAdapter(safari: safari, chrome: { safari }, browser: .safari)
+        #expect(await adapter.askAboutExtension() == .init(state: .off, settingsShown: false))
+        #expect(await adapter.askAboutExtension(showingSettings: true) == .init(state: .off, settingsShown: true))
+        await adapter.stop()
+    }
+
+    /// Set AUV_PICTURES to a folder to look at them.
+    @Test("Every answer from Safari draws")
+    func draw() async throws {
+        for (state, shown, silent) in [
+            (ClaudeSafariExtensionState.off, true, false), (.off, false, false), (.notFound, true, false),
+            (.on, true, false), (.on, true, true),
+        ] {
+            try await withDefaults { defaults in
+                let (model, disk, _, _) = try setup([state], settingsShown: shown, defaults: defaults)
+                try await waitForClaudeValue(model.$safariExtensionState, matching: { $0 == state })
+                if !shown {
+                    model.openSafariExtensionSettings()
+                    try await waitForClaudeValue(model.$safariSettingsNotShown, matching: { $0 })
+                }
+                // Ticked in Safari, but a read got no answer from it.
+                let health = SafariHelperHealth()
+                if silent {
+                    health.record(.workBuddy, .issue(.extensionSilent))
+                    #expect(SafariBridgeNoticeView(model: model, language: .english, health: health).notice == .extensionSilent)
+                }
+                for (language, tag) in [(AppLanguage.simplifiedChinese, "zh"), (.english, "en")] {
+                    let view = VStack(alignment: .leading, spacing: 0) {
+                        SafariBridgeNoticeView(model: model, language: language, health: health)
+                        Form {
+                            SettingsPaneSection(title: "Safari") { SafariBridgeStatusRows(model: model, language: language) }
+                        }.formStyle(.grouped)
+                    }
+                    .frame(width: 760, height: 300)
+                    let host = NSHostingView(rootView: view)
+                    host.frame = NSRect(x: 0, y: 0, width: 760, height: 300)
+                    let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                    window.contentView = host
+                    host.layoutSubtreeIfNeeded()
+                    try await Task.sleep(for: .milliseconds(50))
+                    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                    host.cacheDisplay(in: host.bounds, to: bitmap)
+                    let png = try #require(bitmap.representation(using: .png, properties: [:]))
+                    #expect(png.count > 5_000)
+                    if let folder = ProcessInfo.processInfo.environment["AUV_PICTURES"] {
+                        try png.write(to: URL(fileURLWithPath: folder)
+                            .appendingPathComponent("safari-\(state.rawValue)-\(shown ? "shown" : "notshown")\(silent ? "-silent" : "")-\(tag).png"))
+                    }
+                }
+                withExtendedLifetime(disk) {}
+            }
+        }
+    }
+
+    @Test("Only an answer about the extension may carry its state")
+    func answerShape() {
+        let id = UUID().uuidString, generation = UUID().uuidString
+        func answer(_ outcome: ClaudeSafariHostIPCOutcome, _ state: ClaudeSafariExtensionState?) -> Bool {
+            ClaudeSafariHostIPCResponse(
+                requestID: id, runtimeGenerationID: generation, outcome: outcome,
+                failureReason: outcome == .failed ? .timedOut : nil, extensionState: state
+            ).isStructurallyValid
+        }
+        #expect(answer(.extensionState, .notFound) && !answer(.extensionState, nil))
+        #expect(answer(.failed, nil) && !answer(.failed, .on))
     }
 }
 

@@ -113,6 +113,9 @@ public final class ChromeBridgeSession {
             } else {
                 waiting.append(request)
             }
+        // Questions about Safari's extension; Chrome's reports by itself.
+        case .extensionState, .showExtensionSettings:
+            fail(request, .invalidRequest)
         }
     }
 
@@ -145,7 +148,7 @@ public final class ChromeBridgeSession {
                 "provider": request.readProvider.rawValue,
                 "placement": request.providerPlacement == .temporaryWindow ? "temporaryWindow" : "backgroundTab",
             ])
-        case .closeOwnedTab:
+        case .closeOwnedTab, .extensionState, .showExtensionSettings:
             break
         }
     }
@@ -180,6 +183,8 @@ public final class ChromeBridgeSession {
             reloadIfOutdated()
         case "umaCompanionPageTraceV1":
             if let trace = message["trace"] as? String, let clean = Self.cleanTrace(trace) { output.trace(clean) }
+        case AUVSignedInSignal.messageKind:
+            if let provider = AUVSignedInSignal.provider(from: message) { AUVSignedInSignal.post(provider) }
         case ClaudeBrowserBridgeContract.terminalMessageKind:
             if let packet = try? ClaudeBrowserTerminalPacketDecoder.decode(data) { finish(packet) }
         case ClaudeBrowserBridgeContract.automationMessageKind:

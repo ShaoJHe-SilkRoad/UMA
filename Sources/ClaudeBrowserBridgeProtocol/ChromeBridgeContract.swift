@@ -12,9 +12,9 @@ public enum ChromeBridgeContract {
     /// The copy in the Chrome Web Store has an ID of its own, which the store
     /// gives it.
     public static let storeExtensionIdentifier: String? = "llhcfcljhkdgdemmagjnehpkmlfjlhmm"
-    /// Whether anyone can install it there yet. Until then its page does not
-    /// open, and AUV goes on explaining how to load its own folder.
-    public static let storeListingIsOpen = false
+    /// Whether anyone can install it there; public since 2026-12-30. Loading
+    /// AUV's own folder by hand stays offered beside it.
+    public static let storeListingIsOpen = true
     /// The copies of the extension Chrome lets talk to AUV.
     public static var extensionOrigins: [String] {
         [extensionOrigin] + (storeExtensionIdentifier.map { [origin($0)] } ?? [])
@@ -37,7 +37,7 @@ public enum ChromeBridgeContract {
     public static func accepts(version: String, from source: Source) -> Bool {
         switch source {
         case .folder: version == companionVersion
-        case .store: version.compare(companionVersion, options: .numeric) != .orderedAscending
+        case .store: version.compare(oldestStoreVersion, options: .numeric) != .orderedAscending
         }
     }
     public static func storePage(_ identifier: String) -> URL? {
@@ -49,7 +49,11 @@ public enum ChromeBridgeContract {
     /// The release of the extension this AUV carries. Raise it, and the same
     /// number in the manifest and the loader, with every change to the
     /// extension or to a shared script it uses: Chrome then reloads it.
-    public static let companionVersion = "1.3.0"
+    public static let companionVersion = "1.4.4"
+    /// The oldest store copy that still works with this AUV. The store takes a
+    /// new release only after a review, so its copy may lag behind; raise this
+    /// only when an older copy could no longer be read.
+    public static let oldestStoreVersion = "1.3.0"
     /// How many pages the extension reads at a time, each of another site.
     public static let maximumConcurrentReads = 3
     public static let hostBuild = "1"

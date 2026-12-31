@@ -772,6 +772,63 @@ struct ClaudeBrowserBridgeCoreTests {
         ])
     }
 
+    @Test("Each provider's receipt is its own file, and an older companion's shared one never stands in its way")
+    func ownedTabReceiptPerProvider() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("uma-owned-tab-receipt-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+        typealias Store = ClaudeBrowserOwnedTabReceiptStore
+        let endpoint = ClaudeBrowserFileHandoffEndpoint(directoryPath: root.path)
+        let generation = UUID().uuidString.lowercased()
+        func receipt(generation: String) -> ClaudeBrowserOwnedTabReceipt {
+            .init(
+                requestID: UUID().uuidString.lowercased(), runtimeGenerationID: generation,
+                ownershipNonceDigest: String(repeating: "a", count: 64),
+                createdAt: "2026-12-30T01:00:00Z", expiresAt: "2026-12-30T01:02:00Z",
+                lifecycleState: .requestIntentPersisted, revision: 1
+            )
+        }
+        #expect(try Store.isEmpty(endpoint: endpoint))
+        let old = receipt(generation: UUID().uuidString.lowercased())
+        try Store.save(old, endpoint: endpoint)
+        #expect(try !Store.isEmpty(endpoint: endpoint))
+
+        let providers: [BrowserUsageProvider] = [.claude, .gemini, .grok]
+        let receipts = providers.map { _ in receipt(generation: generation) }
+        for (provider, one) in zip(providers, receipts) { try Store.save(one, provider: provider, endpoint: endpoint) }
+        #expect(throws: (any Error).self) {
+            try Store.save(receipt(generation: generation), provider: .claude, endpoint: endpoint)
+        }
+        // One moves on; another provider's name does not reach it.
+        func fail(_ one: ClaudeBrowserOwnedTabReceipt, as provider: BrowserUsageProvider) throws -> Int? {
+            try Store.transition(
+                requestID: one.requestID, runtimeGenerationID: generation,
+                ownershipNonceDigest: one.ownershipNonceDigest, expectedRevision: 1,
+                expectedState: .requestIntentPersisted, nextState: .failed, provider: provider, endpoint: endpoint
+            )?.revision
+        }
+        #expect(try fail(receipts[1], as: .claude) == nil)
+        #expect(try fail(receipts[1], as: .gemini) == 2)
+        #expect(try Store.remove(
+            requestID: receipts[1].requestID, runtimeGenerationID: generation,
+            ownershipNonceDigest: receipts[1].ownershipNonceDigest, expectedRevision: 2, terminalState: .failed,
+            provider: .gemini, endpoint: endpoint
+        ))
+        #expect(try Store.load(provider: .gemini, endpoint: endpoint) == nil)
+        #expect(try Store.load(provider: .claude, endpoint: endpoint) == receipts[0])
+        #expect(try Store.load(provider: .grok, endpoint: endpoint) == receipts[2])
+
+        // The older companion's goes once it has expired, and not before.
+        let expiry = try #require(old.expiryDate)
+        #expect(try !Store.discardExpiredForeignReceipt(currentGenerationID: generation, now: expiry - 1, endpoint: endpoint))
+        #expect(try Store.discardExpiredForeignReceipt(currentGenerationID: generation, now: expiry + 1, endpoint: endpoint))
+        #expect(try Store.load(endpoint: endpoint) == nil)
+        #expect(try !Store.discardExpiredForeignReceipt(
+            currentGenerationID: generation, now: expiry + 1, provider: .claude, endpoint: endpoint))
+    }
+
     @Test("owned-tab receipt is owner-only, content-free, and generation-bound")
     func ownedTabReceiptLifecycle() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(
