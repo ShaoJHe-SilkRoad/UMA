@@ -2,9 +2,19 @@
 
 **Universal · macOS 14+ · signed and notarized · [中文](#中文)**
 
-[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122906/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
+[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026123103/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
 
-Version 1.0.7, build 2026122906, with the AUV Safari Bridge 0.15.8 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+Version 1.0.7, build 2026123103, with the AUV Safari Bridge 0.15.16 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+
+## New in build 2026123103 (31 December 2026)
+
+- **A setup guide.** One window leads through setting up: your agents, a short privacy notice, the look, the browser, and each website. You can go back to any page. AUV installs, starts and reads nothing until you have agreed to the notice.
+- **Software Update** in Settings. AUV looks for a newer stable build on GitHub, checks its checksum and signature, and puts it in place when you choose **Update**. Turn off **Check automatically** if you'd rather look yourself.
+- **Characters fill the page.** The look **Me** has thirteen full-page posters for the main window, in Theme Editor → **Layout**: big number, two sizes, panels, cover, white space, echo, strips, pop, construction, TV, versus, number window and moon. Each shows what is left in its own way. The earlier layouts are still there.
+- **Whole themes in one file.** An `.auvtheme` file now holds every state in two versions, the faces and a figure from head to toe. The theme editor writes the prompts for your AI and cuts the pictures out. Earlier builds can't open the new files.
+- **Faster web reads.** Up to three sites are read at once, also while the browser is minimized, and no page comes to the front. AUV notices sooner when a site needs you to sign in.
+- **Safari Bridge 0.15.16 and Chrome extension 1.4.4** are inside. Safari names and describes the extension in seven languages.
+- **When you put this build into Applications yourself, the setup guide opens once,** also if you used AUV before. Your saved themes and settings stay; you choose your agents again. Safari may ask you to tick the AUV extension again.
 
 ## New in build 2026122906 (29 December 2026)
 
@@ -58,7 +68,7 @@ After the update, Safari may ask you to tick the AUV extension again, and to all
 
 ## Verification and limits
 
-All 2,391 Mac tests passed on macOS 27.2 on Apple silicon. The Chrome extension's 37 checks passed for build 2026122401, and the extension has not changed since. Build 2026122320, whose page readers are the same, has read Claude, Gemini and LibTV through Chrome on our Mac. WorkBuddy, Grok and Jimeng were last read with build 2026122319. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple.
+All 2,486 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 checks of the Chrome extension. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple. The Chrome Web Store's copy of the extension may still be 1.3.0; it works with this build, but notices a sign-in later.
 
 - **Jimeng:** its page gives no total and no reset time, so the card shows only what is left.
 - **Grok:** extra usage you buy is not counted.
@@ -72,9 +82,19 @@ All 2,391 Mac tests passed on macOS 27.2 on Apple silicon. The Chrome extension'
 
 **通用包 · macOS 14 及以上 · 已签名并通过公证**
 
-[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026122906/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
+[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026123103/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
 
-版本 1.0.7，构建号 2026122906，内含 AUV Safari 助手 0.15.8。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+版本 1.0.7，构建号 2026123103，内含 AUV Safari 助手 0.15.16。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+
+### 构建 2026123103 新增（2026 年 12 月 31 日）
+
+- **设置向导。** 一个窗口走完全部设置：选智能体、看一页简短的隐私声明、选外观、选浏览器、逐个连接网站。每一页都能返回。同意声明之前，AUV 不安装、不启动、不读取任何内容。
+- **软件更新。** 在设置里。AUV 在 GitHub 上查找新的稳定版，核对校验值和签名，点**“更新”**后替换。不想自动检查，可以关掉**“自动检查更新”**。
+- **角色铺满整页。** 外观“我”为主窗口准备了十三种整页海报，在 主题编辑器 → **布局** 里：大字、双像、分镜、封面、留白、重影、切条、波普、构成、电视、对决、字窗、月相。每种都用自己的方式表示剩余量。以前的构图都还在。
+- **一个文件装下整套主题。** `.auvtheme` 文件现在包含每种状态的两个版本、头像和从头到脚的立绘。提示词由主题编辑器写好，图也由它抠好。以前的构建打不开新文件。
+- **网页读取更快。** 最多同时读三个网站，浏览器最小化时也能读，不会把网页弹到前面。网站需要登录时，AUV 会更早发现。
+- **内含 Safari 助手 0.15.16 和 Chrome 扩展 1.4.4。** 扩展在 Safari 里的名称和说明有七种语言。
+- **自己把这个构建放进“应用程序”后，设置向导会打开一次，**以前用过 AUV 也一样。已保存的主题和设置都保留，智能体需要重新选。Safari 可能要求重新勾选 AUV 扩展。
 
 ### 构建 2026122906 新增（2026 年 12 月 29 日）
 
@@ -128,7 +148,7 @@ All 2,391 Mac tests passed on macOS 27.2 on Apple silicon. The Chrome extension'
 
 ### 验证与限制
 
-2,391 项 Mac 测试在 macOS 27.2 的 Apple silicon Mac 上全部通过。Chrome 扩展的 37 项检查在构建 2026122401 上全部通过，之后扩展没有改动；构建 2026122320 已在我们的 Mac 上通过 Chrome 读过 Claude、Gemini 和 LibTV，WorkBuddy、Grok 和即梦上次是用构建 2026122319 读的；读取网页的代码都和这个构建相同。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。
+2,486 项 Mac 测试在 macOS 27.3 的 Apple silicon Mac 上全部通过，Chrome 扩展的 40 项检查也全部通过。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。Chrome 应用商店里的扩展可能还是 1.3.0，也能配合这个构建使用，只是登录后要晚一点才会发现。
 
 - **即梦：** 网页不给总额和重置时间，卡片只显示剩余。
 - **Grok：** 另外购买的用量不算在内。

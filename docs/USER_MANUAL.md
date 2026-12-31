@@ -26,9 +26,10 @@ Percentages are always what is **left**. Green means more than half, yellow 20 t
 ### 2. First steps
 
 1. Install AUV in Applications and open it. See [Install AUV](INSTALLATION.md).
-2. Choose **Scan for Agents**. AUV finds the agents that have an app or a command-line tool on this Mac.
-3. For agents that live on a web page, open **Settings → Agents → Web Usage** and turn on the ones you use.
-4. Choose **Refresh All**.
+2. Follow AUV's setup window: choose your agents, read and agree to the privacy notice, pick a look, turn on AUV's extension in Safari or Chrome, and allow and sign in to each website. The row at the top takes you back to any page.
+3. Choose **Refresh All**.
+
+To go through it again, choose **Settings → Browser → Set Up Step by Step**. **Settings → Software Update** looks for newer builds and installs them.
 
 ### 3. Agents read through your browser
 
@@ -151,9 +152,10 @@ AUV 告诉你各个 AI 智能体的额度还剩多少。主窗口、菜单栏图
 ### 2. 第一次使用
 
 1. 把 AUV 装进“应用程序”并打开。见[安装说明](INSTALLATION.md#中文安装指南)。
-2. 点**“扫描智能体”**，AUV 会找到本机上有应用或命令行工具的智能体。
-3. 用量在网页上的智能体，到 **设置 → 智能体 → 网页用量** 里打开你在用的那几个。
-4. 点**“全部刷新”**。
+2. 按 AUV 的设置窗口走：选智能体，阅读并同意隐私声明，选外观，在 Safari 或 Chrome 里打开 AUV 的扩展，再逐个允许并登录网站。点顶部那一排可以回到任何一页。
+3. 点**“全部刷新”**。
+
+想再走一遍，点 **设置 → 浏览器 → 逐步设置**。**设置 → 软件更新**会查找并安装新的构建。
 
 ### 3. 通过浏览器读取的智能体
 
