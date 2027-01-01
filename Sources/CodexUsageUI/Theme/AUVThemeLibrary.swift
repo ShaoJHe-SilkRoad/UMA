@@ -70,6 +70,31 @@ struct AUVThemeLibrary: Sendable {
         if let preview { try preview.write(to: file, options: .atomic) } else { try? FileManager.default.removeItem(at: file) }
     }
 
+    // MARK: The file a person put somewhere themself
+
+    private struct Place: Codable { var path: String, mark: Data? }
+    private func placeFile(_ id: String) -> URL { folder(id).appendingPathComponent("place.json") }
+
+    /// AUV's own copy.
+    func file(_ id: String) -> URL { folder(id).appendingPathComponent(Self.theme) }
+
+    /// Where its file is now, also after it was moved or renamed in the
+    /// Finder. Nil when there is none, or it is gone or in the Trash.
+    func place(_ id: String) -> URL? {
+        guard AUVSavedTheme.isID(id), let data = try? Data(contentsOf: placeFile(id)), let place = try? JSONDecoder().decode(Place.self, from: data) else { return nil }
+        var isStale = false
+        let moved = place.mark.flatMap { try? URL(resolvingBookmarkData: $0, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &isStale) }
+        return [moved, URL(fileURLWithPath: place.path)].lazy.compactMap { $0 }
+            .first { !$0.pathComponents.contains(".Trash") && FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// Kept beside the theme, never in it: nobody else is to see the path.
+    func setPlace(_ id: String, _ url: URL?) throws {
+        guard AUVSavedTheme.isID(id) else { return }
+        guard let url else { try? FileManager.default.removeItem(at: placeFile(id)); return }
+        try JSONEncoder().encode(Place(path: url.path, mark: try? url.bookmarkData())).write(to: placeFile(id), options: .atomic)
+    }
+
     /// Into the Trash, from where it can be fetched back.
     func remove(_ id: String) throws {
         guard AUVSavedTheme.isID(id) else { return }
@@ -107,6 +132,17 @@ extension AUVThemeStore {
         noteSaved(saved.id, author: saved.author)
         readLibrary()
         return saved.id
+    }
+
+    /// Writes a kept theme's file where the person wants it, and remembers
+    /// the place. In place, not by a new file beside it: after the first time
+    /// macOS lets AUV have this one file only.
+    func writeFile(_ id: String, to url: URL) throws {
+        guard let library, let data = library.data(id) else { throw Failure.notSaved }
+        do { try data.write(to: url) } catch { throw Failure.notSaved }
+        for other in kept where other.id != id && places[other.id]?.path == url.path { try? library.setPlace(other.id, nil) }
+        try? library.setPlace(id, url)
+        readPlaces()
     }
 
     /// Puts a kept theme on: all of it, or on one agent only.

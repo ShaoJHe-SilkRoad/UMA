@@ -18,6 +18,8 @@ public final class AUVThemeStore: ObservableObject {
     @Published public private(set) var isWorn = true
     /// Themes kept under a name.
     @Published private(set) var kept = [AUVSavedTheme]()
+    /// Where the files are that the person saved somewhere, by theme.
+    @Published private(set) var places = [String: URL]()
     /// Turns the person's own look on; set by the app.
     public var chooseOwn: () -> Void = {}
     /// Shows the editor's window; set by the app.
@@ -224,6 +226,13 @@ public final class AUVThemeStore: ObservableObject {
     func readLibrary() {
         let all = library?.all() ?? []
         if all != kept { kept = all }
+        readPlaces()
+    }
+
+    /// Files are moved and deleted in the Finder, too.
+    func readPlaces() {
+        let all = Dictionary(uniqueKeysWithValues: kept.compactMap { saved in library?.place(saved.id).map { (saved.id, $0) } })
+        if all != places { places = all }
     }
 
     private func noteHistory() {

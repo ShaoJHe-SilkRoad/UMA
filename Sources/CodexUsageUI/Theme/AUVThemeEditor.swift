@@ -7,14 +7,14 @@ import UniformTypeIdentifiers
 final class AUVThemeEditor: ObservableObject {
     enum Tab: CaseIterable { case library, make, colour, layout, figure }
     enum Note: Equatable {
-        case sheet, movingSheet, unsureSheet, single, moving, stillFilm, cutOut, firstOfSeveral, noFigure, notAPicture, onlyALink, notATheme, notSaved, opened, copied, copiedTemplate
+        case sheet, movingSheet, unsureSheet, single, moving, stillFilm, cutOut, firstOfSeveral, noFigure, notAPicture, onlyALink, notATheme, notSaved, fileNotSaved, opened, copied, copiedTemplate
         /// Several pictures, a state each; or one state changed.
         case states(Int), state(Int), notStates
         /// Of a whole theme; and a theme that had pictures nobody could place.
         case pieces(Counts), openedPartly(Int)
-        var isProblem: Bool { [.unsureSheet, .notStates, .stillFilm, .noFigure, .notAPicture, .onlyALink, .notATheme, .notSaved].contains(self) }
+        var isProblem: Bool { [.unsureSheet, .notStates, .stillFilm, .noFigure, .notAPicture, .onlyALink, .notATheme, .notSaved, .fileNotSaved].contains(self) }
         /// Something was put on.
-        var isAnswer: Bool { ![.notAPicture, .stillFilm, .onlyALink, .notStates, .notATheme, .notSaved, .copied, .copiedTemplate].contains(self) }
+        var isAnswer: Bool { ![.notAPicture, .stillFilm, .onlyALink, .notStates, .notATheme, .notSaved, .fileNotSaved, .copied, .copiedTemplate].contains(self) }
     }
 
     /// Nil is all agents.
@@ -35,6 +35,8 @@ final class AUVThemeEditor: ObservableObject {
     @Published var isReading = false
     @Published private(set) var isFilled = false
     let store: AUVThemeStore
+    /// The window's language, for what is not a view.
+    var isChinese = true
     let keys = AUVArrowKeys()
     private var filling: Task<Void, Never>?
 
@@ -551,15 +553,58 @@ final class AUVThemeEditor: ObservableObject {
         save(as: saved.name, author: saved.author, over: saved.id)
     }
 
-    func save(as name: String, author: String, over id: String? = nil) {
-        do { try store.saveTheme(as: name, author: author, over: id) } catch { note = .notSaved; tab = .library }
+    /// Its file, if it has one somewhere, is kept up with it.
+    func save(as name: String, author: String, over id: String? = nil, to url: URL? = nil) {
+        do {
+            let saved = try store.saveTheme(as: name, author: author, over: id)
+            if let url = url ?? store.places[saved] { write(saved, to: url) }
+        } catch { note = .notSaved; tab = .library }
+    }
+
+    private func write(_ id: String, to url: URL) {
+        do { try store.writeFile(id, to: url) } catch { note = .fileNotSaved; tab = .library }
+    }
+
+    /// Asks where to, like any app: the file's name becomes the theme's.
+    func saveAs() {
+        let maker = AUVThemeMaker(store.themes.author)
+        Task {
+            let panel = Self.savePanel(Self.fileName(worn ?? AUVSavedTheme(name: isChinese ? "我的主题" : "My theme")), beside: worn.flatMap { store.places[$0.id] })
+            panel.accessoryView = AUVThemeMaker.field(maker, zh: isChinese)
+            if let url = await Self.ask(panel) { save(to: url, author: maker.name) }
+        }
+    }
+
+    /// Under the name it has already it stays the same theme.
+    func save(to url: URL, author: String) {
+        let same = worn.flatMap { Self.fileName($0) == url.lastPathComponent ? $0 : nil }
+        save(as: same?.name ?? url.deletingPathExtension().lastPathComponent, author: author, over: same?.id, to: url)
+    }
+
+    private static func savePanel(_ name: String, beside file: URL?) -> NSSavePanel {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: fileExtension) ?? .json]
+        panel.nameFieldStringValue = name
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        if let file { panel.directoryURL = file.deletingLastPathComponent() }
+        return panel
+    }
+
+    /// Shows its file in the Finder: the person's, or else AUV's own copy.
+    func reveal(_ saved: AUVSavedTheme) {
+        store.readPlaces()
+        if let url = store.places[saved.id] ?? store.library?.file(saved.id) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
     }
 
     /// The kept theme that is worn, changed since or not.
     var worn: AUVSavedTheme? { store.kept.first { $0.id == store.themes.saved?.id && !$0.isPrevious } }
 
     func apply(_ saved: AUVSavedTheme, to agent: String? = nil) { attempt { try store.apply(saved.id, to: agent) } }
-    func rename(_ saved: AUVSavedTheme, to name: String) { attempt { try store.rename(saved, to: name) } }
+    func rename(_ saved: AUVSavedTheme, to name: String) {
+        attempt { try store.rename(saved, to: name) }
+        if note == nil, let url = store.places[saved.id] { write(saved.id, to: url) }
+    }
     func remove(_ saved: AUVSavedTheme) { attempt { try store.remove(saved) } }
 
     private func attempt(_ body: () throws -> Void) {
@@ -575,13 +620,9 @@ final class AUVThemeEditor: ObservableObject {
 
     /// One file, to send to somebody or to put on a website.
     func export(_ saved: AUVSavedTheme) {
-        guard let data = store.library?.data(saved.id) else { return note = .notATheme }
+        guard store.library?.data(saved.id) != nil else { return note = .notATheme }
         Task {
-            let panel = NSSavePanel()
-            panel.allowedContentTypes = [UTType(filenameExtension: Self.fileExtension) ?? .json]
-            panel.nameFieldStringValue = Self.fileName(saved)
-            guard let url = await Self.ask(panel) else { return }
-            do { try data.write(to: url, options: .atomic) } catch { note = .notSaved }
+            if let url = await Self.ask(Self.savePanel(Self.fileName(saved), beside: store.places[saved.id])) { write(saved.id, to: url) }
         }
     }
 
@@ -681,6 +722,32 @@ final class AUVThemeEditor: ObservableObject {
     }
 }
 
+/// Who made the theme: one field under the save panel's own.
+@MainActor
+final class AUVThemeMaker: ObservableObject {
+    @Published var name: String
+    init(_ name: String) { self.name = name }
+
+    private struct Field: View {
+        @ObservedObject var maker: AUVThemeMaker
+        let zh: Bool
+
+        var body: some View {
+            HStack(spacing: 8) {
+                Text(zh ? "作者：" : "Made by:")
+                TextField(zh ? "可以不填" : "Optional", text: $maker.name).frame(width: 220)
+            }
+            .padding(12)
+        }
+    }
+
+    static func field(_ maker: AUVThemeMaker, zh: Bool) -> NSView {
+        let view = NSHostingView(rootView: Field(maker: maker, zh: zh))
+        view.frame.size = view.fittingSize
+        return view
+    }
+}
+
 extension AUVThemeEditor.Note {
     static func names(_ zh: Bool) -> [String] { zh ? ["充足", "不到一半", "快用完", "刚加满", "用完了"] : ["Plenty", "Under half", "Nearly out", "Just filled up", "Nothing left"] }
 
@@ -705,6 +772,7 @@ extension AUVThemeEditor.Note {
         case let .openedPartly(missed): zh ? "已加入主题库，并且换上了。有 \(missed) 张图没认出来。" : "Added to your themes, and on. \(missed) pictures were not recognised."
         case .notATheme: zh ? "这个文件不是 AUV 主题。" : "This is not an AUV theme."
         case .notSaved: zh ? "没能存到磁盘，什么都没改。" : "It could not be saved to disk. Nothing was changed."
+        case .fileNotSaved: zh ? "主题存好了，但没能写到那个位置。用“另存为…”换个位置试试。" : "The theme is saved, but its file could not be written there. Choose another place with Save As…."
         case .opened: zh ? "已加入主题库，并且换上了。" : "Added to your themes, and on."
         case .copied: zh ? "提示词已复制。" : "Prompt copied."
         case .copiedTemplate: zh ? "模板图已复制，贴在第二张。" : "Template copied. Paste it as the second picture."

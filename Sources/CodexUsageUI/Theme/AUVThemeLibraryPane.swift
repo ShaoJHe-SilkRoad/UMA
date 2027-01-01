@@ -21,6 +21,7 @@ struct AUVThemeHeader: View {
             if worn != nil {
                 Text(isChanged ? (zh ? "已改动" : "Changed") : (zh ? "已保存" : "Saved")).font(AUVType.caption).foregroundStyle(.secondary).fixedSize()
             }
+            if let worn { AUVThemePlaceLine(editor: editor, saved: worn, place: store.places[worn.id], zh: zh) }
             Spacer(minLength: 8)
             Button(zh ? "保存" : "Save") { editor.save() }
                 .keyboardShortcut("s", modifiers: .command)
@@ -28,7 +29,7 @@ struct AUVThemeHeader: View {
                 .disabled(!store.hasOwn || (worn != nil && !isChanged))
                 .accessibilityIdentifier("uma.theme-editor.save")
             Menu {
-                Button(zh ? "另存为…" : "Save As…") { editor.asksForName = true }.disabled(!store.hasOwn)
+                Button(zh ? "另存为…" : "Save As…") { editor.saveAs() }.disabled(!store.hasOwn)
                 Button(zh ? "打开主题文件…" : "Open Theme File…") { editor.choosePicture() }
                 Divider()
                 Button(zh ? "这套恢复默认" : "Reset This Theme") { editor.edit { $0 = AUVTheme() } }
@@ -41,9 +42,11 @@ struct AUVThemeHeader: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 14)
+        .onAppear { editor.isChinese = zh }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in store.readPlaces() }
         .onChange(of: editor.asksForName) { _, asks in
             guard asks else { return }
-            name = worn.map { $0.name + (zh ? " 2" : " 2") } ?? (zh ? "我的主题" : "My theme")
+            name = zh ? "我的主题" : "My theme"
             author = store.themes.author
         }
         .alert(zh ? "给主题起个名字" : "Name this theme", isPresented: $editor.asksForName) {
@@ -55,6 +58,34 @@ struct AUVThemeHeader: View {
             Text(zh ? "全部智能体的主题会存成一套。名字和作者会写进主题文件，发给别人时能看到。"
                  : "The themes of all agents are kept as one. Name and maker go into the theme's file and are seen by whoever gets it.")
         }
+    }
+}
+
+/// Where a theme is saved. A click shows it in the Finder.
+private struct AUVThemePlaceLine: View {
+    let editor: AUVThemeEditor
+    let saved: AUVSavedTheme
+    let place: URL?
+    let zh: Bool
+
+    private var words: String {
+        guard let place else { return zh ? "AUV 主题库" : "AUV's theme library" }
+        let folder = place.deletingLastPathComponent()
+        return FileManager.default.componentsToDisplay(forPath: folder.path)?.last ?? folder.lastPathComponent
+    }
+
+    var body: some View {
+        Button { editor.reveal(saved) } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "folder")
+                Text(words).lineLimit(1).truncationMode(.middle)
+            }
+            .font(AUVType.caption).foregroundStyle(.secondary).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(place?.path ?? (zh ? "在访达中显示" : "Show in Finder"))
+        .accessibilityLabel((zh ? "在访达中显示：" : "Show in Finder: ") + words)
+        .accessibilityIdentifier("uma.theme-editor.place")
     }
 }
 
@@ -76,7 +107,7 @@ struct AUVThemeLibraryPane: View {
         SettingsPaneSection(title: zh ? "我的主题" : "My Themes", footer: zh
             ? "点一下就整套换上，⌘Z 撤回。朋友发来的 .auvtheme 文件，双击或拖进来就能用；把自己的主题拖出去就能发给别人。"
             : "A click puts the whole theme on; ⌘Z takes it back. Double-click a friend's .auvtheme file or drag it in here. Drag one of yours out to send it.") {
-            if let note = editor.note, note == .opened || note == .notATheme || note == .notSaved {
+            if let note = editor.note, note == .opened || note == .notATheme || note == .notSaved || note == .fileNotSaved {
                 if note.isProblem {
                     Label(note.text(zh), systemImage: "exclamationmark.triangle.fill").font(AUVType.caption).foregroundStyle(.orange)
                 } else {
@@ -86,7 +117,7 @@ struct AUVThemeLibraryPane: View {
             if store.kept.isEmpty {
                 Text(zh ? "还没有保存的主题。做好一套后点上面的“保存”。" : "Nothing kept yet. Make a theme, then press Save above.").foregroundStyle(.secondary)
             } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14, alignment: .top), GridItem(.flexible(), alignment: .top)], spacing: 14) {
                     ForEach(store.kept) { tile($0) }
                 }
                 .padding(.vertical, 4)
@@ -126,6 +157,7 @@ struct AUVThemeLibraryPane: View {
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title(saved)).font(.system(size: 12.5, weight: isOn ? .semibold : .regular)).lineLimit(1)
+                    if !saved.isPrevious { AUVThemePlaceLine(editor: editor, saved: saved, place: store.places[saved.id], zh: zh) }
                     if !saved.author.isEmpty { Text(saved.author).font(AUVType.caption).foregroundStyle(.secondary).lineLimit(1) }
                     ForEach(saved.credits ?? [], id: \.self) { credit in
                         let name = AUVThemeCredit(artist: credit.artist).line(zh)
@@ -161,6 +193,7 @@ struct AUVThemeLibraryPane: View {
                 renamed = saved
             }
             Button(zh ? "存为文件…" : "Save as File…") { editor.export(saved) }
+            Button(zh ? "在访达中显示" : "Show in Finder") { editor.reveal(saved) }
         }
         Divider()
         Button(zh ? "移到废纸篓" : "Move to Trash", role: .destructive) { editor.remove(saved) }
@@ -174,7 +207,8 @@ private struct AUVSavedThemePicture: View {
 
     var body: some View {
         Color.primary.opacity(0.06)
-            .aspectRatio(290 / 164, contentMode: .fit)
+            // Not by its width: see the test board's.
+            .frame(height: 102)
             .overlay { if let image { Image(decorative: image, scale: 2).resizable().scaledToFill() } }
             .clipShape(RoundedRectangle(cornerRadius: 9))
             .task(id: "\(saved.id) \(saved.date.timeIntervalSince1970)") { image = library?.preview(saved.id) }

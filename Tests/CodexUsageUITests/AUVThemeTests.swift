@@ -801,6 +801,54 @@ struct AUVThemeTests {
         #expect(again.themes == store.themes)
     }
 
+    @Test("Saved somewhere, a theme's file is known, kept up, found again after a move, and given up once it is gone")
+    func knowsWhereAThemeIs() throws {
+        let store = AUVThemeStore(), home = try folder(), desk = try folder()
+        store.open(home)
+        let editor = AUVThemeEditor(store: store)
+        editor.agent = "codex"
+        editor.edit { $0.edge = .wave }
+        let first = desk.appendingPathComponent("Waves.auvtheme")
+        editor.save(to: first, author: "Kim")
+        let waves = try #require(editor.worn)
+        #expect(waves.name == "Waves" && waves.author == "Kim" && store.places[waves.id]?.lastPathComponent == "Waves.auvtheme" && editor.note == nil)
+        #expect(try Data(contentsOf: first) == store.library?.data(waves.id))
+        #expect(!String(decoding: try Data(contentsOf: first), as: UTF8.self).contains(desk.lastPathComponent), "nobody else sees the path")
+
+        // Save goes to both; the same name elsewhere is the same theme.
+        editor.edit { $0.radius = 6 }
+        editor.save()
+        #expect(try Data(contentsOf: first) == store.library?.data(waves.id) && store.kept.count == 1)
+        let inner = desk.appendingPathComponent("inner", isDirectory: true)
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        editor.save(to: inner.appendingPathComponent("Waves.auvtheme"), author: "Kim")
+        #expect(store.kept.count == 1 && store.places[waves.id]?.deletingLastPathComponent().lastPathComponent == "inner")
+
+        // Another name is another theme, and the first stays as it is.
+        editor.save(to: desk.appendingPathComponent("Sea.auvtheme"), author: "")
+        #expect(store.kept.count == 2 && editor.worn?.name == "Sea" && store.places.count == 2)
+
+        // Moved in the Finder, and after AUV was opened again.
+        let sea = try #require(editor.worn), moved = inner.appendingPathComponent("Ocean.auvtheme")
+        try FileManager.default.moveItem(at: desk.appendingPathComponent("Sea.auvtheme"), to: moved)
+        store.flush()
+        let again = AUVThemeStore()
+        again.open(home)
+        #expect(again.places[sea.id]?.lastPathComponent == "Ocean.auvtheme")
+
+        // Gone: saving goes on, and no file comes back by itself.
+        try FileManager.default.removeItem(at: moved)
+        store.readPlaces()
+        #expect(store.places[sea.id] == nil)
+        editor.edit { $0.radius = 9 }
+        editor.save()
+        #expect(!store.themes.isChanged && editor.note == nil && !FileManager.default.fileExists(atPath: moved.path))
+
+        // A place that cannot be written says so; the theme is kept.
+        editor.save(to: desk.appendingPathComponent("no such folder/Lost.auvtheme"), author: "")
+        #expect(editor.note == .fileNotSaved && editor.worn?.name == "Lost" && store.places[editor.worn?.id ?? ""] == nil)
+    }
+
     @Test("A friend's file goes into the library and on, keeps its maker, brings no prompt, and is not kept twice")
     func takesAFriendsTheme() async throws {
         let friend = AUVThemeStore()

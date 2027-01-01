@@ -129,6 +129,8 @@ struct AUVThemeBoard: View {
         say = Words(zh: language == .simplifiedChinese)
     }
 
+    /// On both sides; a scroll bar that takes room needs 17.
+    private static let margin: CGFloat = 18
     static let agents = DesktopAgentLogoAsset.allCases.map(\.rawValue)
     private var agent: String { editor.agent ?? "claude-code" }
     private var samples: Samples { Samples(editor: editor, say: say) }
@@ -137,9 +139,12 @@ struct AUVThemeBoard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 2) { chips; Spacer(minLength: 0) }
-            controls
-            ScrollView {
+            HStack(spacing: 2) { chips; Spacer(minLength: 0) }.padding(.horizontal, Self.margin)
+            controls.padding(.horizontal, Self.margin)
+            // What is in here is as tall as it is wide. Its width is measured
+            // outside: a scroll bar that took some of it would make it lower,
+            // be needed no more, go, and be needed again, without end.
+            GeometryReader { proxy in ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     part(say("Page", "整个页面")) { page }
                     part(say("Desktop", "桌面")) { desktop }
@@ -151,12 +156,15 @@ struct AUVThemeBoard: View {
                         }
                     }
                 }
+                .frame(width: max(0, proxy.size.width - 2 * Self.margin), alignment: .leading)
+                // The bar stands in the margin.
+                .padding(.leading, Self.margin)
                 .padding(.bottom, 18)
-            }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } }
             .scrollIndicators(.automatic)
         }
         .environment(\.auvThemeTurns, false)
-        .padding(.horizontal, 18)
         .padding(.top, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
