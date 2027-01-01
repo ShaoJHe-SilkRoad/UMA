@@ -96,8 +96,11 @@ extension GrokBrowserObservation: WebPageObservation {
         response.grokObservation
     }
 
-    /// One pool, weekly on some plans and monthly on others.
-    func reading(observedAt _: Date) -> WebPageReading? {
+    /// One pool, weekly on some plans and monthly on others. The page gives
+    /// the day of the reset and no hour, which arrives as that day's start in
+    /// UTC. Once the day has begun it can't be told whether the reset has
+    /// come, so no time is shown rather than one that looks passed.
+    func reading(observedAt: Date) -> WebPageReading? {
         let windows = buckets.map { bucket in
             AgentRateLimitWindow(
                 id: bucket.bucketID,
@@ -105,7 +108,7 @@ extension GrokBrowserObservation: WebPageObservation {
                 displayLabel: bucket.period == .weekly ? nil : "30D",
                 usedPercent: bucket.usedPercentage,
                 isUnlimited: false,
-                resetsAt: bucket.resetAt.flatMap(WebPageTime.date)
+                resetsAt: bucket.resetAt.flatMap(WebPageTime.date).flatMap { $0 > observedAt ? $0 : nil }
             )
         }
         return windows.isEmpty ? nil : .windows(windows)

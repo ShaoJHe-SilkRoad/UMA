@@ -50,6 +50,19 @@ struct WebPageAgentTests {
         #expect(shown.provider?.sourceSummary == .webPage(.grok))
     }
 
+    @Test("On the day of Grok's reset the card claims no reset that may not have come", arguments: [
+        ("2026-12-31T23:59:00Z", true), ("2027-01-01T00:00:00Z", false), ("2027-01-01T02:14:00Z", false),
+    ])
+    func grokResetDay(read: String, showsReset: Bool) throws {
+        let reset = "2027-01-01T00:00:00.000Z", at = try #require(WebPageTime.date(read))
+        let snapshot = try #require(WebPageUsageConnector.makeSnapshot(GrokBrowserObservation(
+            bucket: .init(period: .weekly, usedPercentage: 10, resetAt: reset), observedAt: read
+        ), capturedAt: at))
+        let window = try #require(snapshot.channels.first?.rateLimitWindows.first)
+        #expect(window.usedPercent == 10)
+        #expect(window.resetsAt == (showsReset ? WebPageTime.date(reset) : nil))
+    }
+
     @Test("Grok reads as low under 20% whatever the plan")
     func grokLow() {
         func assess(_ left: Double) -> LowRemainingAssessment {
