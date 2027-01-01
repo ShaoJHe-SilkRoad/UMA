@@ -2,9 +2,16 @@
 
 **Universal · macOS 14+ · signed and notarized · [中文](#中文)**
 
-[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010111/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
+[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010113/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
 
-Version 1.0.7, build 2027010111, with the AUV Safari Bridge 0.15.17 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+Version 1.0.7, build 2027010113, with the AUV Safari Bridge 0.15.17 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+
+## New in build 2027010113 (1 January 2027)
+
+- **ThreadOS is gone.** The page that wrote model and thinking-level instructions for a coding team is given up, together with its entry in Codex's settings and its menu. Usage, cost estimates and Sectorium stay as they were.
+- **Better pictures from the AI for your theme.** Each prompt for a large picture now ends with a check for the AI to go through before it hands the picture over.
+- **When the AI's picture has another layout than asked,** the theme editor says so, and one click copies a correction to send back to the AI.
+- The Safari Bridge is still 0.15.17 and the Chrome extension 1.4.5, so there is nothing to set up again.
 
 ## New in build 2027010111 (1 January 2027)
 
@@ -90,7 +97,7 @@ After the update, Safari may ask you to tick the AUV extension again, and to all
 
 ## Verification and limits
 
-All 2,501 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 checks of the Chrome extension. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple. The Chrome Web Store's copy of the extension may still be 1.3.0; it works with this build, but can't read Grok once you have used it, and notices a sign-in later.
+2,346 Mac tests ran on macOS 27.3 on Apple silicon (five that read text from pictures could not run, because macOS's text recognition failed on our Mac; they passed on the build before, and what they look at has not changed), and so did the 40 checks of the Chrome extension. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple. The Chrome Web Store's copy of the extension may still be 1.3.0; it works with this build, but can't read Grok once you have used it, and notices a sign-in later.
 
 - **Jimeng:** its page gives no total and no reset time, so the card shows only what is left.
 - **Grok:** extra usage you buy is not counted.
@@ -104,9 +111,16 @@ All 2,501 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 che
 
 **通用包 · macOS 14 及以上 · 已签名并通过公证**
 
-[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010111/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
+[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010113/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
 
-版本 1.0.7，构建号 2027010111，内含 AUV Safari 助手 0.15.17。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+版本 1.0.7，构建号 2027010113，内含 AUV Safari 助手 0.15.17。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+
+### 构建 2027010113 新增（2027 年 1 月 1 日）
+
+- **线程工已移除。** 为开发团队生成模型与思考档位指令的页面不再提供，Codex 设置里的入口和菜单也一起去掉了。用量、费用估算和分区工不受影响。
+- **AI 画的主题图更合要求。** 每条大图提示词的末尾都加了一段检查，让 AI 交图前自己核对一遍。
+- **AI 交回的图版式不对时，** 主题编辑器会告诉您，点一下就能复制一段修改要求发给 AI。
+- Safari 助手仍是 0.15.17，Chrome 扩展仍是 1.4.5，不需要重新设置。
 
 ### 构建 2027010111 新增（2027 年 1 月 1 日）
 
@@ -192,7 +206,7 @@ All 2,501 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 che
 
 ### 验证与限制
 
-2,501 项 Mac 测试在 macOS 27.3 的 Apple silicon Mac 上全部通过，Chrome 扩展的 40 项检查也全部通过。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。Chrome 应用商店里的扩展可能还是 1.3.0，也能配合这个构建使用，但用过 Grok 额度后读不到 Grok，登录后也要晚一点才会发现。
+2,346 项 Mac 测试在 macOS 27.3 的 Apple silicon Mac 上跑过（其中 5 项要从图片里认字，因为我们这台 Mac 的系统识图服务出了故障没能跑；它们在上一个构建里通过，涉及的画面没有改动），Chrome 扩展的 40 项检查也全部通过。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。Chrome 应用商店里的扩展可能还是 1.3.0，也能配合这个构建使用，但用过 Grok 额度后读不到 Grok，登录后也要晚一点才会发现。
 
 - **即梦：** 网页不给总额和重置时间，卡片只显示剩余。
 - **Grok：** 另外购买的用量不算在内。
