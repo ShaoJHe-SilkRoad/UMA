@@ -242,6 +242,14 @@ final class WindowContentLifetime {
         window.contentViewController = NSViewController(view: NSView())
         window.setFrame(frame, display: false)
         isInstalled = false
+        // Its views go with this turn of the loop, and their pictures with
+        // them; the screen is told so now, and not when it is next opened.
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            AUVThemeMemory.tidy()
+            window.displayIfNeeded()
+            CATransaction.flush()
+        }
     }
 }
 

@@ -30,6 +30,8 @@ import HESectoriumRuntime
             UsageBrowserModel.shared.showPreview(extensionLoaded: step.hasSuffix("signin"), inStore: CommandLine.arguments.contains("--preview-store"))
         }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("auv-release-preview-" + UUID().uuidString)
+        // --preview-stash=<folder>: pictures once worked out are kept there.
+        AUVThemeMemory.start(cache: CommandLine.arguments.first { $0.hasPrefix("--preview-stash=") }.map { URL(fileURLWithPath: String($0.dropFirst("--preview-stash=".count))) })
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         // --preview-themes=<folder> shows the themes saved there; without it
         // the Themes pane starts empty, never with the person's own.
@@ -79,9 +81,11 @@ import HESectoriumRuntime
         // --preview-height=<points> as much as asked for.
         let asked = CommandLine.arguments.first { $0.hasPrefix("--preview-height=") }
             .flatMap { Double($0.dropFirst("--preview-height=".count)) }
+        // --preview-width=<points>, with the height above, sizes the main window.
+        let wide = CommandLine.arguments.first { $0.hasPrefix("--preview-width=") }.flatMap { Double($0.dropFirst("--preview-width=".count)) }
         let size = showsSettings ? NSSize(width:640,height:asked ?? (CommandLine.arguments.contains("--preview-tall") ? 780 : 460))
             : (CommandLine.arguments.contains("--preview-minimum") ? NSSize(width:760,height:488)
-               : (CommandLine.arguments.contains("--preview-compact") ? NSSize(width:880,height:600) : NSSize(width:1040,height:760)))
+               : (CommandLine.arguments.contains("--preview-compact") ? NSSize(width:880,height:600) : NSSize(width:wide ?? 1040,height:asked ?? 760)))
         let window = PreviewWindow(contentRect:NSRect(origin:.zero,size:size), styleMask:[.titled,.closable,.miniaturizable,.resizable], backing:.buffered,defer:false)
         window.drawsAsActive = CommandLine.arguments.contains(where: { $0.hasPrefix("--preview-snapshot=") })
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Dev"
@@ -230,6 +234,34 @@ import HESectoriumRuntime
                 }
             }
         }
+        // --preview-memory: the theme editor as well, every agent in both
+        // twice, and the editor closed again; says what each step took.
+        let editor = ThemeEditorWindowController(autosaveName: "AUV.Preview.ThemeEditorWindow", contentStaysAfterClosing: .seconds(1))
+        if CommandLine.arguments.contains("--preview-census") {
+            Task { while true { try? await Task.sleep(for: .seconds(3)); print(AUVThemeMemory.census, AUVThemeMemory.megabytes, "MB"); fflush(stdout) } }
+        }
+        if CommandLine.arguments.contains("--preview-memory") {
+            AUVThemeStore.shared.showEditor = {}
+            editor.attach(store: store)
+            Task {
+                @MainActor func say(_ step: String) { print("\(step): \(AUVThemeMemory.megabytes) MB"); fflush(stdout) }
+                try? await Task.sleep(for: .seconds(4)); say("main")
+                editor.show()
+                if CommandLine.arguments.contains("--preview-behind") {
+                    for shown in NSApp.windows { shown.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1) }
+                }
+                try? await Task.sleep(for: .seconds(4)); say("editor")
+                for round in 1...2 {
+                    for (agent, key) in [(ProviderProductID.claude, "claude-code"), (.codex, "codex"), (.gemini, "gemini"), (.grok, "grok")] {
+                        navigation.selectedAgent = agent
+                        AUVThemeStore.shared.showEditorFor(key)
+                        try? await Task.sleep(for: .seconds(3)); say("\(round) \(key)")
+                    }
+                }
+                editor.close()
+                try? await Task.sleep(for: .seconds(6)); say("editor closed")
+            }
+        }
         // --preview-switches=<n>: goes from one agent to the other that often
         // and says how long each took, drawing included.
         if let count = CommandLine.arguments.first(where: { $0.hasPrefix("--preview-switches=") }).flatMap({ Int($0.dropFirst("--preview-switches=".count)) }) {
@@ -322,7 +354,8 @@ extension ReleasePreview {
         let webPages = CommandLine.arguments.contains("--preview-web-pages") ? WebPageAgent.sampleCards(language: language, now: now) : []
         return webPages + [
             card("codex.local", "Codex", "PRO", 82, 64, english ? "Official local Codex usage" : "Codex 官方本机用量"),
-            card("claude.browserSync", "Claude", "MAX", 47, 71, english ? "Exact sync" : "精确同步"),
+            // --preview-left=<percent>: what Claude has left.
+            card("claude.browserSync", "Claude", "MAX", CommandLine.arguments.first { $0.hasPrefix("--preview-left=") }.flatMap { Double($0.dropFirst("--preview-left=".count)) } ?? 47, 71, english ? "Exact sync" : "精确同步"),
         ]
     }
 

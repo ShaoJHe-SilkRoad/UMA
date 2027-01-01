@@ -156,8 +156,6 @@ struct AUVThemeBoard: View {
             .scrollIndicators(.automatic)
         }
         .environment(\.auvThemeTurns, false)
-        .onAppear { (AUVPosterStore.most, AUVThemePortraits.most) = (14, 8) }
-        .onDisappear { (AUVPosterStore.most, AUVThemePortraits.most) = (AUVPosterStore.usual, AUVThemePortraits.usual) }
         .padding(.horizontal, 18)
         .padding(.top, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -828,7 +826,7 @@ struct AUVThemePane: View {
     private var posters: some View {
         var plain = theme
         plain.portrait = .big
-        let samples = Samples(editor: editor, say: say), agent = editor.agent ?? "claude-code", key = "\(plain.hashValue)/\(agent)/\(say.zh)", reading = samples.reading(agent, 64, 71), words = samples.words(reading), rivals = samples.others(agent)
+        let samples = Samples(editor: editor, say: say), agent = editor.agent ?? "claude-code", key = "\(AUVThemeStash.stable(plain))/\(agent)/\(say.zh)", reading = samples.reading(agent, 64, 71), words = samples.words(reading), rivals = samples.others(agent)
         return VStack(alignment: .leading, spacing: 8) {
             Text(say("Poster", "整页海报"))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 170), spacing: 10)], alignment: .leading, spacing: 10) {
@@ -836,7 +834,7 @@ struct AUVThemePane: View {
                     let isChosen = theme.portrait.poster == style, title = style.title(isChinese: say.zh)
                     Button { editor.edit { $0.portrait = AUVTheme.Portrait(rawValue: style.rawValue) ?? .big } } label: {
                         VStack(spacing: 4) {
-                            AUVPosterThumb(key: "\(style.rawValue)/\(key)", size: CGSize(width: 864, height: 600)) {
+                            AUVPosterThumb(key: "\(style.rawValue)/\(key)", size: CGSize(width: 864, height: 600), keeps: true) {
                                 AUVPosterPage(style: style, providerID: agent, reading: reading, words: words, theme: plain, tall: 200, others: rivals, density: 0.45)
                             }
                             .clipShape(RoundedRectangle(cornerRadius: 6))

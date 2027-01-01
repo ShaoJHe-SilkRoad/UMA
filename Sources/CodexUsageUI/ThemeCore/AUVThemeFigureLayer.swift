@@ -20,6 +20,10 @@ struct AUVThemeFigure: Equatable {
     /// Slanted round its middle, in degrees, clockwise.
     var tilt: CGFloat = 0
 
+    func with(_ frames: [CGImage]) -> Self {
+        Self(id: id, frames: frames, box: box, floor: floor, isTurned: isTurned, cell: cell, pace: pace, isTired: isTired, tilt: tilt)
+    }
+
     static func == (a: Self, b: Self) -> Bool {
         a.id == b.id && a.box == b.box && a.floor == b.floor && a.isTurned == b.isTurned && a.isTired == b.isTired && a.tilt == b.tilt
     }
@@ -67,7 +71,7 @@ final class AUVThemeFigureLayer: CALayer {
         let old = shown
         shown = figure
         if old?.id != figure.id || old?.pace != figure.pace {
-            skin.contents = figure.frames.first
+            skin.contents = figure.frames.first.map(AUVThemeOneCopy.contents)
             skin.removeAnimation(forKey: "moments")
             if let old, old.id.art == figure.id.art, old.id.part != figure.id.part {
                 // Another state of the same character comes in softly.
@@ -76,11 +80,11 @@ final class AUVThemeFigureLayer: CALayer {
                 fade.duration = 0.6
                 add(fade, forKey: "state")
             }
-            if figure.frames.count > 1 { skin.add(Self.moments(figure), forKey: "moments") }
+            if figure.frames.count > 1 { skin.add(Self.inStep(Self.moments(figure), figure), forKey: "moments") }
         }
         if old?.id != figure.id || old?.isTired != figure.isTired || body.animationKeys()?.isEmpty != false {
             body.removeAllAnimations()
-            for (key, move) in Self.breath(figure) { body.add(move, forKey: key) }
+            for (key, move) in Self.breath(figure) { body.add(Self.inStep(move, figure), forKey: key) }
         }
     }
 
@@ -92,7 +96,7 @@ final class AUVThemeFigureLayer: CALayer {
         var at = 0.0, times: [NSNumber] = [0]
         for stay in stays { at += stay; times.append(NSNumber(value: at / whole)) }
         let move = CAKeyframeAnimation(keyPath: "contents")
-        move.values = figure.frames
+        move.values = figure.frames.map(AUVThemeOneCopy.contents)
         move.keyTimes = times
         move.calculationMode = .discrete
         move.duration = whole * figure.pace * (figure.isTired && rests ? 1.6 : 1)
@@ -128,6 +132,16 @@ final class AUVThemeFigureLayer: CALayer {
         var out = [("tall", sway("transform.scale.y", 1, 1 + rise, 1.7)), ("wide", sway("transform.scale.x", 1, 1 - rise * 0.4, 1.7))]
         if figure.frames.count == 1 { out.append(("sway", sway("transform.rotation.z", -0.008, 0.008, 2.9))) }
         return out
+    }
+
+    /// Two pictures of one character, one taking the other's place, are at the
+    /// same point of every movement on a small screen; different ones are not.
+    private static func inStep(_ move: CAAnimation, _ figure: AUVThemeFigure) -> CAAnimation {
+        #if !os(macOS)
+        let own = figure.id.art.unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % 9973 }
+        move.timeOffset = (CACurrentMediaTime() + Double(own) * 0.37).truncatingRemainder(dividingBy: move.duration * (move.autoreverses ? 2 : 1))
+        #endif
+        return move
     }
 
     private static func endless(_ move: CAAnimation) -> CAAnimation {

@@ -205,7 +205,7 @@ struct AUVThemeKeepingTests {
             scene.providerID = "codex"
             scene.take(UsageGaugeReading.make(fiveHour: UsageGaugeWindow(remainingPercent: five), sevenDay: UsageGaugeWindow(remainingPercent: 70)), nil)
             let painter = try #require(AUVThemePainter(scene, shelf: store.shelf, info: store.info(art)))
-            _ = painter.paintParts(apart: true, flat: true)
+            _ = painter.paintLayers()
             return try #require(painter.figure)
         }
         #expect(try figure(80).id != figure(9).id)

@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 import Testing
 @testable import CodexUsageUI
 
@@ -201,13 +202,68 @@ struct Motion {
             let s = scene.scale, b = figure.box
             let one = try #require(figure.frames.first)
             p.context.draw(one, in: CGRect(x: b.minX * s, y: CGFloat(still.height) - b.maxY * s, width: b.width * s, height: b.height * s))
-            p.context.draw(layers.front, in: CGRect(x: 0, y: 0, width: still.width, height: still.height))
+            func lay(_ words: [AUVThemeLayers.Sheet], on p: AUVThemePixels) {
+                for word in words { p.context.draw(word.image, in: CGRect(x: word.box.minX * s, y: CGFloat(still.height) - word.box.maxY * s, width: word.box.width * s, height: word.box.height * s)) }
+            }
+            lay(layers.words, on: p)
+            // The pieces are all there is over the character, each in its place.
+            let whole = try #require(AUVThemePictures.parts(scene, apart: true)?.front), all = try #require(AUVThemePixels(still.width, still.height, whole)), pieces = try #require(AUVThemePixels(still.width, still.height))
+            lay(layers.words, on: pieces)
+            #expect((0..<all.height).allSatisfy { y in (0..<all.width).allSatisfy { x in (0..<4).allSatisfy { abs(Int(all.at(x, y)[$0]) - Int(pieces.at(x, y)[$0])) <= 1 } } })
+            #expect(!layers.words.isEmpty && layers.words.reduce(0) { $0 + $1.image.width * $1.image.height } < still.width * still.height)
             let q = try #require(AUVThemePixels(still.width, still.height, still))
             var far = 0
             for y in 0..<p.height { for x in 0..<p.width where (0..<4).contains(where: { abs(Int(p.at(x, y)[$0]) - Int(q.at(x, y)[$0])) > 90 }) { far += 1 } }
             #expect(far * 50 < p.width * p.height, "\(kind): \(far)")
             #expect(AUVThemePictures.layers(scene)?.figure == figure)
         }
+    }
+
+    @Test("A picture that is shown from its own memory keeps every dot, and is not kept twice")
+    func oneCopy() throws {
+        let p = try #require(AUVThemePixels(200, 160))
+        figure(p, x: 20, y: 10, arm: 12)
+        p.context.setFillColor(CGColor(srgbRed: 0.2, green: 0.4, blue: 0.9, alpha: 0.5))
+        p.context.fill(CGRect(x: 120, y: 20, width: 60, height: 60))
+        let image = try #require(p.image), one = AUVThemeOneCopy.image(image), q = try #require(AUVThemePixels(200, 160, one))
+        #expect(AUVThemeOneCopy.surface(one) != nil && AUVThemeOneCopy.image(one) === one && one.colorSpace?.name == CGColorSpace.sRGB)
+        #expect((0..<160).allSatisfy { y in (0..<200).allSatisfy { x in (0..<4).allSatisfy { abs(Int(p.at(x, y)[$0]) - Int(q.at(x, y)[$0])) <= 1 } } })
+        // Nobody shows it any more: its memory goes.
+        weak var gone: IOSurface?
+        autoreleasepool { gone = AUVThemeOneCopy.surface(AUVThemeOneCopy.image(image)) }
+        #expect(gone == nil)
+        // A print that fell out of the store is not made again while it is shown.
+        AUVPosterStore.forget()
+        var made = 0
+        func print(_ key: String) -> [CGImage] { AUVPosterStore.kept(key) { made += 1; return [image] } }
+        autoreleasepool {
+            let shown = AUVThemeOneCopy.surface(print("a")[0])
+            for other in 0..<20 { _ = print("\(other)") }
+            AUVPosterStore.letGo()
+            #expect(AUVThemeOneCopy.surface(print("a")[0]) === shown && made == 21)
+        }
+        autoreleasepool { AUVPosterStore.letGo() }
+        _ = print("a")
+        #expect(made == 22)
+        AUVPosterStore.forget()
+        // Small ones are not worth it.
+        let small = try #require(image.resized(40, 40))
+        #expect(AUVThemeOneCopy.image(small) === small)
+        // Let go, they are read again once nothing shows them; without a way
+        // to read them they stay.
+        var reads = 0
+        let moments = autoreleasepool { AUVThemeMoments([AUVThemeOneCopy.image(image)], again: { reads += 1; return [AUVThemeOneCopy.image(image)] }) }
+        try autoreleasepool {
+            let shown = try #require(moments.images.first)
+            moments.letGo()
+            let again = try #require(moments.images.first)
+            #expect(moments.width == 200 && moments.count == 1 && AUVThemeOneCopy.surface(again) === AUVThemeOneCopy.surface(shown) && reads == 0)
+        }
+        autoreleasepool { moments.letGo() }
+        #expect(moments.images.count == 1 && moments.images.count == 1 && reads == 1)
+        let kept = AUVThemeMoments([one])
+        kept.letGo()
+        #expect(kept.images.count == 1)
     }
 
     @Test("What the system plays never ends, and does not begin anew when only the figure moves on")

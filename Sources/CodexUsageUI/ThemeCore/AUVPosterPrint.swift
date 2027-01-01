@@ -24,9 +24,9 @@ extension AUVPosterStore {
     /// than the picture it is made from: enlarged by the system its edges
     /// would run and its lines go soft.
     static func close(_ picture: AUVPosterPicture, _ plan: AUVPosterPlan, density: CGFloat, _ kind: AUVPosterTreat, extra room: CGFloat = 0) -> (picture: AUVPosterPicture, box: CGRect)? {
-        guard let first = picture.frames.first, plan.figure.width > 1, plan.figure.height > 1 else { return nil }
+        guard picture.moments.count > 0, plan.figure.width > 1, plan.figure.height > 1 else { return nil }
         // Its moments stay as they are; a grid of pixels as well.
-        if kind == .own, picture.frames.count > 1 || picture.id.cell > 0 { return (picture, plan.figure) }
+        if kind == .own, picture.moments.count > 1 || picture.id.cell > 0 { return (picture, plan.figure) }
         let figure = plan.figure, margin = (plan.tilt == 0 ? 0.07 : 0.24) * max(plan.size.width, plan.size.height) + room
         let seen = CGRect(origin: .zero, size: plan.size).insetBy(dx: -margin, dy: -margin).intersection(figure)
         guard !seen.isNull, seen.width > 1, seen.height > 1 else { return nil }
@@ -34,7 +34,7 @@ extension AUVPosterStore {
         let steps: CGFloat = 14
         let l = max(0, ((seen.minX - figure.minX) / figure.width * steps).rounded(.down) / steps), r = min(1, ((seen.maxX - figure.minX) / figure.width * steps).rounded(.up) / steps)
         let t = max(0, ((seen.minY - figure.minY) / figure.height * steps).rounded(.down) / steps), b = min(1, ((seen.maxY - figure.minY) / figure.height * steps).rounded(.up) / steps)
-        let w = CGFloat(first.width), h = CGFloat(first.height)
+        let w = CGFloat(picture.moments.width), h = CGFloat(picture.moments.height)
         var high = picture.id.cell > 0 ? h : pow(1.22, (log(max(8, figure.height * density)) / log(1.22)).rounded(.up))
         // Not finer than a page can show, whatever it is enlarged to.
         let area = high * (b - t) * high * w / h * (r - l), most: CGFloat = 1_700_000
@@ -42,7 +42,8 @@ extension AUVPosterStore {
         let part = CGRect(x: (picture.isTurned ? 1 - r : l) * w, y: t * h, width: (r - l) * w, height: (b - t) * h)
         let width = max(1, Int(part.width * high / h)), height = max(1, Int(part.height * high / h))
         let key = "close/\(picture.isGrey)/\(picture.id)/\(picture.isTurned)/\(Int(part.minX)),\(Int(part.minY)),\(Int(part.width)),\(Int(part.height))/\(width)x\(height)/\(kind)"
-        let made = treated(key) { treat(first, part, width, height, kind, isTurned: picture.isTurned, top: Double(t), high: Double(high)) }
+        defer { picture.moments.letGo() }
+        let made = treated(key) { picture.frames.first.flatMap { first in treat(first, part, width, height, kind, isTurned: picture.isTurned, top: Double(t), high: Double(high)) } }
         guard let image = made.image else { return nil }
         // Slanted round the figure's middle, not round the part's own.
         var box = CGRect(x: figure.minX + l * figure.width, y: figure.minY + t * figure.height, width: (r - l) * figure.width, height: (b - t) * figure.height)
@@ -51,7 +52,7 @@ extension AUVPosterStore {
             box = box.offsetBy(dx: dx * cos(turn) - dy * sin(turn) - dx, dy: dx * sin(turn) + dy * cos(turn) - dy)
         }
         if made.pad > 0 { let pad = CGFloat(made.pad) * box.height / CGFloat(height); box = box.insetBy(dx: -pad, dy: -pad) }
-        return (AUVPosterPicture(id: .init(art: picture.id.art, part: picture.id.part, width: image.width, height: image.height, cell: picture.id.cell, count: 1, extra: key.hashValue),
+        return (AUVPosterPicture(id: .init(art: picture.id.art, part: picture.id.part, width: image.width, height: image.height, cell: picture.id.cell, count: 1, extra: AUVThemeStash.stable(key)),
                                  frames: [image], isCut: picture.isCut, isTurned: picture.isTurned, pace: 1, isGrey: picture.isGrey), box)
     }
 
@@ -112,8 +113,8 @@ extension AUVPosterStore {
 
     /// Its outline only, small: it is drawn many times over.
     static func outline(_ picture: AUVPosterPicture) -> CGImage? {
-        guard let first = picture.frames.first else { return nil }
-        return kept("outline/\(picture.id)") {
+        kept("outline/\(picture.id)") {
+            guard let first = picture.frames.first else { return [] }
             let small = first.limited(to: 760)
             guard let p = AUVThemePixels(small.width, small.height, small) else { return [] }
             p.context.setBlendMode(.sourceIn)

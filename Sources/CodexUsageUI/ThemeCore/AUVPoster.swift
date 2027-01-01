@@ -148,7 +148,7 @@ struct AUVPosterInk: Equatable {
 }
 
 /// The hue a character is known by, and how much of it there is.
-struct AUVPosterTone: Equatable {
+struct AUVPosterTone: Equatable, Codable {
     var hue: Double
     var chroma: Double
     /// White hair and white clothes would run into a white figure.
@@ -197,7 +197,7 @@ struct AUVPosterTone: Equatable {
 /// Where everything stands. All sums, no drawing, so that it can be tested.
 struct AUVPosterPlan: Equatable {
     /// What a picture is like, whatever its size.
-    struct Shape: Equatable {
+    struct Shape: Equatable, Codable {
         /// Width to height.
         var ratio: CGFloat
         /// In parts of the picture, as it is shown.
@@ -213,6 +213,12 @@ struct AUVPosterPlan: Equatable {
         func isFilled(_ x: CGFloat, _ y: CGFloat) -> Bool {
             guard x >= 0, y >= 0, x < 1, y < 1 else { return false }
             return filled[Int(y * CGFloat(Self.grid)) * Self.grid + Int(x * CGFloat(Self.grid))]
+        }
+        /// From its leftmost to its rightmost part.
+        var span: (left: CGFloat, right: CGFloat) {
+            let n = Self.grid, columns = (0..<n).filter { x in (0..<n).contains { filled[$0 * n + x] } }
+            guard let first = columns.first, let last = columns.last else { return (0, 1) }
+            return (CGFloat(first) / CGFloat(n), CGFloat(last + 1) / CGFloat(n))
         }
     }
 
@@ -231,9 +237,16 @@ struct AUVPosterPlan: Equatable {
     /// Nor of its right end, where the character stands: "47" is not to be read as "41".
     static let mostOfEnd = 0.5
 
+    /// Nor more of a face behind the number, where that is in front.
+    static let mostOfFace = 0.12
+
+    /// Laid out across. Number and character beside each other need less than
+    /// a square; one above the other, both would be small there.
+    static func isWide(_ style: AUVPosterStyle, _ size: CGSize) -> Bool { size.width > size.height * (style == .big ? 0.8 : 1) }
+
     /// `ratio` is the number's width to its height; `percentRatio` that of its sign.
     init(_ style: AUVPosterStyle, size: CGSize, top: CGFloat = 0, left: CGFloat = 0, right: CGFloat = 0, ratio: CGFloat, percentRatio: CGFloat?, shape: Shape?, own: AUVTheme.Poster, share: Double = 0.5, isRival: Bool = false) {
-        let w = size.width, h = size.height, isWide = w > h
+        let w = size.width, h = size.height, isWide = Self.isWide(style, size)
         self.size = size
         self.isWide = isWide
         unit = isWide ? min(w / 864, h / 661) : min(w / 402, h / 874)
@@ -246,7 +259,7 @@ struct AUVPosterPlan: Equatable {
         // The number and its sign, as large as there is room for.
         let sign: CGFloat, room: CGSize, corner: CGPoint, isOnFoot: Bool
         switch (style, isWide) {
-        case (.big, false): (sign, room, corner, isOnFoot) = (62 * u, CGSize(width: 0.93 * w, height: 0.42 * h), CGPoint(x: 0.03 * w, y: max(0.135 * h, top + 18 * u)), false)
+        case (.big, false): (sign, room, corner, isOnFoot) = (62 * u, CGSize(width: 0.93 * w, height: (own.isNumberInFront && w > 0.55 * h ? 0.29 : 0.42) * h), CGPoint(x: 0.03 * w, y: max(0.135 * h, top + 18 * u)), false)
         case (.big, true): (sign, room, corner, isOnFoot) = (0, CGSize(width: 0.44 * w, height: 0.68 * h), CGPoint(x: max(0.262 * w, left + 0.2 * w), y: 0.145 * h), false)
         case (.double, false): (sign, room, corner, isOnFoot) = (0, CGSize(width: 0.42 * w, height: 0.235 * h), CGPoint(x: 18 * u, y: h - 152 * u), true)
         case (.double, true): (sign, room, corner, isOnFoot) = (46 * u, CGSize(width: 0.36 * w, height: 0.40 * h), CGPoint(x: max(26 * u, left), y: 0.605 * h), true)
@@ -265,10 +278,26 @@ struct AUVPosterPlan: Equatable {
         tilt = slant + CGFloat(own.tilt)
         let zoom = CGFloat(own.zoom / 100), move = CGPoint(x: w * own.x / 100, y: h * own.y / 100)
 
-        if style == .double, !shape.isCut {
+        if !isWide, !shape.isCut {
+            // An upright page is as high as a figure: it stands there from
+            // head to sole, whatever is behind it.
+            let (tall, foot, middle): (CGFloat, CGFloat, CGFloat) = switch style {
+            // Under a number in front of it, its face is to be seen.
+            case .big: (own.isNumberInFront ? max(0.3, 0.915 - number.maxY / h) : 0.70, 0.890, 0.60)
+            case .panels: (0.56, 0.752, 0.56)
+            default: (0.80, 1 - 18 * u / h, 0.72)
+            }
+            tilt = CGFloat(own.tilt)
+            stand(shape, tall: tall * h, foot: foot * h, middle: middle * w, own)
+            var step = 0
+            while style == .big, !own.isNumberInFront, step < 14, hides(shape) {
+                step += 1
+                stand(shape, tall: tall * h * pow(0.96, CGFloat(step)), foot: foot * h, middle: middle * w, own)
+            }
+        } else if style == .double, !shape.isCut {
             // From head to sole, its feet on the lower edge.
-            let tall = (isWide ? 0.957 : 0.80) * h * zoom, wide = tall * shape.ratio, middle = (isWide ? 0.70 : 0.74) * w
-            figure = CGRect(x: middle - wide * shape.foot + move.x, y: h - (isWide ? 0.018 * h : 14 * u) - tall + move.y, width: wide, height: tall)
+            let tall = 0.957 * h * zoom, wide = tall * shape.ratio, middle = 0.70 * w
+            figure = CGRect(x: middle - wide * shape.foot + move.x, y: h - 0.018 * h - tall + move.y, width: wide, height: tall)
             // Leaning far over, its head comes before its feet.
             let past = figure.minX - move.x + min(1, shape.head.maxX) * wide - 0.985 * w
             if past > 0 { figure.origin.x -= past }
@@ -322,6 +351,51 @@ struct AUVPosterPlan: Equatable {
                 figure = CGRect(x: middle - figure.width * k / 2, y: foot - figure.height * k, width: figure.width * k, height: figure.height * k)
             }
         }
+        if style == .big, own.isNumberInFront, own.x == 0, own.y == 0, own.zoom == 100 { clearFace(shape) }
+    }
+
+    /// The number in front leaves the face free: the character makes room
+    /// first, then the number. Where a person put it themself, it stays.
+    private mutating func clearFace(_ shape: Shape) {
+        var step = 0
+        while step < 12, hiddenFace(shape) > Self.mostOfFace {
+            step += 1
+            if isWide {
+                figure.origin.x += 0.01 * size.width
+            } else {
+                let k: CGFloat = 0.96
+                figure = CGRect(x: figure.midX - figure.width * k / 2, y: figure.maxY - figure.height * k, width: figure.width * k, height: figure.height * k)
+            }
+        }
+        step = 0
+        while step < 12, hiddenFace(shape) > Self.mostOfFace {
+            step += 1
+            let k: CGFloat = 0.95
+            number.size = CGSize(width: number.width * k, height: number.height * k)
+            if let sign = percent { percent = CGRect(x: number.maxX + 8 * unit, y: sign.minY, width: sign.width, height: sign.height) }
+        }
+    }
+
+    /// How much of the face is behind the number.
+    func hiddenFace(_ shape: Shape) -> Double {
+        let turn = tilt * .pi / 180, head = shape.head
+        var hits = 0
+        for row in 0..<12 { for column in 0..<12 {
+            let dx = (head.minX + head.width * (CGFloat(column) + 0.5) / 12 - 0.5) * figure.width, dy = (head.minY + head.height * (CGFloat(row) + 0.5) / 12 - 0.5) * figure.height
+            let at = CGPoint(x: figure.midX + dx * cos(turn) - dy * sin(turn), y: figure.midY + dx * sin(turn) + dy * cos(turn))
+            if number.contains(at) || percent?.contains(at) == true { hits += 1 }
+        } }
+        return Double(hits) / 144
+    }
+
+    /// From head to sole, `tall` high at most, and nothing of it past the
+    /// page's sides; then as its person set it.
+    mutating func stand(_ shape: Shape, tall: CGFloat, foot: CGFloat, middle: CGFloat, _ own: AUVTheme.Poster) {
+        let w = size.width, span = shape.span, side = 0.05 * w
+        let high = min(tall, (w - side * 2) / max(0.05, (span.right - span.left) * shape.ratio)), wide = high * shape.ratio
+        let left = min(max(middle - wide * (span.left + span.right) / 2, side - wide * span.left), w - side - wide * span.right)
+        let zoom = CGFloat(own.zoom / 100)
+        figure = CGRect(x: left + wide * (1 - zoom) / 2 + w * own.x / 100, y: foot - high * zoom + size.height * own.y / 100, width: wide * zoom, height: high * zoom)
     }
 
     private func hides(_ shape: Shape) -> Bool { covered(by: shape) > Self.mostCovered || covered(by: shape, from: 0.55) > Self.mostOfEnd }

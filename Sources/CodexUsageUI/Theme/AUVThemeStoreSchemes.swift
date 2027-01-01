@@ -10,9 +10,9 @@ extension AUVThemeStore {
         var out = [AUVThemeScheme.automatic]
         if let painted = AUVThemeScheme(squares: info.squares ?? []) { out.insert(painted, at: 0) }
         let part: AUVThemeShelf.Part? = info.pose(0).map { .pose($0) } ?? (info.hasPhoto ? .photo : nil)
-        if let image = part.flatMap({ shelf.image(art, $0) }) {
+        if let part, let tones = AUVThemeStash.value("tones/\(art)/\(part.file)", { autoreleasepool { shelf.image(art, part).map(AUVThemeScheme.tones) } }) {
             var taken = [AUVThemePalette(theme: AUVTheme(), isDark: false, hue: info.hue).main]
-            for tone in AUVThemeScheme.tones(of: image) {
+            for tone in tones {
                 let scheme = AUVThemeScheme(tone: tone)
                 guard let main = AUVThemeColor(hex: scheme.light.main), taken.allSatisfy({ $0.isApart(from: main) }) else { continue }
                 taken.append(main)

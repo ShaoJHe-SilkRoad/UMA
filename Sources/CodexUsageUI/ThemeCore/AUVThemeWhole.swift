@@ -30,6 +30,12 @@ extension AUVThemeShelf.Info {
         return body(version).map { .body($0) } ?? pose(pick.state, pick.version).map { .pose($0) }
     }
 
+    /// The picture to the waist: the one of its state, or the upper half of
+    /// the whole figure where a theme has nothing else.
+    func half(_ pick: Pick, body version: Int, moves: Bool) -> AUVThemeShelf.Part? {
+        pose(pick.state, pick.version).map { .pose($0) } ?? large(pick, body: version, onPhone: true, moves: moves)
+    }
+
     /// The picture for a large place. It cheers in the one made for that; else
     /// the moving one, where that is wanted, or the whole figure.
     func large(_ pick: Pick, body version: Int, onPhone: Bool, moves: Bool) -> AUVThemeShelf.Part? {

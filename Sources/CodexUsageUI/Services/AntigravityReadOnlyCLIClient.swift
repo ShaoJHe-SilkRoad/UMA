@@ -200,9 +200,12 @@ extension AntigravityCLIClientDependencies {
         return Self(
             inspectExecutable: AntigravityExecutableInspector.inspect,
             makeWorkingDirectory: AntigravityWorkingDirectory.make,
-            removeWorkingDirectory: AntigravityWorkingDirectory.remove,
+            // Not while the command still puts its things away in it.
+            removeWorkingDirectory: { url in Task { await runner.ended(); AntigravityWorkingDirectory.remove(url) } },
             run: { invocation in
-                try await runner.run(invocation)
+                try await runner.run(invocation) { printed in
+                    (try? AntigravityQuotaDecoder.decode(printed, sourceVersion: AntigravityReadOnlyCLIClient.sourceVersion, observedAt: Date())) != nil
+                }
             },
             now: Date.init
         )
@@ -348,9 +351,17 @@ private enum AntigravityWorkingDirectory {
 
 actor FoundationAntigravityProcessRunner {
     private var active: AntigravityProcessBox?
+    private weak var last: AntigravityProcessBox?
 
+    /// Once the command that ran last is gone.
+    func ended() async { await last?.ended.wait() }
+
+    /// `isAnswered` says that what the command printed is all of its answer.
+    /// It then counts at once: the command takes most of a second more to
+    /// put its things away, which nobody need wait for.
     func run(
-        _ invocation: AntigravityCLIInvocation
+        _ invocation: AntigravityCLIInvocation,
+        isAnswered: (@Sendable (Data) -> Bool)? = nil
     ) async throws -> AntigravityCLIProcessResult {
         guard active == nil else {
             throw AntigravityCLIClientError.providerUnavailable
@@ -374,11 +385,13 @@ actor FoundationAntigravityProcessRunner {
             stdout: stdoutPipe.fileHandleForReading,
             stderr: stderrPipe.fileHandleForReading,
             stdoutLimit: invocation.stdoutLimit,
-            stderrLimit: invocation.stderrLimit
+            stderrLimit: invocation.stderrLimit,
+            isAnswered: isAnswered
         )
         active = box
         defer { active = nil }
 
+        last = box
         return try await withTaskCancellationHandler {
             try await box.execute(
                 timeout: invocation.timeout,
@@ -399,14 +412,18 @@ private final class AntigravityProcessBox: @unchecked Sendable {
     private let lock = NSLock()
     private var timedOut = false
     private var cancelled = false
+    private let isAnswered: (@Sendable (Data) -> Bool)?
+    let ended = AntigravityProcessTermination()
 
     init(
         process: Process,
         stdout: FileHandle,
         stderr: FileHandle,
         stdoutLimit: Int,
-        stderrLimit: Int
+        stderrLimit: Int,
+        isAnswered: (@Sendable (Data) -> Bool)?
     ) {
+        self.isAnswered = isAnswered
         self.process = process
         self.stdout = stdout
         self.stderr = stderr
@@ -419,24 +436,27 @@ private final class AntigravityProcessBox: @unchecked Sendable {
         hardTimeout: TimeInterval
     ) async throws -> AntigravityCLIProcessResult {
         guard !terminalState().cancelled, !Task.isCancelled else {
+            ended.signal()
             throw AntigravityCLIClientError.cancelled
         }
+        let termination = ended, answer = AntigravityProcessTermination()
         stdout.readabilityHandler = { [weak self] handle in
             guard let self else { return }
-            if stdoutBuffer.append(handle.availableData) { terminate() }
+            if stdoutBuffer.append(handle.availableData) { return terminate() }
+            if let isAnswered, isAnswered(stdoutBuffer.data) { answer.signal() }
         }
         stderr.readabilityHandler = { [weak self] handle in
             guard let self else { return }
             if stderrBuffer.append(handle.availableData) { terminate() }
         }
-        let termination = AntigravityProcessTermination()
-        process.terminationHandler = { _ in termination.signal() }
+        process.terminationHandler = { _ in termination.signal(); answer.signal() }
 
         do {
             try process.run()
         } catch {
             process.terminationHandler = nil
             cleanupHandles()
+            ended.signal()
             throw AntigravityCLIClientError.providerUnavailable
         }
         if terminalState().cancelled { terminate() }
@@ -449,8 +469,21 @@ private final class AntigravityProcessBox: @unchecked Sendable {
             try await Task.sleep(for: .seconds(hardTimeout))
             self?.forceTimeout()
         }
-        await termination.wait()
+        await answer.wait()
         timeoutTask.cancel()
+        if !termination.isOver, let isAnswered, isAnswered(stdoutBuffer.data), !terminalState().cancelled {
+            let result = AntigravityCLIProcessResult(stdout: stdoutBuffer.data, stderr: stderrBuffer.data, terminationStatus: 0)
+            // It ends by itself, its pipes open until then; the hard limit
+            // still holds for it.
+            Task {
+                await termination.wait()
+                hardTimeoutTask.cancel()
+                process.terminationHandler = nil
+                cleanupHandles()
+            }
+            return result
+        }
+        await termination.wait()
         hardTimeoutTask.cancel()
         process.terminationHandler = nil
         cleanupHandles()
@@ -512,7 +545,9 @@ private final class AntigravityProcessBox: @unchecked Sendable {
 private final class AntigravityProcessTermination: @unchecked Sendable {
     private let lock = NSLock()
     private var terminated = false
-    private var continuation: CheckedContinuation<Void, Never>?
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    var isOver: Bool { lock.withLock { terminated } }
 
     func wait() async {
         await withCheckedContinuation { continuation in
@@ -521,8 +556,7 @@ private final class AntigravityProcessTermination: @unchecked Sendable {
                 lock.unlock()
                 continuation.resume()
             } else {
-                precondition(self.continuation == nil)
-                self.continuation = continuation
+                waiting.append(continuation)
                 lock.unlock()
             }
         }
@@ -531,10 +565,10 @@ private final class AntigravityProcessTermination: @unchecked Sendable {
     func signal() {
         lock.lock()
         terminated = true
-        let continuation = self.continuation
-        self.continuation = nil
+        let all = waiting
+        waiting = []
         lock.unlock()
-        continuation?.resume()
+        all.forEach { $0.resume() }
     }
 }
 

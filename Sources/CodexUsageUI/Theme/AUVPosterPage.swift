@@ -42,7 +42,7 @@ struct AUVPosterPage: View {
               let info = store.info(theme.art), let shelf = store.shelf else { return nil }
         let pick = AUVThemeScene.pick(other.reading, cheers: cheer.holds(other.providerID), turn: nil, info: info)
         // They look at each other.
-        let turned = picture(theme, info, pick, 0).map { AUVPosterPicture(id: $0.id, frames: $0.frames, isCut: $0.isCut, isTurned: !$0.isTurned, pace: $0.pace, isGrey: $0.isGrey) }
+        let turned = picture(theme, info, pick, 0).map { AUVPosterPicture(id: $0.id, moments: $0.moments, isCut: $0.isCut, isTurned: !$0.isTurned, pace: $0.pace, isGrey: $0.isGrey) }
         return .init(theme: theme, picture: turned, face: AUVPosterFace(theme, info, state: pick.state, shelf: shelf), words: other.words,
                      tone: AUVPosterStore.tone(theme.art) { AUVPosterFace.toned(info).flatMap { shelf.image(theme.art, $0) } })
     }
@@ -53,11 +53,12 @@ struct AUVPosterPage: View {
         if case let .body(index)? = part {
             (drawn, isCut) = (AUVThemePortraits.body(theme, index, isWhole: true, scale: displayScale, tall: style.isClose ? tall * 1.7 : style == .double ? tall : tall * 1.1), false)
         } else {
-            (drawn, isCut) = (AUVThemePortraits.drawn(theme, pose: pick.state, version: pick.version, scale: displayScale), true)
+            (drawn, isCut) = (AUVThemePortraits.drawn(theme, pose: pick.state, version: pick.version, scale: displayScale, tall: tall * 1.3), true)
         }
-        guard let drawn, let first = drawn.frames.first else { return nil }
-        return AUVPosterPicture(id: .init(art: theme.art, part: drawn.part, width: first.width, height: first.height, cell: drawn.cell, count: drawn.frames.count),
-                                frames: drawn.frames, isCut: isCut, isTurned: theme.isTurned(isCut ? .pose(drawn.pose) : drawn.part), pace: drawn.pace)
+        guard let drawn else { return nil }
+        let first = drawn.moments
+        return AUVPosterPicture(id: .init(art: theme.art, part: drawn.part, width: first.width, height: first.height, cell: drawn.cell, count: first.count),
+                                moments: first, isCut: isCut, isTurned: theme.isTurned(isCut ? .pose(drawn.pose) : drawn.part), pace: drawn.pace)
     }
 }
 

@@ -215,6 +215,24 @@ struct M6G2AntigravityCLIClientTests {
         }
     }
 
+    @Test("An answer that is complete counts before the command has ended, and the command may still end by itself")
+    func completeAnswerIsTakenAtOnce() async throws {
+        let runner = FoundationAntigravityProcessRunner(), root = FileManager.default.temporaryDirectory.appendingPathComponent("uma-antigravity-answer-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let ended = root.appendingPathComponent("ended"), start = ContinuousClock.now
+        let result = try await runner.run(
+            invocation(executable: "/bin/sh", arguments: ["-c", #"printf '{"a":'; sleep 0.1; printf '1}'; sleep 2; printf 'late'; printf x > "$1""#, "answer", ended.path], cwd: root, timeout: 20)
+        ) { (try? JSONSerialization.jsonObject(with: $0)) != nil }
+        #expect(result.stdout == Data(#"{"a":1}"#.utf8) && result.terminationStatus == 0)
+        #expect(start.duration(to: .now) < .seconds(1.9) && !FileManager.default.fileExists(atPath: ended.path))
+        await runner.ended()
+        #expect(FileManager.default.fileExists(atPath: ended.path))
+        // One that never answers is judged as it ends.
+        let failure = try await runner.run(invocation(executable: "/usr/bin/false", cwd: root)) { _ in false }
+        #expect(failure.terminationStatus != 0)
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func productionRunnerCancellationTerminatesOwnedChild() async throws {
         let runner = FoundationAntigravityProcessRunner()

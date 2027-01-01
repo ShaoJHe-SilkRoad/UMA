@@ -95,6 +95,7 @@ final class AUVThemePainter {
         cell = scene.theme.texture == .pixel ? max(1, Int((scene.theme.cell.side * k).rounded())) : 0
         g = cell > 0 ? CGFloat(cell) / k : 0
         Self.upright(pixels.context, k)
+        AUVThemeRest.touched()
     }
 
     func paint() -> CGImage? {
@@ -104,18 +105,37 @@ final class AUVThemePainter {
 
     /// The same in three, each on a clear ground, so that the level can move
     /// between the other two.
-    /// `flat` puts the level on the same picture as what is behind it.
-    func paintParts(apart: Bool = false, flat: Bool = false) -> [Part: CGImage]? {
+    func paintParts(apart: Bool = false) -> [Part: CGImage]? {
         isApart = apart
-        for part in flat ? [Part.back, .front] : Part.allCases {
+        for part in Part.allCases {
             guard let pixels = AUVThemePixels(full.width, full.height) else { return nil }
             Self.upright(pixels.context, k)
             parts[part] = pixels
         }
-        if flat { parts[.level] = parts[.back] }
         _ = paint()
-        if flat { parts[.level] = nil }
-        return parts.compactMapValues(\.image)
+        return parts.compactMapValues { $0.image.map(AUVThemeOneCopy.image) }
+    }
+
+    /// The card as it is shown with a character that moves: what is behind
+    /// it, and the words over it without the empty room between them.
+    func paintLayers() -> AUVThemeLayers? {
+        guard let parts = autoreleasepool(invoking: { paintSheets() }), let figure else { return nil }
+        return AUVThemeLayers(back: parts.back, words: parts.words, figure: figure)
+    }
+
+    private func paintSheets() -> (back: CGImage, words: [AUVThemeLayers.Sheet])? {
+        isApart = true
+        guard let back = AUVThemePixels(full.width, full.height), let front = AUVThemePixels(full.width, full.height) else { return nil }
+        for pixels in [back, front] { Self.upright(pixels.context, k) }
+        (parts[.back], parts[.level], parts[.front]) = (back, back, front)
+        _ = paint()
+        parts = [:]
+        guard let ground = back.image.map(AUVThemeOneCopy.image), let all = front.image else { return nil }
+        let dot = s.size.width / CGFloat(full.width)
+        // A small piece as well: it would keep the whole sheet otherwise.
+        return (ground, front.filled().compactMap { area in
+            all.cropping(to: area).map { .init(image: AUVThemeOneCopy.always($0), box: area.applying(CGAffineTransform(scaleX: dot, y: dot))) }
+        })
     }
 
     /// Units from the top left corner.
@@ -189,6 +209,7 @@ final class AUVThemePainter {
     /// the card is drawn sixty times a second.
     private func ready(_ part: AUVThemeShelf.Part, width: CGFloat, height: CGFloat, crop: (CGImage) -> CGRect? = { _ in nil }) -> CGImage? {
         let key = ReadyKey(art: t.art, place: t.placed[part.file], part: part, width: Int((width * k).rounded(.up)), height: Int((height * k).rounded(.up)))
+        Self.readiesUsed = CACurrentMediaTime()
         if let kept = Self.readies[key] { return kept }
         guard var image = picture(part) else { return nil }
         image = crop(image).flatMap(image.cropping) ?? image
@@ -200,7 +221,7 @@ final class AUVThemePainter {
     }
 
     private struct ReadyKey: Hashable { let art: String; var place: AUVTheme.Place?; let part: AUVThemeShelf.Part; let width, height: Int }
-    private static var readies: [ReadyKey: CGImage] = [:]
+    private static var readies: [ReadyKey: CGImage] = [:], readiesUsed = 0.0
 
     private func cover(_ c: CGContext, _ image: CGImage) {
         let share = max(w / CGFloat(image.width), h / CGFloat(image.height))
@@ -349,21 +370,39 @@ final class AUVThemePainter {
 
     private struct Sprite { let image: CGImage; let width, height: CGFloat }
     private struct SpriteKey: Hashable { let art: String; var place: AUVTheme.Place?; let part: AUVThemeShelf.Part; let height, cell: Int; let crop: Double; let sticker, tired, isHead: Bool }
-    private final class Kept { let sprites: [Sprite]; init(_ sprites: [Sprite]) { self.sprites = sprites } }
+    private final class Kept {
+        private let loan: AUVThemeLoan, sizes: [CGSize]
+        init(_ sprites: [Sprite]) { (loan, sizes) = (AUVThemeLoan(sprites.map(\.image)), sprites.map { CGSize(width: $0.width, height: $0.height) }) }
+        var sprites: [Sprite]? { loan.images.map { zip($0, sizes).map { Sprite(image: $0, width: $1.width, height: $1.height) } } }
+        var bytes: Int { loan.isHeld ? loan.bytes : 0 }
+        var isThere: Bool { loan.isThere }
+        func letGo(unused seconds: Double) { loan.letGo(unused: seconds) }
+    }
     private static var sprites: [SpriteKey: Kept] = [:]
     private static var order: [SpriteKey] = []
 
     /// Pictures made ready for a size, so that the large ones need not stay.
     static func forgetSprites() { sprites = [:]; order = []; readies = [:] }
-    static var spriteBytes: Int { sprites.values.flatMap(\.sprites).reduce(0) { $0 + $1.image.bytesPerRow * $1.image.height } }
+    static func letGoSprites(unused seconds: Double) {
+        for kept in sprites.values { kept.letGo(unused: seconds) }
+        sprites = sprites.filter { $0.value.isThere }
+        order.removeAll { sprites[$0] == nil }
+        if CACurrentMediaTime() - readiesUsed >= seconds { readies = [:] }
+    }
+    static var spriteBytes: Int { sprites.values.reduce(0) { $0 + $1.bytes } }
 
     /// One pose at this height, or all its moments; `isHead` takes the head
     /// and shoulders alone.
     private func sprites(_ part: AUVThemeShelf.Part, height: CGFloat, tired: Bool, crop: Double, isHead: Bool = false) -> [Sprite] {
         let cells = isPixel ? Int((height / g).rounded()) : Int((height * k).rounded())
         let key = SpriteKey(art: t.art, place: t.placed[part.file], part: part, height: cells, cell: cell, crop: crop, sticker: t.sticker, tired: tired, isHead: isHead)
-        if let kept = Self.sprites[key] { return kept.sprites }
-        guard cells > 6, let whole = picture(part) else { return [] }
+        if let kept = Self.sprites[key]?.sprites { return kept }
+        guard cells > 6 else { return [] }
+        let name = "sprite/\(key)/\(isApart)"
+        if let known = AUVThemeStash.load(name) {
+            return keep(known.images.map { Sprite(image: $0, width: CGFloat($0.width) * perCell, height: CGFloat($0.height) * perCell) }, key)
+        }
+        guard let whole = picture(part) else { return [] }
         var frames = [whole]
         if case let .strip(pose) = part {
             guard let strip = art?.strip(pose) else { return [] }
@@ -375,9 +414,20 @@ final class AUVThemePainter {
             CGRect(x: 0, y: Self.start(first, shown), width: first.width, height: shown)
         }(max(1, Int(CGFloat(first.height) * crop / 100)))
         let made = frames.compactMap { sprite($0, area, cells, tired) }
-        Self.sprites[key] = Kept(made)
-        Self.order.append(key)
-        if Self.order.count > 64 { Self.sprites[Self.order.removeFirst()] = nil }
+        AUVThemeStash.save(name, made.map(\.image))
+        return keep(made, key)
+    }
+
+    private var perCell: CGFloat { isPixel ? g : 1 / k }
+
+    private func keep(_ made: [Sprite], _ key: SpriteKey) -> [Sprite] {
+        if Self.sprites.updateValue(Kept(made), forKey: key) == nil { Self.order.append(key) }
+        AUVThemeRest.touched()
+        var bytes = Self.spriteBytes
+        while Self.order.count > 64 || (bytes > 12_000_000 && Self.order.count > 12) {
+            let old = Self.sprites.removeValue(forKey: Self.order.removeFirst())
+            bytes -= old?.bytes ?? 0
+        }
         return made
     }
 
@@ -403,12 +453,13 @@ final class AUVThemePainter {
         }
         guard var image = small.image else { return nil }
         if rim > 0, let edged = Self.sticker(image, rim) { image = edged }
-        let perCell = isPixel ? g : 1 / k
+        // Only those the system moves are shown by themselves.
+        if isApart { image = AUVThemeOneCopy.image(image) }
         return Sprite(image: image, width: CGFloat(image.width) * perCell, height: CGFloat(image.height) * perCell)
     }
 
     /// Head and shoulders: a square from the top of the figure, about its middle there.
-    static func head(_ image: CGImage, _ crop: Double) -> CGRect {
+    nonisolated static func head(_ image: CGImage, _ crop: Double) -> CGRect {
         guard let small = AUVThemePixels(48, 48, image) else { return CGRect(x: 0, y: 0, width: image.width, height: image.height) }
         func isFilled(_ x: Int, _ y: Int) -> Bool { small.at(x, y)[3] > 60 }
         let top = (0..<48).first { y in (0..<48).contains { isFilled($0, y) } } ?? 0
@@ -938,3 +989,27 @@ final class AUVThemePainter {
     }
 }
 
+struct AUVThemeLayers {
+    /// One piece, and its place on the card in points.
+    struct Sheet { let image: CGImage; let box: CGRect }
+    let back: CGImage
+    let words: [Sheet]
+    let figure: AUVThemeFigure
+}
+
+/// The same, held only as long as something shows it.
+struct AUVThemeLayersLoan {
+    let loan: AUVThemeLoan
+    private let boxes: [CGRect], figure: AUVThemeFigure
+
+    init(_ layers: AUVThemeLayers) {
+        loan = AUVThemeLoan([layers.back] + layers.words.map(\.image) + layers.figure.frames)
+        (boxes, figure) = (layers.words.map(\.box), layers.figure.with([]))
+    }
+
+    var layers: AUVThemeLayers? {
+        loan.images.map { all in
+            AUVThemeLayers(back: all[0], words: zip(all.dropFirst(), boxes).map { .init(image: $0, box: $1) }, figure: figure.with(Array(all.dropFirst(1 + boxes.count))))
+        }
+    }
+}

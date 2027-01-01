@@ -165,7 +165,7 @@ struct States {
             scene.week = "71%"
             scene.take(.make(fiveHour: .init(remainingPercent: 60), sevenDay: .init(remainingPercent: 71)), nil)
             let painter = try #require(AUVThemePainter(scene, shelf: editor.store.shelf, info: editor.store.info(theme.art)))
-            _ = painter.paintParts(apart: true, flat: true)
+            _ = painter.paintLayers()
             return try #require(painter.figure).box
         }
         let middle = try box(0), left = try box(-30), right = try box(30)

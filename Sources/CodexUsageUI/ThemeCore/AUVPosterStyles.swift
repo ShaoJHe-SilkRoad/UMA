@@ -182,7 +182,9 @@ extension AUVPosterView {
                 }
             }
         }
-        treated(plan, .own)
+        // Its feet are to be seen: what darkens the page for the number is behind it.
+        let stands = !plan.isWide && picture?.isCut == false
+        if !stands { treated(plan, .own) }
         if plan.isWide {
             LinearGradient(colors: [ink.ground.color.opacity(0.94), ink.ground.color.opacity(0)], startPoint: .leading, endPoint: UnitPoint(x: 0.62, y: 0.5))
                 .mask { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45)) }
@@ -190,6 +192,7 @@ extension AUVPosterView {
         } else {
             shade(plan, ink.ground, high: 270, full: 0.55)
         }
+        if stands { treated(plan, .own) }
         rim(value, plan.number, ink.ground, 12 * u)
         number(plan, value, sign, number)
         headline(words.name, .heavy, CGRect(x: max(26 * u, edges.leading), y: max((plan.isWide ? 26 : 74) * u, edges.top + (edges.top > 0 ? 12 : 0)), width: w * 0.5, height: 30 * u), number)
@@ -263,7 +266,7 @@ extension AUVPosterView {
     }
 
     private func tile(_ image: CGImage, _ cell: CGRect, _ plan: AUVPosterPlan) -> some View {
-        Image(decorative: image, scale: 1).resizable().interpolation(.high)
+        AUVThemeStill(image: image, isLive: moves)
             .frame(width: cell.width * plan.size.width + 0.5, height: cell.height * plan.size.height + 0.5)
             .offset(x: cell.minX * plan.size.width, y: cell.minY * plan.size.height)
             .frame(width: plan.size.width, height: plan.size.height, alignment: .topLeading)
@@ -477,8 +480,10 @@ extension AUVPosterView {
             AUVPosterPhase(share: share).fill(RadialGradient(colors: [.white, light.mixed(with: ink.main, 0.18).color], center: UnitPoint(x: 0.62, y: 0.40), startRadius: 0, endRadius: r * 1.5))
         }
         .rotationEffect(.degrees(-18)).frame(width: r * 2, height: r * 2).position(at)
-        treated(plan, .glow(light.hex, night.mixed(with: ink.main, 0.35).hex))
+        let stands = !wide && picture?.isCut == false
+        if !stands { treated(plan, .glow(light.hex, night.mixed(with: ink.main, 0.35).hex)) }
         shade(plan, night, high: wide ? 250 : 350, full: 0.72, 0.96)
+        if stands { treated(plan, .glow(light.hex, night.mixed(with: ink.main, 0.35).hex)) }
         number(plan, value, sign, words.isLow && !words.isOld ? ink.number : theme.poster.number.isEmpty ? light : number)
         if wide {
             put(plan, .topLeading, 34, 26) { line(words.name, 32, .fine, plan, light.color) }

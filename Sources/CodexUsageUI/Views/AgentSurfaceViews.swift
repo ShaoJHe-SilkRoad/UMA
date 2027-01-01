@@ -1604,7 +1604,12 @@ public struct AgentWorkspaceSurface: View {
     }
 
     /// What a poster says at its foot, so that the module below need not.
-    private func showsFacts(_ page: CGSize, _ style: AUVPosterStyle?) -> Bool { style.map { !$0.isWhole } == true && page.width >= 560 && page.height >= 500 }
+    /// Upright, its own words stand there.
+    private func showsFacts(_ page: CGSize, _ style: AUVPosterStyle?) -> Bool {
+        guard let style, !style.isWhole else { return false }
+        return page.width >= (style == .big ? 640 : 560) && page.height >= 500 && AUVPosterPlan.isWide(style, CGSize(width: page.width, height: Self.posterTall(page)))
+    }
+    private static func posterTall(_ page: CGSize) -> CGFloat { max(400, page.height - 62) }
 
     /// The other agents with a reading, in the order they are listed, from
     /// the one after this.
@@ -1619,7 +1624,7 @@ public struct AgentWorkspaceSurface: View {
     /// The page as a poster. The next module looks out from under it, so
     /// that one sees there is more.
     private func posterHead(_ style: AUVPosterStyle, _ gauge: UsageGaugeReading, _ page: CGSize) -> some View {
-        let tall = max(400, page.height - 62)
+        let tall = Self.posterTall(page)
         return VStack(spacing: 0) {
             VStack(spacing: 10) { callouts }
                 .frame(maxWidth: Self.maxContentWidth)

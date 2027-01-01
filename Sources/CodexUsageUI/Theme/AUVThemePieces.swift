@@ -251,9 +251,13 @@ struct AUVThemeThumbnail: View {
         }
         .frame(height: height)
         .task(id: "\(art)/\(part.file)") {
-            var one = store.shelf?.image(art, part)
-            if part.isPhone, let strip, let whole = one { one = AUVThemeStrip(image: whole, count: strip.count, pace: strip.pace).frame(0) }
-            image = one?.limited(to: Int(height * 2.2))
+            image = AUVThemeStash.images("thumb/\(art)/\(part.file)/\(strip?.count ?? 0)/\(height)") {
+                autoreleasepool {
+                    var one = store.shelf?.image(art, part)
+                    if part.isPhone, let strip, let whole = one { one = AUVThemeStrip(image: whole, count: strip.count, pace: strip.pace).frame(0) }
+                    return [one?.limited(to: Int(height * 2.2))].compactMap { $0 }
+                }
+            }.first
         }
     }
 }

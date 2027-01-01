@@ -781,6 +781,8 @@ final class AppShellCoordinator {
             },
             readAt: Self.readTimes(store.assistantPresentationCards)
         )
+        // Something was just read.
+        AUVThemeMemory.giveBackSoon()
     }
 
     private static func readTimes(_ cards: [SharedUsageCardPresentation]) -> [String: Date] {

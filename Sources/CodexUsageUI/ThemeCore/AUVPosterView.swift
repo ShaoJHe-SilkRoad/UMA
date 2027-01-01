@@ -112,11 +112,11 @@ struct AUVPosterView: View {
     }
 
     @ViewBuilder private func figure(_ plan: AUVPosterPlan, _ shadow: AUVThemeColor, _ dx: CGFloat, _ dy: CGFloat) -> some View {
-        if let picture, let first = picture.frames.first, plan.figure.width > 1 {
-            let k = CGFloat(first.height) / plan.figure.height, u = plan.unit
+        if let picture, picture.moments.count > 0, plan.figure.width > 1 {
+            let k = CGFloat(picture.moments.height) / plan.figure.height, u = plan.unit
             let drawn = AUVPosterStore.shadowed(picture, shadow, dx: Int((dx * u * k).rounded()), dy: Int((dy * u * k).rounded()))
             let id = AUVThemeFigure.ID(art: picture.id.art, part: picture.id.part, width: drawn.frames.first?.width ?? 0, height: drawn.frames.first?.height ?? 0, cell: picture.id.cell, count: drawn.frames.count,
-                                       extra: [shadow.hex, "\(picture.isGrey)"].hashValue)
+                                       extra: AUVThemeStash.stable("\(shadow.hex)/\(picture.isGrey)"))
             moving(picture, id, drawn.frames, plan.figure.insetBy(dx: -CGFloat(drawn.pad) / k, dy: -CGFloat(drawn.pad) / k), plan, isLow: words.isLow, isOld: words.isOld)
         }
     }
@@ -146,8 +146,7 @@ struct AUVPosterView: View {
         switch kind {
         case .dots:
             if let face, let dots = AUVPosterStore.dots(face, isWide: plan.isWide, ink: ink) {
-                Image(decorative: dots, scale: 1).resizable().interpolation(.high).scaledToFill()
-                    .frame(width: plan.size.width, height: plan.size.height).clipped()
+                AUVThemeStill(image: dots, isLive: moves, fills: true).frame(width: plan.size.width, height: plan.size.height)
             } else { plain.color }
         case .rays:
             ZStack { plain.color; AUVPosterRays(x: plan.isWide ? 0.74 : 0.62, y: plan.isWide ? 0.5 : 0.46).fill(line.color) }
@@ -194,6 +193,10 @@ struct AUVPosterView: View {
         let at = AUVPosterPlan.edge(share, isWide: plan.isWide, textEnds: ends), edge = AUVPosterCut(plan.isWide ? .right : .below, at.0, at.1)
         colour(back(.plain), plan).clipShape(edge)
         let inFront = theme.poster.isNumberInFront || picture == nil
+        let ground = AUVPosterCut(.below, 1 - 0.143, 1 - 0.217).fill(ink.ground.color)
+        // Whole, it stands before the dark ground; else that hides where it ends.
+        let stands = !plan.isWide && picture?.isCut == false
+        if stands { ground }
         if inFront { figure(plan, words.isLow ? ink.main : ink.ground, plan.isWide ? 12 : 9, plan.isWide ? 8 : 7) }
         split(edge, ink.number) { number(plan, value, sign, $0) }
         if !inFront { figure(plan, words.isLow ? ink.main : ink.ground, plan.isWide ? 12 : 9, plan.isWide ? 8 : 7) }
@@ -207,7 +210,7 @@ struct AUVPosterView: View {
             .frame(maxWidth: plan.size.width * 0.24, alignment: .leading)
             .offset(x: max(26 * u, edges.leading), y: max(20 * u, edges.top) + max(20, 58 * u))
         } else {
-            AUVPosterCut(.below, 1 - 0.143, 1 - 0.217).fill(ink.ground.color)
+            if !stands { ground }
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 0) {
                     text(words.lead, 30, plan, ink.words)
@@ -284,10 +287,13 @@ struct AUVPosterView: View {
         } else {
             eyes(plan).clipShape(AUVPosterPanel((0, 0), (1, 0), (1, 0.21), (0, 0.29)))
             colour(back(.rays), plan, isPaper: true).clipShape(AUVPosterPanel((0, 0.302), (1, 0.222), (1, 0.66), (0, 0.74)))
-            figure(plan, ink.ground, -9, 7).clipShape(AUVPosterPanel((0, 0.17), (1, 0.09), (1, 0.66), (0, 0.74)))
+            let stands = picture?.isCut == false
+            if !stands { figure(plan, ink.ground, -9, 7).clipShape(AUVPosterPanel((0, 0.17), (1, 0.09), (1, 0.66), (0, 0.74))) }
             ink.deep.color.clipShape(AUVPosterCut(.below, 0.752, 0.672))
             let middle = CGFloat(share) * 1.12 - 0.06, edge = AUVPosterCut(.left, middle + 0.2, middle - 0.06)
             ink.main.color.clipShape(edge).clipShape(AUVPosterCut(.below, 0.752, 0.672))
+            // From head to sole, out of its panel and onto the edge of the next.
+            if stands { figure(plan, ink.ground, -7, 5) }
             split(edge, words.isLow ? ink.paper : ink.plain) { number(plan, value, sign, $0) }
             split(edge, ink.paper) { color in
                 VStack(alignment: .trailing, spacing: 1) {
@@ -308,7 +314,7 @@ struct AUVPosterView: View {
         ZStack(alignment: .topLeading) {
             ink.main.color
             if let face, let eyes = AUVPosterStore.eyes(face, ratio: place.width / place.height) {
-                Image(decorative: eyes, scale: 1).resizable().interpolation(.high)
+                AUVThemeStill(image: eyes, isLive: moves)
                     .frame(width: place.width, height: place.height).offset(x: place.minX)
                     .saturation(words.isOld ? 0.3 : 1)
             }

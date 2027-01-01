@@ -79,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AUVThemeMemory.start()
         guard !hasStarted, !isDisconnectingForTermination else { return }
         hasStarted = true
         if let shellCoordinator {

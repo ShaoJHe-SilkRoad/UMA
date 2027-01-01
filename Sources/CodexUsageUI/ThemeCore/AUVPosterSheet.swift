@@ -147,6 +147,13 @@ extension AUVPosterPlan {
         if shape.isCut {
             let tall = min(sheet.cut.across * w / shape.ratio, sheet.cut.most * h) * zoom, wide = tall * shape.ratio
             figure = CGRect(x: sheet.cut.middle * w - wide / 2 + move.x, y: sheet.cut.foot * h - tall + move.y, width: wide, height: tall)
+        } else if !isWide, style == .echo || style == .moon || style == .quiet {
+            let (tall, foot, middle): (CGFloat, CGFloat, CGFloat) = switch style {
+            case .echo: (0.655, 0.80, 0.78)
+            case .moon: (0.56, 0.705, 0.5)
+            default: (0.40, 0.96, 0.78)
+            }
+            stand(shape, tall: tall * h, foot: foot * h, middle: middle * w, own)
         } else {
             // Its head in one place, slanted round its middle.
             let tall = sheet.side * u * zoom / max(0.02, shape.head.height), wide = tall * shape.ratio, turn = tilt * .pi / 180
@@ -155,10 +162,10 @@ extension AUVPosterPlan {
             figure = CGRect(x: middle.x - wide / 2, y: middle.y - tall / 2, width: wide, height: tall)
             if style == .quiet {
                 // From head to sole, whatever the page: its feet near the lower edge.
-                let foot = h * 0.985 + move.y, most = foot - max(0.06 * h, h * (isWide ? 0.12 : 0.52))
+                let foot = h * 0.985 + move.y, most = foot - max(0.06 * h, h * 0.12)
                 if figure.height > most { let k = most / figure.height; figure = CGRect(x: middle.x - wide * k / 2, y: 0, width: wide * k, height: most) }
                 figure.origin.y = foot - figure.height
-                if move.x == 0 { figure.origin.x = min(figure.minX, w * (isWide ? 0.98 : 1.0) - figure.width) }
+                if move.x == 0 { figure.origin.x = min(figure.minX, w * 0.98 - figure.width) }
             }
         }
     }

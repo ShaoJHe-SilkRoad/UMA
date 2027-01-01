@@ -3,7 +3,7 @@ import Foundation
 
 /// sRGB, 0 to 1, with the few sums a theme needs. Colours AUV chooses are
 /// picked in OKLCH, so that light, dark and every hue weigh the same.
-struct AUVThemeColor: Hashable, Sendable {
+struct AUVThemeColor: Hashable, Sendable, Codable {
     var r, g, b: Double
 
     init(_ r: Double, _ g: Double, _ b: Double) { (self.r, self.g, self.b) = (r, g, b) }

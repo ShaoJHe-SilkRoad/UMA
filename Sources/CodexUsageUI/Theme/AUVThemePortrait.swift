@@ -49,7 +49,7 @@ struct AUVThemePortrait: View {
                                    frames: [first], box: box, floor: size.height, isTurned: theme.isTurned(.body(body)) != looksBack,
                                    cell: drawn.cell > 0 ? box.height / CGFloat(first.height) : 0, pace: 1, isTired: reading?.primaryTier == .low), isWhole)
         }
-        guard let drawn = AUVThemePortraits.drawn(theme, pose: pick.state, version: pick.version, scale: displayScale), let first = drawn.frames.first else { return nil }
+        guard let drawn = AUVThemePortraits.drawn(theme, pose: pick.state, version: pick.version, scale: displayScale, tall: size.height), let first = drawn.frames.first else { return nil }
         let box = theme.stand(CGSize(width: first.width, height: first.height), pose: drawn.pose, in: size)
         return (AUVThemeFigure(
             id: .init(art: theme.art, part: drawn.part, width: first.width, height: first.height, cell: drawn.cell, count: isAlive ? drawn.frames.count : 1),
@@ -97,7 +97,7 @@ public enum AUVThemePortraitPlan {
 /// The large figures that were shown last.
 @MainActor
 enum AUVThemePortraits {
-    struct Drawn { let frames: [CGImage]; let part: AUVThemeShelf.Part; let pose, cell: Int; let pace: Double }
+    struct Drawn { let moments: AUVThemeMoments; @MainActor var frames: [CGImage] { moments.images }; let part: AUVThemeShelf.Part; let pose, cell: Int; let pace: Double }
     private struct Key: Hashable { let art: String; let part: AUVThemeShelf.Part; let cell: Int; var tall = 0; var isWhole = false }
     private static var shapes: [String: CGFloat] = [:]
 
@@ -116,17 +116,28 @@ enum AUVThemePortraits {
         // In steps, so that a window being resized does not draw it anew each time.
         let high = Int((tall * scale / 200).rounded(.up)) * 200, key = Key(art: theme.art, part: .body(index), cell: cell, tall: high, isWhole: isWhole)
         if let drawn = known[key] { return drawn }
-        guard var image = AUVThemeStore.shared.shelf?.image(theme.art, .body(index)) else { return nil }
-        if !isWhole { image = AUVThemeWhole.upper(image) }
-        if image.height > high { image = image.resized(image.width * high / image.height, high) ?? image }
-        guard let done = finished(image, cell: cell, scale: scale, tall: tall) else { return nil }
-        return keep(Drawn(frames: [done], part: .body(index), pose: 0, cell: cell, pace: 1), key)
+        let shelf = AUVThemeStore.shared.shelf, art = theme.art
+        guard let moments = read(key, {
+            guard var image = shelf?.image(art, .body(index)) else { return [] }
+            if !isWhole { image = AUVThemeWhole.upper(image) }
+            if image.height > high { image = image.resized(image.width * high / image.height, high) ?? image }
+            return finished(image, cell: cell, scale: scale, tall: tall).map { [$0] } ?? []
+        }) else { return nil }
+        return keep(Drawn(moments: moments, part: .body(index), pose: 0, cell: cell, pace: 1), key)
+    }
+
+    private static func read(_ key: Key, _ make: @escaping @MainActor () -> [CGImage]) -> AUVThemeMoments? {
+        let name = "portrait/\(key.art)/\(key.part.file)/\(key.cell)/\(key.tall)/\(key.isWhole)"
+        func once() -> [CGImage] { autoreleasepool { AUVThemeStash.images(name) { make().map(AUVThemeOneCopy.image) } } }
+        let images = once()
+        return images.isEmpty ? nil : AUVThemeMoments(images, again: once)
     }
 
     private static func keep(_ made: Drawn, _ key: Key) -> Drawn {
         known[key] = made
         order.append(key)
         while order.count > most { known[order.removeFirst()] = nil }
+        AUVThemeRest.touched()
         return made
     }
     private static var known: [Key: Drawn] = [:], order: [Key] = []
@@ -139,26 +150,30 @@ enum AUVThemePortraits {
         return theme.portrait
     }
 
-    static func drawn(_ theme: AUVTheme, pose wanted: Int, version: Int = 0, scale: CGFloat) -> Drawn? {
+    /// `tall` is how high the place is where it is shown, in points.
+    static func drawn(_ theme: AUVTheme, pose wanted: Int, version: Int = 0, scale: CGFloat, tall: CGFloat = 1024) -> Drawn? {
         let store = AUVThemeStore.shared
         guard let info = store.info(theme.art), let pose = info.pose(wanted, version), let shelf = store.shelf else { return nil }
         let cell = theme.texture == .pixel ? max(1, Int((theme.cell.side * 1.6 * scale).rounded())) : 0
-        let key = Key(art: theme.art, part: .pose(pose), cell: cell)
+        let high = max(200, Int((tall * scale / 100).rounded(.up)) * 100), key = Key(art: theme.art, part: .pose(pose), cell: cell, tall: cell > 0 ? 0 : high)
         if let drawn = known[key] { return drawn }
-        var part = AUVThemeShelf.Part.pose(pose), pace = 1.0, frames: [CGImage] = []
-        if let strip = info.strip(pose), let whole = shelf.image(theme.art, .strip(pose)) {
-            (part, pace) = (.strip(pose), strip.pace)
-            let moments = AUVThemeStrip(image: whole, count: strip.count, pace: strip.pace)
-            frames = (0..<strip.count).compactMap(moments.frame)
-        } else if let image = shelf.image(theme.art, part) { frames = [image] }
-        frames = frames.compactMap { finished($0, cell: cell, scale: scale) }
-        guard !frames.isEmpty else { return nil }
-        return keep(Drawn(frames: frames, part: part, pose: pose, cell: cell, pace: pace), key)
+        let art = theme.art
+        func small(_ image: CGImage) -> CGImage? {
+            finished(cell == 0 && image.height > high ? image.resized(image.width * high / image.height, high) ?? image : image, cell: cell, scale: scale)
+        }
+        if let strip = info.strip(pose), let moments = read(key, {
+            guard let whole = shelf.image(art, .strip(pose)) else { return [] }
+            let all = AUVThemeStrip(image: whole, count: strip.count, pace: strip.pace)
+            return (0..<strip.count).compactMap { all.frame($0).flatMap(small) }
+        }) { return keep(Drawn(moments: moments, part: .strip(pose), pose: pose, cell: cell, pace: strip.pace), key) }
+        return read(key) { shelf.image(art, .pose(pose)).flatMap(small).map { [$0] } ?? [] }
+            .map { keep(Drawn(moments: $0, part: .pose(pose), pose: pose, cell: cell, pace: 1), key) }
     }
 
-    static let usual = 3
-    static var most = usual { didSet { while order.count > most { known[order.removeFirst()] = nil } } }
+    private static let most = 8
     static func forget() { (known, order, shapes) = ([:], [], [:]); AUVPosterStore.forget() }
+    /// What is on the screen has its own hold on its pictures, and is found again.
+    static func letGo(unused seconds: Double) { for drawn in known.values { drawn.moments.letGo(unused: seconds) } }
 
     private static func finished(_ frame: CGImage, cell: Int, scale: CGFloat, tall: CGFloat = AUVThemePortraitPlan.tallest) -> CGImage? {
         guard cell > 0 else {

@@ -124,6 +124,40 @@ struct AUVPosterTests {
         #expect(after.tilt == before.tilt + 7)
     }
 
+    /// From head to sole within the page, and its face clear of a number in front of it.
+    @Test func wholeFiguresStandWithinAnUprightPage() {
+        let size = CGSize(width: 393, height: 852), n = AUVPosterPlan.Shape.grid
+        for (ratio, from) in [(CGFloat(0.42), 4), (0.62, 0), (0.9, 0)] {
+            let filled = (0..<n * n).map { $0 % n >= from && $0 % n < n - from }
+            let shape = AUVPosterPlan.Shape(ratio: ratio, head: CGRect(x: 0.4, y: 0, width: 0.2, height: 0.13), foot: 0.5, isCut: false, filled: filled)
+            for style in [AUVPosterStyle.big, .double, .panels, .echo, .moon, .quiet] { for isInFront in [false, true] {
+                var own = AUVTheme.Poster()
+                own.isNumberInFront = isInFront
+                let plan = AUVPosterPlan(style, size: size, top: 59, ratio: 1.3, percentRatio: 0.9, shape: shape, own: own), clear = plan.figure.width * shape.span.left
+                #expect(plan.figure.minY >= 0.1 * size.height && plan.figure.maxY <= size.height - 10, "\(style)")
+                #expect(plan.figure.minX + clear >= 0.04 * size.width && plan.figure.maxX - clear <= 0.96 * size.width, "\(style)")
+                #expect(abs(plan.figure.width / plan.figure.height - ratio) < 0.001 && plan.tilt == 0)
+                if style == .big, isInFront { #expect(plan.figure.minY + 0.07 * plan.figure.height > plan.number.maxY) }
+            } }
+        }
+    }
+
+    /// Whatever size the window has, and whether the picture is whole or ends at the waist.
+    @Test func aNumberInFrontLeavesTheFaceFree() {
+        var own = AUVTheme.Poster()
+        own.isNumberInFront = true
+        for isCut in [true, false] { for wide in stride(from: 390.0, through: 1400, by: 90) { for tall in stride(from: 430.0, through: 1100, by: 90) { for ratio in Self.ratios {
+            let shape = block(isCut: isCut), plan = AUVPosterPlan(.big, size: CGSize(width: wide, height: tall), ratio: ratio, percentRatio: 0.9, shape: shape, own: own)
+            #expect(plan.hiddenFace(shape) <= AUVPosterPlan.mostOfFace, "\(isCut) \(wide) \(tall) \(ratio)")
+            #expect(plan.number.height > 0.1 * tall)
+        } } } }
+        // Where a person put the character, it stays.
+        let shape = block(isCut: false), size = CGSize(width: 565, height: 633), set = AUVPosterPlan(.big, size: size, ratio: 1.3, percentRatio: 0.9, shape: shape, own: own)
+        own.x = -20
+        #expect(AUVPosterPlan(.big, size: size, ratio: 1.3, percentRatio: 0.9, shape: shape, own: own).figure.midX < set.figure.midX - 0.15 * size.width)
+        #expect(AUVPosterPlan.isWide(.big, size) && !AUVPosterPlan.isWide(.double, size) && !AUVPosterPlan.isWide(.big, CGSize(width: 393, height: 852)))
+    }
+
     @Test func theColourGrowsWithWhatIsLeft() {
         for isWide in [true, false] {
             let edges = stride(from: 0.0, through: 1, by: 0.1).map { AUVPosterPlan.edge($0, isWide: isWide) }

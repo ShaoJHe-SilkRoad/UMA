@@ -39,7 +39,7 @@ public final class AUVThemeStore: ObservableObject {
 
     @Published var wanted: Wanted?
 
-    func showEditorFor(_ agent: String) {
+    public func showEditorFor(_ agent: String) {
         wanted = .agent(agent)
         showEditor()
     }

@@ -165,7 +165,7 @@ struct AUVThemePicture: View {
             if let flow, scene.heat == 0 {
                 Flowing(flow: flow, scene: scene, moves: canMove)
             } else {
-                Self.resting(scene, moves: canMove)
+                Self.resting(scene, moves: canMove, isLive: moves)
             }
         }
         .frame(width: scene.size.width, height: scene.size.height, alignment: .topLeading)
@@ -204,42 +204,47 @@ struct AUVThemePicture: View {
         var body: some View {
             if flow.isFlowing, scene.tier != .outdated, let parts = AUVThemePictures.parts(scene, apart: moves) {
                 ZStack(alignment: .topLeading) {
-                    AUVThemePicture.show(parts.back, scene)
-                    UsageFlowingLevel(edge: parts.edge) { AUVThemePicture.show(parts.level, scene) }
+                    AUVThemePicture.show(parts.back, scene, isLive: true)
+                    UsageFlowingLevel(edge: parts.edge) { AUVThemePicture.show(parts.level, scene, isLive: true) }
                     if let figure = parts.figure { AUVThemeFigureView(figure: figure, size: scene.size) }
-                    AUVThemePicture.show(parts.front, scene)
+                    AUVThemePicture.show(parts.front, scene, isLive: true)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: scene.cornerRadius))
             } else {
-                AUVThemePicture.resting(scene, moves: moves)
+                AUVThemePicture.resting(scene, moves: moves, isLive: true)
             }
         }
     }
 
-    @ViewBuilder static func resting(_ scene: AUVThemeScene, moves: Bool) -> some View {
+    @ViewBuilder static func resting(_ scene: AUVThemeScene, moves: Bool, isLive: Bool) -> some View {
         if moves, let layers = AUVThemePictures.layers(scene) {
             ZStack(alignment: .topLeading) {
-                show(layers.back, scene)
+                show(layers.back, scene, isLive: true)
                 AUVThemeFigureView(figure: layers.figure, size: scene.size)
-                show(layers.front, scene)
+                AUVThemeWords(sheets: layers.words)
             }
             .clipShape(RoundedRectangle(cornerRadius: scene.cornerRadius))
         } else {
-            still(scene)
+            still(scene, isLive: isLive)
         }
     }
 
-    @ViewBuilder static func still(_ scene: AUVThemeScene) -> some View {
-        if let image = AUVThemePictures.whole(scene) { show(image, scene) }
+    @ViewBuilder static func still(_ scene: AUVThemeScene, isLive: Bool = false) -> some View {
+        if let image = AUVThemePictures.whole(scene) { show(image, scene, isLive: isLive) }
     }
 
-    static func show(_ image: CGImage, _ scene: AUVThemeScene) -> some View {
-        Image(decorative: image, scale: scene.scale).resizable().interpolation(.none)
+    static func show(_ image: CGImage, _ scene: AUVThemeScene, isLive: Bool = false) -> some View {
+        AUVThemeStill(image: image, isLive: isLive, isSharp: true)
             .frame(width: scene.size.width, height: scene.size.height)
     }
 }
 
 extension AUVThemeScene {
+    /// The same card, whatever its figures are.
+    func isAlike(_ other: Self) -> Bool {
+        providerID == other.providerID && kind == other.kind && size == other.size && pose == other.pose && version == other.version && isDark == other.isDark
+    }
+
     var cornerRadius: CGFloat { Self.cornerRadius(theme, height: size.height, isCapsule: kind == .capsule) }
 
     static func cornerRadius(_ theme: AUVTheme, height: CGFloat, isCapsule: Bool = false) -> CGFloat {
@@ -257,39 +262,62 @@ enum AUVThemePictures {
         var figure: AUVThemeFigure?
     }
 
-    private static var kept: [AUVThemeScene: CGImage] = [:], order: [AUVThemeScene] = []
+    private static var kept: [AUVThemeScene: AUVThemeLoan] = [:], order: [AUVThemeScene] = []
     // Three pictures a card, so only the newest of each agent.
     private static var keptParts: [String: (scene: AUVThemeScene, parts: Parts)] = [:]
     static let most = 16
 
     static func whole(_ scene: AUVThemeScene) -> CGImage? {
-        if let image = kept[scene] { return image }
-        guard let image = painter(scene)?.paint() else { return nil }
+        if let image = kept[scene]?.images?.first { return image }
+        guard let image = autoreleasepool(invoking: { painter(scene)?.paint().map(AUVThemeOneCopy.image) }) else { return nil }
         // A moving card never looks the same twice.
         guard scene.heat == 0 else { return image }
-        kept[scene] = image
+        for old in order where old == scene || old.isAlike(scene) { kept[old]?.letGo() }
+        kept = kept.filter { $0.value.isThere && $0.key != scene }
+        order.removeAll { kept[$0] == nil }
+        kept[scene] = AUVThemeLoan([image])
         order.append(scene)
         if order.count > most { kept[order.removeFirst()] = nil }
+        AUVThemeRest.touched()
         return image
     }
 
-    struct Layers {
-        let back, front: CGImage
-        let figure: AUVThemeFigure
-    }
-
-    private static var keptLayers: [AUVThemeScene: Layers] = [:], layerOrder: [AUVThemeScene] = []
+    private static var keptLayers: [AUVThemeScene: AUVThemeLayersLoan] = [:], layerOrder: [AUVThemeScene] = []
 
     /// The card without its character, and the character; nil where there is none.
-    static func layers(_ scene: AUVThemeScene) -> Layers? {
-        if let known = keptLayers[scene] { return known }
-        guard let painter = painter(scene), let images = painter.paintParts(apart: true, flat: true),
-              let back = images[.back], let front = images[.front], let figure = painter.figure else { return nil }
-        let layers = Layers(back: back, front: front, figure: figure)
-        keptLayers[scene] = layers
+    static func layers(_ scene: AUVThemeScene) -> AUVThemeLayers? {
+        if let known = keptLayers[scene]?.layers { return known }
+        guard let layers = painter(scene)?.paintLayers() else { return nil }
+        // What an earlier reading looked like is not asked for again, unless
+        // it is still shown: the editor has one state twice.
+        for old in layerOrder where old.isAlike(scene) { keptLayers[old]?.loan.letGo() }
+        letGoOfGone(scene)
+        keptLayers[scene] = AUVThemeLayersLoan(layers)
         layerOrder.append(scene)
         if layerOrder.count > most { keptLayers[layerOrder.removeFirst()] = nil }
+        AUVThemeRest.touched()
         return layers
+    }
+
+    private static func letGoOfGone(_ scene: AUVThemeScene? = nil) {
+        keptLayers = keptLayers.filter { $0.key != scene && $0.value.loan.isThere }
+        layerOrder.removeAll { keptLayers[$0] == nil }
+    }
+
+    /// How many there are, and how many of them are held from here.
+    static var census: String {
+        "cards \(kept.count) (\(kept.values.filter(\.isHeld).count) held), layers \(keptLayers.count) (\(keptLayers.values.filter(\.loan.isHeld).count) held)"
+            + CommandLine.arguments.filter { $0 == "--preview-census" }.map { _ in "\n" + layerOrder.map { "  \($0.providerID) \($0.kind) \($0.value) pose \($0.pose).\($0.version) \($0.size)" }.joined(separator: "\n") }.joined()
+    }
+
+    /// Only what is on the screen stays.
+    static func letGo(unused seconds: Double) {
+        for loan in kept.values { loan.letGo(unused: seconds) }
+        kept = kept.filter { $0.value.isThere }
+        order.removeAll { kept[$0] == nil }
+        for entry in keptLayers.values { entry.loan.letGo(unused: seconds) }
+        letGoOfGone()
+        if seconds == 0 { keptParts = [:] }
     }
 
     /// Nil where the level's end is not one that can flow.
@@ -321,24 +349,33 @@ enum AUVThemePictures {
         let place = isFace ? theme.place(part) : .init()
         let key = IconKey(art: theme.art, part: part, place: place, turned: isFace && (face == nil ? theme.isTurned(pose ?? 0) : theme.isTurned(part)), side: side)
         if let known = icons[key] { return known }
-        guard let image = store.shelf?.image(theme.art, part), let pixels = AUVThemePixels(side, side) else { return nil }
-        let c = pixels.context, full = CGFloat(side)
-        if isFace { c.addEllipse(in: CGRect(x: 0, y: 0, width: side, height: side)); c.clip() }
-        if key.turned { c.translateBy(x: full, y: 0); c.scaleBy(x: -1, y: 1) }
-        c.interpolationQuality = .high
-        // A face fills the circle; the person's own picture is shown whole.
-        let whole = CGFloat(max(image.width, image.height))
-        let shown = isFace ? AUVThemeFace.area(face == nil ? AUVThemeFace.head(image) : AUVThemeFace.outer(image), place)
-            : CGRect(x: (CGFloat(image.width) - whole) / 2, y: (CGFloat(image.height) - whole) / 2, width: whole, height: whole)
-        let scale = full / shown.width, size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
-        c.draw(image, in: CGRect(x: -shown.minX * scale, y: full - size.height + shown.minY * scale, width: size.width, height: size.height))
+        guard let made = AUVThemeStash.images("icon/\(key)", { autoreleasepool {
+            guard let image = store.shelf?.image(theme.art, part), let pixels = AUVThemePixels(side, side) else { return [] }
+            let c = pixels.context, full = CGFloat(side)
+            if isFace { c.addEllipse(in: CGRect(x: 0, y: 0, width: side, height: side)); c.clip() }
+            if key.turned { c.translateBy(x: full, y: 0); c.scaleBy(x: -1, y: 1) }
+            c.interpolationQuality = .high
+            // A face fills the circle; the person's own picture is shown whole.
+            let whole = CGFloat(max(image.width, image.height))
+            let shown = isFace ? AUVThemeFace.area(face == nil ? AUVThemeFace.head(image) : AUVThemeFace.outer(image), place)
+                : CGRect(x: (CGFloat(image.width) - whole) / 2, y: (CGFloat(image.height) - whole) / 2, width: whole, height: whole)
+            let scale = full / shown.width, size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+            c.draw(image, in: CGRect(x: -shown.minX * scale, y: full - size.height + shown.minY * scale, width: size.width, height: size.height))
+            return [pixels.image].compactMap { $0 }
+        } }).first else { return nil }
         if icons.count > 32 { icons = [:] }
-        icons[key] = pixels.image
+        icons[key] = made
         return icons[key]
     }
 
     /// Nothing flows any more.
     static func forgetParts() { keptParts = [:] }
+
+    /// The cards as they were drawn last; the faces beside names stay.
+    static func forgetCards() {
+        (kept, order, keptLayers, layerOrder, keptParts) = ([:], [], [:], [], [:])
+        AUVThemePainter.forgetSprites()
+    }
 
     static func forget() {
         kept = [:]

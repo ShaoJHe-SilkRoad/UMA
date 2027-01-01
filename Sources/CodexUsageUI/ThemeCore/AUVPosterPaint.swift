@@ -3,15 +3,47 @@ import CoreText
 import SwiftUI
 
 /// A character's picture as a poster takes it.
+@MainActor
 struct AUVPosterPicture {
     let id: AUVThemeFigure.ID
-    let frames: [CGImage]
+    let moments: AUVThemeMoments
+    var frames: [CGImage] { moments.images }
     /// It ends in a straight cut instead of feet.
     let isCut: Bool
     let isTurned: Bool
     var pace = 1.0
     /// Drawn without its colours, for a reading that is old: another picture.
     var isGrey = false
+
+    init(id: AUVThemeFigure.ID, moments: AUVThemeMoments, isCut: Bool, isTurned: Bool, pace: Double = 1, isGrey: Bool = false) {
+        (self.id, self.moments, self.isCut, self.isTurned, self.pace, self.isGrey) = (id, moments, isCut, isTurned, pace, isGrey)
+    }
+    init(id: AUVThemeFigure.ID, frames: [CGImage], isCut: Bool, isTurned: Bool, pace: Double = 1, isGrey: Bool = false) {
+        self.init(id: id, moments: AUVThemeMoments(frames), isCut: isCut, isTurned: isTurned, pace: pace, isGrey: isGrey)
+    }
+}
+
+/// The moments of one picture. A poster makes its print from them and needs
+/// no more than their size afterwards: they can be let go, and are read
+/// again should they be wanted once more.
+@MainActor
+final class AUVThemeMoments {
+    nonisolated let width, height, count: Int
+    private var loan: AUVThemeLoan
+    private let read: (() -> [CGImage])?
+
+    init(_ images: [CGImage], again read: (() -> [CGImage])? = nil) {
+        (loan, self.read) = (AUVThemeLoan(images), read)
+        (width, height, count) = (images.first?.width ?? 0, images.first?.height ?? 0, images.count)
+    }
+
+    var images: [CGImage] {
+        if let found = loan.images { return found }
+        let made = read?() ?? []
+        if !made.isEmpty { loan = AUVThemeLoan(made); AUVThemeRest.touched() }
+        return made
+    }
+    func letGo(unused seconds: Double = 0) { if read != nil { loan.letGo(unused: seconds) } }
 }
 
 /// A face alone, opened only where it is drawn anew.
@@ -50,51 +82,78 @@ struct AUVPosterFace {
 enum AUVPosterStore {
     private static var shapes: [String: AUVPosterPlan.Shape] = [:]
     private static var tones: [String: AUVPosterTone] = [:]
-    private static var pictures: [(key: String, images: [CGImage])] = []
+    private static var pictures: [(key: String, loan: AUVThemeLoan)] = []
     private static var letters: [String: CGPath] = [:]
     /// The room left around a picture that was made larger than it was.
     static var pads: [String: Int] = [:]
 
-    /// A few megabytes each. The editor shows several posters at once and asks for more.
-    #if os(macOS)
-    static let usual = 4
-    #else
-    static let usual = 6
-    #endif
-    static var most = usual { didSet { if pictures.count > most { pictures.removeFirst(pictures.count - most) } } }
+    /// In bytes, beside what is on the screen; the newest few stay whatever
+    /// they take while a page is put together.
+    static let room = 6_000_000, always = 2
+    /// Names of pictures that are gone cost nothing, but there is an end to it.
+    private static let most = 60
+
+    private static func trim() {
+        var all = bytes
+        for entry in pictures.dropLast(always) where all > room && entry.loan.isHeld {
+            entry.loan.letGo()
+            all -= entry.loan.bytes
+        }
+        if pictures.count > most { pictures.removeAll { !$0.loan.isThere } }
+        if pictures.count > most * 2 { pictures.removeFirst(pictures.count - most) }
+    }
+    static var bytes: Int { pictures.reduce(0) { $0 + ($1.loan.isHeld ? $1.loan.bytes : 0) } }
 
     /// What is made meanwhile is not kept, and pushes nothing out.
     static func aside<Value>(_ make: () -> Value) -> Value {
-        let own = (pictures, most)
-        (pictures, most) = ([], 12)
-        defer { (pictures, most) = own }
+        let own = pictures
+        defer { pictures = own }
         return make()
     }
 
     static func forget() { (shapes, tones, pictures) = ([:], [:], []) }
+    /// What is on the screen has its own hold on its pictures, and is found again.
+    static func letGo(unused seconds: Double = 0) {
+        for entry in pictures { entry.loan.letGo(unused: seconds) }
+        pictures.removeAll { !$0.loan.isThere }
+    }
+    static func hasTone(_ art: String) -> Bool { tones[art] != nil }
+    /// Worked out beforehand, beside what is moving.
+    static func keep(_ tone: AUVPosterTone, for art: String) { tones[art] = tone }
 
     static func kept(_ key: String, _ make: () -> [CGImage]) -> [CGImage] {
         if let at = pictures.firstIndex(where: { $0.key == key }) {
             let hit = pictures.remove(at: at)
-            pictures.append(hit)
-            return hit.images
+            if let images = hit.loan.images { pictures.append(hit); return images }
         }
-        let made = make()
-        pictures.append((key, made))
-        if pictures.count > most { pictures.removeFirst() }
+        let made: [CGImage]
+        if let known = AUVThemeStash.load(key) {
+            made = known.images
+            if known.extra > 0 { pads[key] = known.extra }
+        } else {
+            made = autoreleasepool { make().map(AUVThemeOneCopy.image) }
+            AUVThemeStash.save(key, made, extra: pads[key] ?? 0)
+        }
+        pictures.append((key, AUVThemeLoan(made)))
+        trim()
+        AUVThemeRest.touched()
         return made
     }
 
+    private static func key(_ picture: AUVPosterPicture) -> String { "\(picture.id)/\(picture.isTurned)/\(picture.isCut)" }
+
     static func shape(_ picture: AUVPosterPicture, face: AUVPosterFace?) -> AUVPosterPlan.Shape? {
-        guard let first = picture.frames.first else { return nil }
-        let key = "\(picture.id)/\(picture.isTurned)/\(picture.isCut)"
+        guard picture.moments.count > 0 else { return nil }
+        let key = key(picture)
         if let known = shapes[key] { return known }
         if shapes.count > 40 { shapes = [:] }
-        shapes[key] = shape(of: first, isTurned: picture.isTurned, isCut: picture.isCut, faces: picture.isCut ? [] : face?.all() ?? [])
+        shapes[key] = AUVThemeStash.value("shape/\(key)") {
+            picture.frames.first.flatMap { shape(of: $0, isTurned: picture.isTurned, isCut: picture.isCut, faces: picture.isCut ? [] : face?.all() ?? []) }
+        }
         return shapes[key]
     }
 
-    static func shape(of image: CGImage, isTurned: Bool, isCut: Bool, faces: [CGImage] = []) -> AUVPosterPlan.Shape? {
+    nonisolated static func shape(of image: CGImage, isTurned: Bool, isCut: Bool, faces: [CGImage] = []) -> AUVPosterPlan.Shape? {
         let w = CGFloat(image.width), h = CGFloat(image.height), n = AUVPosterPlan.Shape.grid
         guard w > 0, h > 0, let small = AUVThemePixels(n, n, image) else { return nil }
         // Its hands are as much skin as its face, but lower.
@@ -112,8 +171,7 @@ enum AUVPosterStore {
 
     static func tone(_ art: String, _ image: () -> CGImage?) -> AUVPosterTone {
         if let known = tones[art] { return known }
-        guard let image = image() else { return AUVPosterTone(hue: 4.6, chroma: 0) }
-        let tone = AUVPosterTone(image)
+        guard let tone = AUVThemeStash.value("tone/\(art)", { image().map { AUVPosterTone($0) } }) else { return AUVPosterTone(hue: 4.6, chroma: 0) }
         tones[art] = tone
         return tone
     }
@@ -126,6 +184,7 @@ enum AUVPosterStore {
         let pad = max(abs(dx), abs(dy))
         guard pad > 0 else { return (picture.frames, 0) }
         let across = picture.isTurned ? -dx : dx
+        defer { picture.moments.letGo() }
         return (kept("shadow/\(picture.isGrey)/\(picture.id)/\(picture.isTurned)/\(color.hex)/\(dx)/\(dy)") {
             picture.frames.compactMap { image in
                 guard let p = AUVThemePixels(image.width + pad * 2, image.height + pad * 2) else { return nil }
@@ -146,10 +205,33 @@ enum AUVPosterStore {
 
     nonisolated static let sheetTall = CGSize(width: 402, height: 874), sheetWide = CGSize(width: 864, height: 661)
 
+    private static func dotsKey(_ face: AUVPosterFace, _ isWide: Bool, _ ink: AUVPosterInk) -> String { "dots/\(face.key)/\(face.isTurned)/\(isWide)/\(ink.main.hex)/\(ink.ground.hex)" }
+
+    /// What a page has to measure and to draw the first time, done beside
+    /// everything else before anybody asks for it. Only the disk keeps it.
+    static func warm(_ picture: AUVPosterPicture, _ face: AUVPosterFace?, isWide: Bool, ink: AUVPosterInk?) async {
+        guard AUVThemeStash.folder != nil else { return }
+        nonisolated(unsafe) let faces = face?.all, own = face?.image
+        let shapeKey = key(picture), (isTurned, isCut) = (picture.isTurned, picture.isCut)
+        if shapes[shapeKey] == nil, let first = picture.frames.first {
+            shapes[shapeKey] = await Task.detached(priority: .utility) {
+                autoreleasepool { AUVThemeStash.value("shape/\(shapeKey)") { shape(of: first, isTurned: isTurned, isCut: isCut, faces: isCut ? [] : faces?() ?? []) } }
+            }.value
+        }
+        guard let face, let ink else { return }
+        let dotsKey = dotsKey(face, isWide, ink), turned = face.isTurned, main = ink.main, dark = ink.ground
+        guard !AUVThemeStash.has(dotsKey) else { return }
+        await Task.detached(priority: .utility) {
+            autoreleasepool {
+                if let made = own?().flatMap({ dots($0, isTurned: turned, isWide: isWide, main: main, dark: dark, others: faces?() ?? []) }) { AUVThemeStash.save(dotsKey, [made]) }
+            }
+        }.value
+    }
+
     /// Large as a wall, in two colours. Drawn once for each shape of page and
     /// only scaled after that.
     static func dots(_ face: AUVPosterFace, isWide: Bool, ink: AUVPosterInk) -> CGImage? {
-        kept("dots/\(face.key)/\(face.isTurned)/\(isWide)/\(ink.main.hex)/\(ink.ground.hex)") {
+        kept(dotsKey(face, isWide, ink)) {
             [face.image().flatMap { dots($0, isTurned: face.isTurned, isWide: isWide, main: ink.main, dark: ink.ground, others: face.all()) }].compactMap { $0 }
         }.first
     }
