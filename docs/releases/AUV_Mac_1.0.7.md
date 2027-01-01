@@ -2,9 +2,20 @@
 
 **Universal · macOS 14+ · signed and notarized · [中文](#中文)**
 
-[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026123106/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
+[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010108/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
 
-Version 1.0.7, build 2026123106, with the AUV Safari Bridge 0.15.17 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+Version 1.0.7, build 2027010108, with the AUV Safari Bridge 0.15.17 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+
+## New in build 2027010108 (1 January 2027)
+
+- **Much less memory with the look Me.** Finished pictures are kept on your Mac's disk, and only those on the screen stay in memory. The first start after the update prepares them once and needs more.
+- **Changing between agents is quicker** with characters.
+- **The number no longer hides the face.** In the full-page poster **Big number** with the number in front, the face stays free at every window size. In a nearly square window the number and the character now stand side by side.
+- **No more words on top of each other.** In narrow windows, status, source and time of the last read stand in the card below the poster instead of on its words. This concerns Big number, Two sizes and Panels.
+- **Whole figures.** In tall windows these posters show the character from head to toe, if the theme has a whole figure.
+- **Google Antigravity shows its figure about half a second sooner.**
+- **Grok's reset day.** On the day Grok's pool is due to reset, its page gives no hour. The card no longer says all day that the pool has been reset.
+- The Safari Bridge is still 0.15.17 and the Chrome extension 1.4.5, so there is nothing to set up again.
 
 ## New in build 2026123106 (31 December 2026)
 
@@ -73,7 +84,7 @@ After the update, Safari may ask you to tick the AUV extension again, and to all
 
 ## Verification and limits
 
-All 2,489 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 checks of the Chrome extension. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple. The Chrome Web Store's copy of the extension may still be 1.3.0; it works with this build, but can't read Grok once you have used it, and notices a sign-in later.
+All 2,499 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 checks of the Chrome extension. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple. The Chrome Web Store's copy of the extension may still be 1.3.0; it works with this build, but can't read Grok once you have used it, and notices a sign-in later.
 
 - **Jimeng:** its page gives no total and no reset time, so the card shows only what is left.
 - **Grok:** extra usage you buy is not counted.
@@ -87,9 +98,20 @@ All 2,489 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 che
 
 **通用包 · macOS 14 及以上 · 已签名并通过公证**
 
-[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026123106/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
+[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010108/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
 
-版本 1.0.7，构建号 2026123106，内含 AUV Safari 助手 0.15.17。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+版本 1.0.7，构建号 2027010108，内含 AUV Safari 助手 0.15.17。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+
+### 构建 2027010108 新增（2027 年 1 月 1 日）
+
+- **外观“我”占用的内存少了很多。** 做好的图片存在 Mac 的硬盘上，内存里只留正在显示的。更新后第一次启动会准备一次图片，占用会高一些。
+- **带角色时，切换智能体更快。**
+- **数字不再挡脸。** 整页海报“大字”把数字放在人物前面时，不管窗口多大，脸都会露出来。窗口接近方形时，数字和人物改为左右并排。
+- **文字不再叠在一起。** 窗口较窄时，状态、来源和更新时间放到海报下面的卡片里，不再压在海报的文字上。涉及“大字”“双像”和“分镜”。
+- **全身人物。** 窗口瘦高时，这几种海报会从头到脚显示人物，前提是主题里有全身图。
+- **Google Antigravity 的数字早到约半秒。**
+- **Grok 重置当天。** Grok 的网页只写日期，不写几点。卡片不会再整天显示“已重置”。
+- Safari 助手仍是 0.15.17，Chrome 扩展仍是 1.4.5，不需要重新设置。
 
 ### 构建 2026123106 新增（2026 年 12 月 31 日）
 
@@ -158,7 +180,7 @@ All 2,489 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 che
 
 ### 验证与限制
 
-2,489 项 Mac 测试在 macOS 27.3 的 Apple silicon Mac 上全部通过，Chrome 扩展的 40 项检查也全部通过。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。Chrome 应用商店里的扩展可能还是 1.3.0，也能配合这个构建使用，但用过 Grok 额度后读不到 Grok，登录后也要晚一点才会发现。
+2,499 项 Mac 测试在 macOS 27.3 的 Apple silicon Mac 上全部通过，Chrome 扩展的 40 项检查也全部通过。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。Chrome 应用商店里的扩展可能还是 1.3.0，也能配合这个构建使用，但用过 Grok 额度后读不到 Grok，登录后也要晚一点才会发现。
 
 - **即梦：** 网页不给总额和重置时间，卡片只显示剩余。
 - **Grok：** 另外购买的用量不算在内。
