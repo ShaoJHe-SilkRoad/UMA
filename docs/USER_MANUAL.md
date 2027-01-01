@@ -94,7 +94,7 @@ Lost it? **Settings → Desktop Assistant → Reset Position**.
 2. Under **Make**, choose **Show the Prompt** if it is hidden. Copy the prompt and give it to an AI that draws, together with a picture of your character and AUV's template.
 3. Put the finished picture in: drop it on the window, paste it, or use **Choose Pictures…**. AUV cuts it out on your Mac. Four pictures with one state on each go in together.
 4. Click one of the four states to change it alone. **Colour**, **Layout** and **Type** change the rest.
-5. **Save** keeps it under **Themes**. A click there puts a theme on; drag it out to send it as an `.auvtheme` file, or open somebody else's.
+5. **Save** keeps it under **Themes**, and **⋯ → Save As…** also puts it in a folder you choose, as an `.auvtheme` file that **Save** keeps up to date. Click a theme's folder to see it in the Finder. A click on a theme puts it on; drag it out to send it as an `.auvtheme` file, or open somebody else's.
 
 With 30% or more left, a character changes between its two calm states every two to five minutes. Turn off **Layout → Always moving a little** to keep it still.
 
@@ -220,7 +220,7 @@ AUV 在后台标签页打开用量页，只读数字，读完就关。它不读�
 2. 打开**“制作”**。看不到提示词时，点**“打开提示词”**。复制提示词，连同你的角色图和 AUV 的模板图，一起交给会画图的 AI。
 3. 把画好的图放进来：拖到窗口上、粘贴，或点**“放入图片…”**。AUV 在你的 Mac 上抠图。四种状态各画一张的，四张一起放就行。
 4. 点四种状态里的一张，可以单独调它。其余的在**“颜色”“布局”“字体”**里改。
-5. **“保存”**后放进**“主题库”**。点一下就换上；拖出去就是 `.auvtheme` 文件，可以发给别人，也能打开别人发来的。
+5. **“保存”**后放进**“主题库”**；**⋯ → 另存为…** 还会在您选的文件夹里存一个 `.auvtheme` 文件，之后“保存”会一起更新它。点主题的文件夹名，就在访达里打开。点一下就换上；拖出去就是 `.auvtheme` 文件，可以发给别人，也能打开别人发来的。
 
 剩余 30% 以上时，角色每 2 到 5 分钟在两种平静状态之间换一次。关掉**布局 → 一直轻轻动**，它就不动了。
 

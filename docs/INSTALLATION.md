@@ -1,6 +1,6 @@
 # Install AUV / 安装 AUV
 
-[English](#english-installation-guide) · [中文](#中文安装指南) · [Mac 1.0.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010108/AUV_Mac_1.0.7_Universal.dmg) · [Windows 0.18.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v0.18.7-win/AUV_Win_0.18.7.zip)
+[English](#english-installation-guide) · [中文](#中文安装指南) · [Mac 1.0.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010111/AUV_Mac_1.0.7_Universal.dmg) · [Windows 0.18.7](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v0.18.7-win/AUV_Win_0.18.7.zip)
 
 ## English installation guide
 
@@ -8,16 +8,16 @@
 
 ### Mac 1.0.7
 
-**macOS 14+ · Apple silicon or Intel · Universal app · build 2027010108.** This package is Developer ID signed and Apple notarized. See [tested configurations](MAC_COMPATIBILITY.md) for the distinction between the build's requirements and real-device coverage.
+**macOS 14+ · Apple silicon or Intel · Universal app · build 2027010111.** This package is Developer ID signed and Apple notarized. See [tested configurations](MAC_COMPATIBILITY.md) for the distinction between the build's requirements and real-device coverage.
 
 #### Install
 
-1. [Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010108/AUV_Mac_1.0.7_Universal.dmg). Choose the application DMG, not GitHub's source archive.
+1. [Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010111/AUV_Mac_1.0.7_Universal.dmg). Choose the application DMG, not GitHub's source archive.
 2. Double-click the DMG in Finder. A window opens with **`AUV.app`** and an **Applications** shortcut.
 3. Drag **`AUV.app`** onto the **Applications** shortcut, so it goes to Applications on your Mac's internal disk. Keeping it there lets Sectorium disconnect an external drive without ejecting the app itself. Then eject the disk image in Finder.
 4. Open AUV from Applications and follow the normal macOS first-open prompt. AUV's setup window guides you through the rest. The main window's lower-left corner shows **AUV 1.0.7**.
 
-Prefer a ZIP? [AUV_Mac_1.0.7_Universal.zip](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010108/AUV_Mac_1.0.7_Universal.zip) holds the same app: double-click it, then move **`AUV.app`** to Applications.
+Prefer a ZIP? [AUV_Mac_1.0.7_Universal.zip](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010111/AUV_Mac_1.0.7_Universal.zip) holds the same app: double-click it, then move **`AUV.app`** to Applications.
 
 #### Upgrade
 
@@ -60,7 +60,7 @@ Expected SHA-256 (for the ZIP: `f066d224d604b4d45f42ffe423e694d8c36c32b90af66616
 12e879e09ad675ea5020cbe1d9aa4004d45427b7b499d45fb15f343fb1f25fd8
 ```
 
-[Mac release notes](releases/AUV_Mac_1.0.7.md) · [Release downloads](https://github.com/ShaoJHe-SilkRoad/UMA/releases/tag/v1.0.7-2027010108)
+[Mac release notes](releases/AUV_Mac_1.0.7.md) · [Release downloads](https://github.com/ShaoJHe-SilkRoad/UMA/releases/tag/v1.0.7-2027010111)
 
 <a id="windows-installation-guide"></a>
 
@@ -100,16 +100,16 @@ Expected SHA-256: **a16ac520c8a929148eda4086e1ecab27606f630e0b9e413d1310861a60bc
 
 ### Mac 1.0.7
 
-**macOS 14 及以上 · Apple silicon 或 Intel · 通用包 · 构建号 2027010108。** 本包已完成 Developer ID 签名和 Apple 公证。安装要求与实机测试范围有所区别，详见[已测试环境](MAC_COMPATIBILITY.md#中文)。
+**macOS 14 及以上 · Apple silicon 或 Intel · 通用包 · 构建号 2027010111。** 本包已完成 Developer ID 签名和 Apple 公证。安装要求与实机测试范围有所区别，详见[已测试环境](MAC_COMPATIBILITY.md#中文)。
 
 #### 安装
 
-1. [下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010108/AUV_Mac_1.0.7_Universal.dmg)。请选择应用 DMG，不要选 GitHub 的源码压缩包。
+1. [下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010111/AUV_Mac_1.0.7_Universal.dmg)。请选择应用 DMG，不要选 GitHub 的源码压缩包。
 2. 在 Finder 中双击 DMG，打开的窗口里有 **`AUV.app`** 和 **Applications** 快捷方式。
 3. 将 **`AUV.app`** 拖到 **Applications** 快捷方式上，即放入 Mac 内置盘的**“应用程序”**文件夹。这样分区工弹出外接硬盘时，应用本身仍能正常运行。然后在 Finder 中推出磁盘映像。
 4. 从“应用程序”打开 AUV，按 macOS 正常首次启动提示操作；之后按 AUV 的设置窗口一步一步完成即可。主窗口左下角应显示 **AUV 1.0.7**。
 
-更习惯 ZIP？[AUV_Mac_1.0.7_Universal.zip](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010108/AUV_Mac_1.0.7_Universal.zip) 内是同一个应用：双击解压，再把 **`AUV.app`** 移入“应用程序”。
+更习惯 ZIP？[AUV_Mac_1.0.7_Universal.zip](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010111/AUV_Mac_1.0.7_Universal.zip) 内是同一个应用：双击解压，再把 **`AUV.app`** 移入“应用程序”。
 
 #### 升级
 
@@ -152,7 +152,7 @@ SHA-256 应为（ZIP 为 `f066d224d604b4d45f42ffe423e694d8c36c32b90af6661695a766
 12e879e09ad675ea5020cbe1d9aa4004d45427b7b499d45fb15f343fb1f25fd8
 ```
 
-[Mac 更新说明](releases/AUV_Mac_1.0.7.md#中文) · [发布下载页](https://github.com/ShaoJHe-SilkRoad/UMA/releases/tag/v1.0.7-2027010108)
+[Mac 更新说明](releases/AUV_Mac_1.0.7.md#中文) · [发布下载页](https://github.com/ShaoJHe-SilkRoad/UMA/releases/tag/v1.0.7-2027010111)
 
 <a id="windows-中文安装指南"></a>
 

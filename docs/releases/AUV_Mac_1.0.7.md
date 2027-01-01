@@ -2,9 +2,15 @@
 
 **Universal · macOS 14+ · signed and notarized · [中文](#中文)**
 
-[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010108/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
+[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010111/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
 
-Version 1.0.7, build 2027010108, with the AUV Safari Bridge 0.15.17 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+Version 1.0.7, build 2027010111, with the AUV Safari Bridge 0.15.17 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+
+## New in build 2027010111 (1 January 2027)
+
+- **Save As asks where.** In the theme editor, **⋯ → Save As…** opens the Mac's own save panel: choose the folder, the name and who made it. The theme's folder is shown at the top of the editor and under each theme; a click opens it in the Finder. From then on **Save** updates that file too.
+- **The theme editor no longer flickers.** With a mouse connected, or scroll bars set to always show, the preview jumped between two sizes at some window heights, also at the one the editor opens with.
+- The Safari Bridge is still 0.15.17 and the Chrome extension 1.4.5, so there is nothing to set up again.
 
 ## New in build 2027010108 (1 January 2027)
 
@@ -84,7 +90,7 @@ After the update, Safari may ask you to tick the AUV extension again, and to all
 
 ## Verification and limits
 
-All 2,499 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 checks of the Chrome extension. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple. The Chrome Web Store's copy of the extension may still be 1.3.0; it works with this build, but can't read Grok once you have used it, and notices a sign-in later.
+All 2,501 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 checks of the Chrome extension. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple. The Chrome Web Store's copy of the extension may still be 1.3.0; it works with this build, but can't read Grok once you have used it, and notices a sign-in later.
 
 - **Jimeng:** its page gives no total and no reset time, so the card shows only what is left.
 - **Grok:** extra usage you buy is not counted.
@@ -98,9 +104,15 @@ All 2,499 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 che
 
 **通用包 · macOS 14 及以上 · 已签名并通过公证**
 
-[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010108/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
+[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2027010111/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
 
-版本 1.0.7，构建号 2027010108，内含 AUV Safari 助手 0.15.17。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+版本 1.0.7，构建号 2027010111，内含 AUV Safari 助手 0.15.17。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+
+### 构建 2027010111 新增（2027 年 1 月 1 日）
+
+- **另存为可以选位置了。** 在主题编辑器里点 **⋯ → 另存为…**，会打开系统的存储窗口，可以选文件夹、文件名，填作者。编辑器顶部和每套主题下面都会显示所在的文件夹，点一下就在访达里打开。之后再点**“保存”**，那个文件也会一起更新。
+- **主题编辑器不再闪烁。** 接了鼠标，或者把滚动条设成始终显示时，窗口在某些高度下，预览会在两种大小之间来回跳，编辑器刚打开时的高度就是其中之一。
+- Safari 助手仍是 0.15.17，Chrome 扩展仍是 1.4.5，不需要重新设置。
 
 ### 构建 2027010108 新增（2027 年 1 月 1 日）
 
@@ -180,7 +192,7 @@ All 2,499 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 che
 
 ### 验证与限制
 
-2,499 项 Mac 测试在 macOS 27.3 的 Apple silicon Mac 上全部通过，Chrome 扩展的 40 项检查也全部通过。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。Chrome 应用商店里的扩展可能还是 1.3.0，也能配合这个构建使用，但用过 Grok 额度后读不到 Grok，登录后也要晚一点才会发现。
+2,501 项 Mac 测试在 macOS 27.3 的 Apple silicon Mac 上全部通过，Chrome 扩展的 40 项检查也全部通过。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。Chrome 应用商店里的扩展可能还是 1.3.0，也能配合这个构建使用，但用过 Grok 额度后读不到 Grok，登录后也要晚一点才会发现。
 
 - **即梦：** 网页不给总额和重置时间，卡片只显示剩余。
 - **Grok：** 另外购买的用量不算在内。
