@@ -2,9 +2,14 @@
 
 **Universal · macOS 14+ · signed and notarized · [中文](#中文)**
 
-[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026123103/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
+[Download AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026123106/AUV_Mac_1.0.7_Universal.dmg) · [Install or upgrade](../INSTALLATION.md) · [User manual](../USER_MANUAL.md)
 
-Version 1.0.7, build 2026123103, with the AUV Safari Bridge 0.15.16 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+Version 1.0.7, build 2026123106, with the AUV Safari Bridge 0.15.17 inside. 1.0.7 follows 1.0.3. The first build of 1.0.7, 2026122206, came out on 22 December 2026.
+
+## New in build 2026123106 (31 December 2026)
+
+- **Grok is read again once you have used it.** As soon as part of Grok's allowance was used, AUV could no longer read the page and kept the last figure. Every earlier build has this fault.
+- **Safari Bridge 0.15.17 and Chrome extension 1.4.5** carry the fix. If you loaded AUV's own extension in Chrome by hand, it updates with AUV. **The copy in the Chrome Web Store may still be 1.3.0, and can't read Grok until the store has 1.4.5.** Until then, turn that copy off on Chrome's extensions page and load the one that came with AUV: Settings → **Browser** → Chrome.
 
 ## New in build 2026123103 (31 December 2026)
 
@@ -68,7 +73,7 @@ After the update, Safari may ask you to tick the AUV extension again, and to all
 
 ## Verification and limits
 
-All 2,486 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 checks of the Chrome extension. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple. The Chrome Web Store's copy of the extension may still be 1.3.0; it works with this build, but notices a sign-in later.
+All 2,489 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 checks of the Chrome extension. AUV, the Safari Bridge inside it and the DMG are signed and notarized by Apple. The Chrome Web Store's copy of the extension may still be 1.3.0; it works with this build, but can't read Grok once you have used it, and notices a sign-in later.
 
 - **Jimeng:** its page gives no total and no reset time, so the card shows only what is left.
 - **Grok:** extra usage you buy is not counted.
@@ -82,9 +87,14 @@ All 2,486 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 che
 
 **通用包 · macOS 14 及以上 · 已签名并通过公证**
 
-[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026123103/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
+[下载 AUV_Mac_1.0.7_Universal.dmg](https://github.com/ShaoJHe-SilkRoad/UMA/releases/download/v1.0.7-2026123106/AUV_Mac_1.0.7_Universal.dmg) · [安装与升级](../INSTALLATION.md#中文安装指南) · [用户手册](../USER_MANUAL.md#中文)
 
-版本 1.0.7，构建号 2026123103，内含 AUV Safari 助手 0.15.16。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+版本 1.0.7，构建号 2026123106，内含 AUV Safari 助手 0.15.17。上一个版本是 1.0.3。1.0.7 的第一个构建 2026122206 于 2026 年 12 月 22 日发布。
+
+### 构建 2026123106 新增（2026 年 12 月 31 日）
+
+- **用过额度以后，Grok 又能读到了。** 之前只要用掉 Grok 的一部分额度，AUV 就读不出它的页面，一直停在上一次的数字。以前的构建都有这个问题。
+- **修复在 Safari 助手 0.15.17 和 Chrome 扩展 1.4.5 里。** 如果您在 Chrome 里手动加载的是 AUV 自带的扩展，它会随 AUV 一起更新。**Chrome 应用商店里的扩展可能还是 1.3.0，商店更新到 1.4.5 之前读不到 Grok。** 在那之前，可以先在 Chrome 扩展页关掉商店版，再加载 AUV 自带的那份：设置 → **浏览器** → Chrome。
 
 ### 构建 2026123103 新增（2026 年 12 月 31 日）
 
@@ -148,7 +158,7 @@ All 2,486 Mac tests passed on macOS 27.3 on Apple silicon, and so did the 40 che
 
 ### 验证与限制
 
-2,486 项 Mac 测试在 macOS 27.3 的 Apple silicon Mac 上全部通过，Chrome 扩展的 40 项检查也全部通过。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。Chrome 应用商店里的扩展可能还是 1.3.0，也能配合这个构建使用，只是登录后要晚一点才会发现。
+2,489 项 Mac 测试在 macOS 27.3 的 Apple silicon Mac 上全部通过，Chrome 扩展的 40 项检查也全部通过。AUV、内含的 Safari 助手和 DMG 都已签名并通过 Apple 公证。Chrome 应用商店里的扩展可能还是 1.3.0，也能配合这个构建使用，但用过 Grok 额度后读不到 Grok，登录后也要晚一点才会发现。
 
 - **即梦：** 网页不给总额和重置时间，卡片只显示剩余。
 - **Grok：** 另外购买的用量不算在内。
