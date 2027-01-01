@@ -7,7 +7,7 @@
 globalThis.UMA_BROWSER_CONFIG = Object.freeze({
   browserFamily: "chromium",
   nativeApplication: "com.silkrd.auv.chrome_bridge",
-  companionVersion: "1.4.4",
+  companionVersion: "1.4.5",
   runtimeGenerationID: "81626f7b-51a5-4f92-8282-1bfec8e40f62",
   providerHostPermissions: Object.freeze({
     claude: "https://claude.ai/new*",

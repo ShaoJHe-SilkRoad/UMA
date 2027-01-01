@@ -100,8 +100,11 @@
     ));
   }
 
+  // Once the plan is in use the meter carries a raw number, such as
+  // "7.123456789012345" or "5e-7" (signed-in page, 2026-12-31).
   function boundedPercentage(raw) {
-    if (typeof raw !== "string" || !/^\d{1,3}(?:\.\d{1,6})?$/.test(raw.trim())) return null;
+    if (typeof raw !== "string" || raw.length > 32
+        || !/^\d{1,3}(?:\.\d+)?(?:e-\d{1,2})?$/.test(raw.trim())) return null;
     const value = Number(raw.trim());
     return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
   }

@@ -1,0 +1,21 @@
+<!doctype html>
+<!--
+  The Grok dashboard's "Usage & Billing" page once the plan is in use, rebuilt
+  by hand from the signed-in page's structure (2026-12-31). The figure is
+  rounded down, the meter carries every decimal, and a legend names each
+  product's share.
+-->
+<html lang="en">
+<body>
+  <main>
+    <h1>Usage &amp; Billing</h1>
+    <div data-slot="card" role="region" aria-label="Weekly included usage">
+      <div data-slot="summary-card-title">Weekly included usage</div>
+      <div data-slot="summary-card-actions"><button data-slot="dropdown-menu-trigger" aria-label="More plan actions"></button><button data-slot="button">Upgrade</button></div>
+      <div data-slot="summary-card-value"><div data-slot="summary-card-number">7<span>%</span></div><div data-slot="summary-card-qualifier">used</div></div>
+      <div data-slot="summary-card-progress"><div role="meter" data-slot="meter" aria-label="Weekly included usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="7.123456789012345" aria-valuetext="7% used"><div data-slot="meter-track"><div data-slot="meter-segments"><span data-slot="meter-segment"></span></div></div><span role="presentation">x</span></div><div data-slot="usage-meter-legend"><ul data-slot="chart-legend-list" aria-label="Weekly included usage by product"><li>Grok Bot 7%</li></ul></div></div>
+      <div data-slot="summary-card-footer"><div><span data-slot="text">Resets Dec 28, 2026 (UTC)</span></div></div>
+    </div>
+  </main>
+</body>
+</html>

@@ -35,6 +35,33 @@ struct GrokUsageExtractorFixtureTests {
         for hidden in ["77", "88", "99", "Test Person"] { #expect(!text.contains(hidden)) }
     }
 
+    @Test("A plan in use is read, though its meter carries every decimal")
+    func planInUse() async throws {
+        let bucket = try bucket(try await run(fixture: "in-use"))
+        #expect(bucket["bucketID"] as? String == "weekly")
+        #expect(bucket["usedPercentage"] as? Double == 7.1)
+        #expect(bucket["resetAt"] as? String == "2026-12-28T00:00:00.000Z")
+    }
+
+    @Test("The meter's raw number is read however it is written, and nothing else is", arguments: [
+        ("7.123456789012345", 7.1), ("7", 7.0), ("7.999999999999999", 8.0),
+        ("70.5", nil), ("7.5.1", nil), ("-7", nil), ("", nil), ("7,5", nil),
+    ] as [(String, Double?)])
+    func meterNumbers(raw: String, expected: Double?) async throws {
+        let result = try await run(fixture: "in-use", replacing: ("7.123456789012345", raw))
+        guard let expected else {
+            #expect(result["status"] as? String == "usageUnavailable")
+            return
+        }
+        #expect(try bucket(result)["usedPercentage"] as? Double == expected)
+    }
+
+    @Test("A trace of use, written with an exponent, reads as nothing used")
+    func exponent() async throws {
+        let result = try await run(fixture: "monthly", replacing: ("aria-valuenow=\"0.3\"", "aria-valuenow=\"5e-7\""))
+        #expect(try bucket(result)["usedPercentage"] as? Double == 0)
+    }
+
     @Test("A monthly pool is read as monthly, with a reset in the next year")
     func monthlyPool() async throws {
         let bucket = try bucket(try await run(fixture: "monthly"))
@@ -98,20 +125,26 @@ struct GrokUsageExtractorFixtureTests {
 
     private func run(
         fixture: String,
-        location: String = usageLocation
+        location: String = usageLocation,
+        replacing change: (String, String)? = nil
     ) async throws -> [String: Any] {
-        try parsed(try await runText(fixture: fixture, location: location))
+        try parsed(try await runText(fixture: fixture, location: location, replacing: change))
     }
 
     private func runText(
         fixture: String,
-        location: String = usageLocation
+        location: String = usageLocation,
+        replacing change: (String, String)? = nil
     ) async throws -> String {
         let root = Self.repositoryRoot
-        let html = try String(
+        var html = try String(
             contentsOf: root.appendingPathComponent("Tests/Fixtures/GrokUsage/\(fixture).html"),
             encoding: .utf8
         )
+        if let change {
+            try #require(html.contains(change.0))
+            html = html.replacingOccurrences(of: change.0, with: change.1)
+        }
         let script = try String(
             contentsOf: root.appendingPathComponent("BrowserExtension/Shared/grok-usage-extractor.js"),
             encoding: .utf8

@@ -49,7 +49,7 @@ public enum ChromeBridgeContract {
     /// The release of the extension this AUV carries. Raise it, and the same
     /// number in the manifest and the loader, with every change to the
     /// extension or to a shared script it uses: Chrome then reloads it.
-    public static let companionVersion = "1.4.4"
+    public static let companionVersion = "1.4.5"
     /// The oldest store copy that still works with this AUV. The store takes a
     /// new release only after a review, so its copy may lag behind; raise this
     /// only when an older copy could no longer be read.
