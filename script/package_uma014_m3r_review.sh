@@ -59,7 +59,6 @@ render "10-claude-workspace.png" workspace-claude --english
 render "11-global-settings.png" settings --english
 render "12-desktop-wizard-regular.png" wizard-regular --english --wallpaper=bright
 render "13-desktop-wizard-minimalist.png" wizard-minimalist --english --wallpaper=dark --dark
-render "14-threados-placeholder.png" threados --english
 render "15-quick-panel-edge-bright-2x.png" quick-edge --english --wallpaper=bright --scale=2
 render "16-quick-panel-edge-dark-2x.png" quick-edge --english --wallpaper=dark --dark --scale=2
 render "17-quick-panel-one-agent.png" quick-one --english

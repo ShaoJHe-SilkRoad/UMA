@@ -152,19 +152,18 @@ struct UMA014M1NativeShellTests {
         #expect(result.statusItemSurvivedWindowClose)
         #expect(result.assistantSurvivedWindowClose)
         #expect(result.nativeCommandRoutesPresent)
-        #expect(result.threadOSRuntimeActivityCount == 0)
         #expect(result.completedMainWindowCycles == 25)
         #expect(result.completedSettingsWindowCycles == 100)
         #expect(result.completedAgentSwitches == 100)
         #expect(result.passed)
     }
 
-    @Test("Native menus route shortcuts through shell actions without ThreadOS runtime control")
+    @Test("Native menus route shortcuts through shell actions, and ThreadOS is gone")
     func nativeMenuContract() throws {
         let menu = try source("Sources/CodexUsageMonitor/App/ApplicationMenuController.swift")
         for required in [
             "About AUV", "Settings…", "Quit AUV", "Refresh All",
-            "Open Main Window", "Show Menu Bar Panel", "ThreadOS",
+            "Open Main Window", "Show Menu Bar Panel",
             "key: \",\"", "key: \"r\"", "key: \"1\"", "key: \"2\"", "key: \"q\"",
             "coordinator?.showSettingsWindow()", "coordinator?.showMainWindow()",
             "coordinator?.showQuickPanel()", "await coordinator?.refreshAll()",
@@ -172,12 +171,10 @@ struct UMA014M1NativeShellTests {
         ] {
             #expect(menu.contains(required))
         }
-        #expect(menu.contains("root.isEnabled = false"))
-        #expect(menu.contains("action: nil"))
         #expect(menu.contains("title: \"Show or Hide Desktop Assistant\""))
         #expect(!menu.contains("return coordinator?.assistantIsEnabled == true"))
         #expect(menu.contains("action: #selector(toggleDesktopAssistant)"))
-        for forbidden in ["ThreadOSRuntime", "ThreadOSClient", "UsageMonitorRuntime.live"] {
+        for forbidden in ["ThreadOS", "UsageMonitorRuntime.live"] {
             #expect(!menu.contains(forbidden))
         }
     }
@@ -191,7 +188,7 @@ struct UMA014M1NativeShellTests {
         shell.start(presentMainWindow: false)
         shell.showMainWindow()
         shell.showAgent(.claude)
-        shell.showMainWindow(destination: .threadOS)
+        shell.showMainWindow(destination: .sectorium)
         #expect(!shell.showsMainWindowForTesting)
         // Without the runtime there is no guide to wait for.
         shell.recordRuntimeAttachmentFailure()
@@ -367,7 +364,7 @@ struct UMA014M1NativeShellTests {
         #expect(!presentation.localizedCaseInsensitiveContains("maximum decrement"))
     }
 
-    @Test("M1 source changes do not import provider, Safari, or ThreadOS business logic")
+    @Test("M1 source changes do not import provider, or Safari business logic")
     func m1ShellIsProviderInert() throws {
         for file in [
             "Sources/CodexUsageMonitor/App/ApplicationMenuController.swift",
@@ -381,7 +378,7 @@ struct UMA014M1NativeShellTests {
             let text = try source(file).replacingOccurrences(of: "ClaudeBrowserSettingsModel", with: "")
             for forbidden in [
                 "ClaudeCodeUsageConnector", "ClaudeBrowser", "SafariServices",
-                "PlugInKit", "WorkBuddyConnector", "AntigravityConnector", "ThreadOSRuntime",
+                "PlugInKit", "WorkBuddyConnector", "AntigravityConnector", "ThreadOS",
             ] {
                 #expect(!text.contains(forbidden))
             }
@@ -418,22 +415,20 @@ struct UMA014M1NativeShellTests {
         #expect(!script.contains("/Users/juliushe/Desktop/UMA_0.13.0.app"))
     }
 
-    @Test("Dev package preserves the built SwiftPM ThreadOS resource bundle")
-    func devPackageBundlesThreadOSCatalogWithoutCheckoutFallback() throws {
+    @Test("Dev package preserves the built SwiftPM resource bundle")
+    func devPackageBundlesResourcesWithoutCheckoutFallback() throws {
         let script = try source("script/package_uma014_m1_dev.sh")
 
         for required in [
             "CodexUsageMonitor_CodexUsageUI.bundle",
-            "Contents/Resources/models.v1.json",
             "UMA014_SWIFTPM_RESOURCE_BUNDLE_MISSING",
-            "UMA014_PACKAGED_THREADOS_CATALOG_MISSING",
-            "UMA014_PACKAGED_THREADOS_CATALOG_MISMATCH",
+            "UMA014_PACKAGED_RESOURCE_BUNDLE_MISMATCH",
             "/usr/bin/ditto \"$SWIFTPM_RESOURCE_BUNDLE\" \"$PACKAGED_RESOURCE_BUNDLE\"",
-            "/usr/bin/cmp \"$SWIFTPM_THREADOS_CATALOG\" \"$PACKAGED_RESOURCE_BUNDLE/Contents/Resources/models.v1.json\"",
+            "/usr/bin/diff -rq \"$SWIFTPM_RESOURCE_BUNDLE\" \"$PACKAGED_RESOURCE_BUNDLE\"",
         ] {
             #expect(script.contains(required))
         }
-        #expect(!script.contains("Sources/CodexUsageUI/Resources/ThreadOS/models.v1.json"))
+        #expect(!script.contains("Sources/CodexUsageUI/Resources"))
     }
 
     private func source(_ relativePath: String) throws -> String {

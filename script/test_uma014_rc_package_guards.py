@@ -505,177 +505,54 @@ class RCGuards(unittest.TestCase):
         with self.assertRaisesRegex(rc.Refusal, 'HES_IDENTITY_ASSET_MISMATCH'):
             rc.copy_hesectorium_assets(bin_path, app, source)
 
-    def catalog_fixture(self, root, *, revision_v2='sol-luna-20260922.1',
-                        revision_v3='sol-luna-20261001.1', built_v2_marker='canonical',
-                        built_v3_marker='canonical'):
-        source = root / 'frozen-source'
-        built_resources = root / 'bin' / 'CodexUsageMonitor_CodexUsageUI.bundle' / 'Contents' / 'Resources'
-        source_catalogs = source / 'Sources/CodexUsageUI/Resources/ThreadOS'
-        source_catalogs.mkdir(parents=True)
-        built_resources.mkdir(parents=True)
-        values = {
-            'models.v1.json': {'schema': 'threados.model-catalog.v1',
-                               'revision': 'astra-20260904.1', 'models': {}},
-            'models.v2.json': {'schema': 'threados.model-catalog.v1',
-                               'revision': revision_v2, 'models': {},
-                               'marker': built_v2_marker},
-            'models.v4.json': {'schema': 'threados.model-catalog.v1', 'revision': 'sol-luna-ultra-20261010.1', 'models': {}},
-            'models.v3.json': {'schema': 'threados.model-catalog.v1',
-                               'revision': revision_v3, 'models': {},
-                               'marker': built_v3_marker},
-        }
-        for name, value in values.items():
-            data = (rc.json.dumps(value, sort_keys=True) + '\n').encode()
-            (source_catalogs / name).write_bytes(data)
-            (built_resources / name).write_bytes(data)
-        return source, built_resources
-
-    def test_swiftpm_resource_bundle_requires_frozen_source_identity_and_copies_exact_bytes(self):
-        bin_path = self.root / 'bin'
+    def resource_fixture(self):
+        source = self.root / 'frozen-source'
+        theme = source / 'Sources/CodexUsageUI/Resources/Theme'
+        built = self.root / 'bin' / 'CodexUsageMonitor_CodexUsageUI.bundle' / 'Contents' / 'Resources'
         resources = self.root / 'UMA.app' / 'Contents' / 'Resources'
-        source, built = self.catalog_fixture(self.root)
-        resources.mkdir(parents=True)
+        for folder in (theme, built, resources):
+            folder.mkdir(parents=True)
+        (theme / 'example.jpg').write_bytes(b'example picture')
+        (built / 'example.jpg').write_bytes(b'example picture')
+        return source, theme, built, resources
 
-        report = rc.copy_swiftpm_resource_bundle(bin_path, resources, source)
-
-        packaged = resources / 'CodexUsageMonitor_CodexUsageUI.bundle' / 'Contents' / 'Resources'
-        for name in ('models.v1.json', 'models.v2.json', 'models.v3.json', 'models.v4.json'):
-            source_file, built_file, copied = (source / 'Sources/CodexUsageUI/Resources/ThreadOS' / name,
-                                                built / name, packaged / name)
-            self.assertEqual(source_file.read_bytes(), built_file.read_bytes())
-            self.assertEqual(copied.read_bytes(), source_file.read_bytes())
-            self.assertEqual(report['catalogs'][name]['source_sha256'], rc.sha(source_file))
-            self.assertEqual(report['catalogs'][name]['built_sha256'], rc.sha(built_file))
-            self.assertEqual(report['catalogs'][name]['sha256'], rc.sha(copied))
-            self.assertEqual(report['catalogs'][name]['revision'],
-                             {'models.v1.json': 'astra-20260904.1',
-                              'models.v2.json': 'sol-luna-20260922.1',
-                              'models.v3.json': 'sol-luna-20261001.1', 'models.v4.json': 'sol-luna-ultra-20261010.1'}[name])
+    def test_swiftpm_resource_bundle_copies_the_exact_source_bytes(self):
+        source, theme, _, resources = self.resource_fixture()
+        report = rc.copy_swiftpm_resource_bundle(self.root / 'bin', resources, source)
+        copied = resources / 'CodexUsageMonitor_CodexUsageUI.bundle/Contents/Resources/example.jpg'
+        self.assertEqual(copied.read_bytes(), b'example picture')
         self.assertEqual(report['bundle'], 'CodexUsageMonitor_CodexUsageUI.bundle')
-        self.assertEqual(report['catalog'], 'Contents/Resources/models.v1.json')
-        self.assertEqual(report['catalog_sha256'], rc.sha(packaged / 'models.v1.json'))
+        self.assertEqual(report['resources'], {'example.jpg': {
+            'path': 'Contents/Resources/example.jpg', 'sha256': rc.sha(theme / 'example.jpg')}})
 
-    def test_swiftpm_resource_bundle_rejects_wrong_v2_revision(self):
-        bin_path = self.root / 'bin'
-        resources = self.root / 'Resources'
-        source, _ = self.catalog_fixture(self.root, revision_v2='sol-luna-wrong')
-        resources.mkdir()
-        with self.assertRaisesRegex(rc.Refusal, 'SOURCE_CATALOG_IDENTITY_INVALID models.v2.json'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, source)
+    def test_swiftpm_resource_bundle_rejects_different_or_missing_bytes(self):
+        source, theme, built, resources = self.resource_fixture()
+        (built / 'example.jpg').write_bytes(b'another picture')
+        with self.assertRaisesRegex(rc.Refusal, 'SWIFTPM_SOURCE_RESOURCE_BYTES_MISMATCH example.jpg'):
+            rc.copy_swiftpm_resource_bundle(self.root / 'bin', resources, source)
+        (built / 'example.jpg').unlink()
+        with self.assertRaisesRegex(rc.Refusal, 'BUILT_RESOURCE_MISSING example.jpg'):
+            rc.copy_swiftpm_resource_bundle(self.root / 'bin', resources, source)
+        (theme / 'example.jpg').unlink()
+        with self.assertRaisesRegex(rc.Refusal, 'SOURCE_RESOURCES_MISSING'):
+            rc.copy_swiftpm_resource_bundle(self.root / 'bin', resources, source)
 
-    def test_swiftpm_resource_bundle_rejects_wrong_v3_revision(self):
-        bin_path = self.root / 'bin'
-        resources = self.root / 'Resources'
-        source, _ = self.catalog_fixture(self.root, revision_v3='sol-luna-wrong')
-        resources.mkdir()
-        with self.assertRaisesRegex(rc.Refusal, 'SOURCE_CATALOG_IDENTITY_INVALID models.v3.json'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, source)
-
-    def test_swiftpm_resource_bundle_rejects_bytes_different_from_frozen_source(self):
-        bin_path = self.root / 'bin'
-        resources = self.root / 'Resources'
-        source, built = self.catalog_fixture(self.root)
-        value = rc.json.loads((built / 'models.v2.json').read_text())
-        value['marker'] = 'different-built-byte'
-        (built / 'models.v2.json').write_text(rc.json.dumps(value, sort_keys=True) + '\n')
-        resources.mkdir()
-        with self.assertRaisesRegex(rc.Refusal, 'SWIFTPM_SOURCE_CATALOG_BYTES_MISMATCH models.v2.json'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, source)
-
-    def test_swiftpm_resource_bundle_rejects_different_v3_built_bytes(self):
-        bin_path = self.root / 'bin'
-        resources = self.root / 'Resources'
-        source, built = self.catalog_fixture(self.root)
-        value = rc.json.loads((built / 'models.v3.json').read_text())
-        value['marker'] = 'different-built-byte'
-        (built / 'models.v3.json').write_text(rc.json.dumps(value, sort_keys=True) + '\n')
-        resources.mkdir()
-        with self.assertRaisesRegex(rc.Refusal, 'SWIFTPM_SOURCE_CATALOG_BYTES_MISMATCH models.v3.json'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, source)
-
-    def test_swiftpm_resource_bundle_requires_v2_catalog(self):
-        bin_path = self.root / 'bin'
-        resources = self.root / 'Resources'
-        source, built = self.catalog_fixture(self.root)
-        (built / 'models.v2.json').unlink()
-        resources.mkdir()
-        with self.assertRaisesRegex(rc.Refusal, 'BUILT_CATALOG_MISSING models.v2.json'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, source)
-
-    def test_swiftpm_resource_bundle_requires_v3_catalog(self):
-        bin_path = self.root / 'bin'
-        resources = self.root / 'Resources'
-        source, built = self.catalog_fixture(self.root)
-        (built / 'models.v3.json').unlink()
-        resources.mkdir()
-        with self.assertRaisesRegex(rc.Refusal, 'BUILT_CATALOG_MISSING models.v3.json'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, source)
-
-    def test_swiftpm_resource_bundle_requires_v3_source_catalog(self):
-        bin_path = self.root / 'bin'
-        resources = self.root / 'Resources'
-        source, _ = self.catalog_fixture(self.root)
-        (source / 'Sources/CodexUsageUI/Resources/ThreadOS/models.v3.json').unlink()
-        resources.mkdir()
-        with self.assertRaisesRegex(rc.Refusal, 'SOURCE_CATALOG_MISSING models.v3.json'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, source)
-
-    def test_swiftpm_resource_bundle_rejects_malformed_v3_catalog(self):
-        bin_path = self.root / 'bin'
-        resources = self.root / 'Resources'
-        source, _ = self.catalog_fixture(self.root)
-        (source / 'Sources/CodexUsageUI/Resources/ThreadOS/models.v3.json').write_text('{broken\n')
-        resources.mkdir()
-        with self.assertRaisesRegex(rc.Refusal, 'SOURCE_CATALOG_INVALID models.v3.json'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, source)
-
-    def test_swiftpm_resource_bundle_rejects_malformed_v3_built_catalog(self):
-        bin_path = self.root / 'bin'
-        resources = self.root / 'Resources'
-        source, built = self.catalog_fixture(self.root)
-        (built / 'models.v3.json').write_text('{broken\n')
-        resources.mkdir()
-        with self.assertRaisesRegex(rc.Refusal, 'BUILT_CATALOG_INVALID models.v3.json'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, source)
-
-    def test_swiftpm_resource_bundle_rejects_v3_catalog_symlinks(self):
-        bin_path = self.root / 'bin'
-        resources = self.root / 'Resources'
-        source, built = self.catalog_fixture(self.root)
-        source_catalog = source / 'Sources/CodexUsageUI/Resources/ThreadOS/models.v3.json'
-        source_target = self.root / 'source-v3-target.json'
-        source_target.write_bytes(source_catalog.read_bytes())
-        source_catalog.unlink()
-        source_catalog.symlink_to(source_target)
-        resources.mkdir()
-        with self.assertRaisesRegex(rc.Refusal, 'SOURCE_CATALOG_MISSING models.v3.json'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, source)
-
-        source_catalog.unlink()
-        source_catalog.write_bytes(source_target.read_bytes())
-        built_catalog = built / 'models.v3.json'
-        built_target = self.root / 'built-v3-target.json'
-        built_target.write_bytes(built_catalog.read_bytes())
-        built_catalog.unlink()
-        built_catalog.symlink_to(built_target)
-        with self.assertRaisesRegex(rc.Refusal, 'SYMLINK_REJECTED'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, source)
-
-    def test_swiftpm_resource_bundle_refuses_missing_or_symlinked_catalog(self):
-        bin_path = self.root / 'bin'
-        resources = self.root / 'Resources'
-        resources.mkdir()
+    def test_swiftpm_resource_bundle_refuses_a_missing_bundle_and_symlinks(self):
+        source, theme, built, resources = self.resource_fixture()
         with self.assertRaisesRegex(rc.Refusal, 'RESOURCE_BUNDLE_MISSING'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, self.root / 'frozen-source')
-
-        catalog = (bin_path / 'CodexUsageMonitor_CodexUsageUI.bundle' / 'Contents' /
-                   'Resources' / 'models.v1.json')
-        catalog.parent.mkdir(parents=True)
-        target = self.root / 'catalog.json'
-        target.write_text('{}')
-        catalog.symlink_to(target)
+            rc.copy_swiftpm_resource_bundle(self.root / 'elsewhere', resources, source)
+        target = self.root / 'target.jpg'
+        target.write_bytes(b'example picture')
+        (built / 'example.jpg').unlink()
+        (built / 'example.jpg').symlink_to(target)
         with self.assertRaisesRegex(rc.Refusal, 'SYMLINK_REJECTED'):
-            rc.copy_swiftpm_resource_bundle(bin_path, resources, self.root / 'frozen-source')
+            rc.copy_swiftpm_resource_bundle(self.root / 'bin', resources, source)
+        (built / 'example.jpg').unlink()
+        (built / 'example.jpg').write_bytes(b'example picture')
+        (theme / 'example.jpg').unlink()
+        (theme / 'example.jpg').symlink_to(target)
+        with self.assertRaisesRegex(rc.Refusal, 'SOURCE_RESOURCES_MISSING'):
+            rc.copy_swiftpm_resource_bundle(self.root / 'bin', resources, source)
 
 
 class SnapshotGuards(unittest.TestCase):

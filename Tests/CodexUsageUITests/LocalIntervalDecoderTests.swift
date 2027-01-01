@@ -2,10 +2,10 @@ import Foundation
 import Testing
 @testable import CodexUsageUI
 
-struct ThreadOSIntervalDecoderTests {
+struct LocalIntervalDecoderTests {
     @Test
     func acceptsNestedLifecycleEventsAndFailsClosedWithoutADeltaBaseline() throws {
-        let intervals = ThreadOSLocalIntervalDecoder.decode(lines: try lines([
+        let intervals = LocalIntervalDecoder.decode(lines: try lines([
             #"{"type":"session_meta","payload":{"id":"native-thread-1"}}"#,
             #"{"type":"event_msg","timestamp":100,"payload":{"type":"task_started","turn_id":"turn-1"}}"#,
             #"{"type":"event_msg","timestamp":101,"payload":{"type":"turn_context","turn_id":"turn-1","model":"gpt-5.6-terra"}}"#,
@@ -20,7 +20,7 @@ struct ThreadOSIntervalDecoderTests {
 
     @Test
     func projectsOnlyACompleteOrderedTurnInterval() throws {
-        let intervals = ThreadOSLocalIntervalDecoder.decode(lines: try lines([
+        let intervals = LocalIntervalDecoder.decode(lines: try lines([
             #"{"type":"session_meta","payload":{"id":"native-thread-1"}}"#,
             #"{"type":"task_started","timestamp":100,"payload":{"turn_id":"turn-1"}}"#,
             #"{"type":"turn_context","timestamp":101,"payload":{"turn_id":"turn-1","model":"gpt-5.6-terra"}}"#,
@@ -40,7 +40,7 @@ struct ThreadOSIntervalDecoderTests {
 
     @Test
     func rejectsDeltasThatCrossOrConflictWithTurnContext() throws {
-        let intervals = ThreadOSLocalIntervalDecoder.decode(lines: try lines([
+        let intervals = LocalIntervalDecoder.decode(lines: try lines([
             #"{"type":"session_meta","payload":{"id":"native-thread-1"}}"#,
             #"{"type":"task_started","timestamp":100,"payload":{"turn_id":"turn-1"}}"#,
             #"{"type":"turn_context","timestamp":101,"payload":{"turn_id":"turn-1","model":"gpt-5.6-terra"}}"#,

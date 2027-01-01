@@ -4,14 +4,8 @@ import AppKit
 
 enum MainSurfaceDestination: String, CaseIterable, Identifiable {
     case agents = "UMA"
-    case threadOS = "ThreadOS"
     case sectorium = "Sectorium"
     var id: String { rawValue }
-
-    /// ThreadOS is opened from Codex's settings instead of the toolbar, because
-    /// it is expected to stop being useful. Its page stays in the main window,
-    /// since the form needs more width than the settings sheet has.
-    static let toolbarDestinations: [MainSurfaceDestination] = [.agents, .sectorium]
 }
 
 private struct MainToolbarNavigationControl: NSViewRepresentable {
@@ -48,13 +42,12 @@ private struct MainToolbarNavigationControl: NSViewRepresentable {
         control.invalidateIntrinsicContentSize()
         control.selectedSegmentBezelColor = context.environment.auvPageTint
         if control.selectedSegmentBezelColor == nil { AUVLookAppKit.style(control) }
-        // No segment is selected while ThreadOS, which has none, is showing.
-        control.selectedSegment = MainSurfaceDestination.toolbarDestinations.firstIndex(of: selection) ?? -1
+        control.selectedSegment = MainSurfaceDestination.allCases.firstIndex(of: selection) ?? -1
         control.setAccessibilityLabel(accessibilityLabel)
     }
 
     /// Each segment fits its own label. A fixed 118 points cut the Chinese
-    /// labels, which carry their translation ("ThreadOS（线程工）"), while the
+    /// labels, which can be longer, while the
     /// English ones did not need it and pushed the toolbar past the window's
     /// minimum width.
     static func segmentWidth(for label: String, in control: NSSegmentedControl) -> CGFloat {
@@ -70,7 +63,7 @@ private struct MainToolbarNavigationControl: NSViewRepresentable {
         init(selection: Binding<MainSurfaceDestination>) { self.selection = selection }
 
         @objc func selectionChanged(_ sender: NSSegmentedControl) {
-            let destinations = MainSurfaceDestination.toolbarDestinations
+            let destinations = MainSurfaceDestination.allCases
             guard destinations.indices.contains(sender.selectedSegment) else { return }
             selection.wrappedValue = destinations[sender.selectedSegment]
         }
@@ -177,8 +170,6 @@ struct MainWindowRootView: View {
     let connectClaude: () -> Void
     let accuracySyncClaude: () -> Void
     var hesectoriumStore: HESectoriumStore? = nil
-    var promptClipboard: (any ThreadOSSettingsClipboard)? = nil
-    var promptPreferences: ApplicationPreferences = .production
     var claudeSettings: ClaudeBrowserSettingsModel? = nil
     var geminiSettings: GeminiSettingsModel? = nil
     var antigravitySettings: AntigravitySettingsModel? = nil
@@ -186,7 +177,7 @@ struct MainWindowRootView: View {
     var agentRailDisplayNames: [ProviderProductID: String] = [:]
     var initiallyExpandedResetProviderID: ProviderProductID? = nil
     // Tab removal stops observation, but must not discard the known volume rows.
-    // The service is created lazily so visiting AUV/ThreadOS alone does no storage work.
+    // The service is created lazily so visiting AUV alone does no storage work.
     // The window's owner keeps it, so it outlives this view too.
     var sectoriumStoreLifetime = MainSectoriumStoreLifetime()
 
@@ -221,17 +212,6 @@ struct MainWindowRootView: View {
             Group {
             switch navigation.destination {
             case .agents: agentsWorkspace
-            case .threadOS:
-                ThreadOSSettingsView(
-                    language: store.language,
-                    basicUsage: store.basicUsagePresentation,
-                    showCodexDetail: {
-                        navigation.selectedAgent = .codex
-                        navigation.destination = .agents
-                    },
-                    preferences: promptPreferences,
-                    clipboard: promptClipboard ?? SystemThreadOSSettingsClipboard()
-                )
             case .sectorium:
                 SectoriumWorkbenchView(
                     store: sectoriumStoreLifetime.resolve(injected: hesectoriumStore),
@@ -289,7 +269,7 @@ struct MainWindowRootView: View {
                 .accessibilityHidden(true)
             MainToolbarNavigationControl(
                 selection: $navigation.destination,
-                labels: MainSurfaceDestination.toolbarDestinations.map(destinationTitle),
+                labels: MainSurfaceDestination.allCases.map(destinationTitle),
                 accessibilityLabel: localized("AUV navigation", "AUV 导航")
             )
             .fixedSize()
@@ -314,22 +294,6 @@ struct MainWindowRootView: View {
                     "刷新所有智能体，包括 Claude 的精确读数"
                 ))
             }
-            if navigation.destination == .threadOS {
-                MainToolbarActionButton(
-                    label: localized(
-                        "Back to \(ProviderProductID.codex.displayName)",
-                        "返回 \(ProviderProductID.codex.displayName)"
-                    ),
-                    identifier: "uma.main.threados.back",
-                    isEnabled: true,
-                    symbol: "chevron.left",
-                    action: {
-                        navigation.selectedAgent = .codex
-                        navigation.destination = .agents
-                    }
-                )
-                .frame(width: store.language == .simplifiedChinese ? 124 : 150, height: 30)
-            }
             MainToolbarActionButton(
                 label: localized("Global Settings", "全局设置"),
                 identifier: "uma.main.settings",
@@ -340,9 +304,6 @@ struct MainWindowRootView: View {
             .frame(width: store.language == .simplifiedChinese ? 96 : 130, height: 30)
             .auvTourStop(.settings)
             .help(localized("Global Settings", "全局设置"))
-            ThreadOSPromptKeyViewLoopBoundary()
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
         }
         .padding(.horizontal, 16)
         .frame(height: height)
@@ -477,8 +438,7 @@ struct MainWindowRootView: View {
             providerID: selectedProviderID.settingsProviderID,
             claudeSettings: claudeSettings,
             geminiSettings: geminiSettings,
-            antigravitySettings: antigravitySettings,
-            openThreadOS: { navigation.destination = .threadOS }
+            antigravitySettings: antigravitySettings
         )
     }
 
@@ -494,7 +454,6 @@ struct MainWindowRootView: View {
     private func destinationTitle(_ destination: MainSurfaceDestination) -> String {
         switch destination {
         case .agents: localized("AUV", "AUV")
-        case .threadOS: localized("ThreadOS", "ThreadOS（线程工）")
         case .sectorium: localized("Sectorium", "分区工")
         }
     }

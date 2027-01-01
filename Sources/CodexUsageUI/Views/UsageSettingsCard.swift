@@ -467,7 +467,6 @@ private struct AgentSpecificSettingsContent: View {
     let checkAgain: () -> Void
     let syncWorkBuddyAccount: () -> Void
     let disconnectWorkBuddyAccount: () -> Void
-    var openThreadOS: (() -> Void)? = nil
     /// False on the agent page, whose module already names the agent.
     var showsTitle = true
     /// True on the agent page: the page's module is the only surface, and
@@ -513,11 +512,6 @@ private struct AgentSpecificSettingsContent: View {
                 isOn: monitoringBinding
             )
             .accessibilityIdentifier("uma.agent.settings.monitoring.\(providerID.rawValue)")
-
-            if providerID == AgentPreferenceRecord.codexProviderID, let openThreadOS {
-                Divider().opacity(0.35)
-                threadOSEntry(open: openThreadOS)
-            }
 
             if providerID == AgentPreferenceRecord.antigravityProviderID,
                let antigravitySettings {
@@ -580,25 +574,6 @@ private struct AgentSpecificSettingsContent: View {
                     disconnectAccount: disconnectWorkBuddyAccount
                 )
             }
-        }
-    }
-
-    private func threadOSEntry(open: @escaping () -> Void) -> some View {
-        let isChinese = language == .simplifiedChinese
-        return HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(isChinese ? "ThreadOS（线程工）" : "ThreadOS")
-                    .font(AppTypography.font(12.5, weight: .medium, language: language))
-                Text(isChinese
-                    ? "为开发团队选择模型与思考档位。"
-                    : "Choose models and thinking levels for your coding team.")
-                    .font(AppTypography.font(11.5, language: language))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            Button(isChinese ? "打开" : "Open", action: open)
-                .accessibilityIdentifier("uma.agent.settings.threados")
         }
     }
 
@@ -2972,22 +2947,19 @@ public struct AgentSpecificSettingsPanel: View {
     private let claudeSettings: ClaudeBrowserSettingsModel?
     private let geminiSettings: GeminiSettingsModel?
     private let antigravitySettings: AntigravitySettingsModel?
-    private let openThreadOS: (() -> Void)?
     @AppStorage("display.showAPICostCard") private var showAPICost = false
 
     public init(
         store: UsageStore, providerID: String,
         claudeSettings: ClaudeBrowserSettingsModel? = nil,
         geminiSettings: GeminiSettingsModel? = nil,
-        antigravitySettings: AntigravitySettingsModel? = nil,
-        openThreadOS: (() -> Void)? = nil
+        antigravitySettings: AntigravitySettingsModel? = nil
     ) {
         self.store = store
         self.providerID = providerID
         self.claudeSettings = claudeSettings
         self.geminiSettings = geminiSettings
         self.antigravitySettings = antigravitySettings
-        self.openThreadOS = openThreadOS
     }
 
     public var body: some View {
@@ -3008,7 +2980,6 @@ public struct AgentSpecificSettingsPanel: View {
                 checkAgain: { Task { await store.checkLocalSessionAgain() } },
                 syncWorkBuddyAccount: { Task { await store.syncWorkBuddyAccountNow() } },
                 disconnectWorkBuddyAccount: { Task { await store.disconnectWorkBuddyAccount() } },
-                openThreadOS: openThreadOS,
                 showsTitle: false,
                 embedded: true
             )
@@ -3034,7 +3005,6 @@ public struct AgentSpecificSettingsSheet: View {
     private let workBuddySettings: WorkBuddySettingsModel?
     private let workBuddyLogin: WorkBuddyLoginCoordinator?
     private let workBuddyAccountWebSync: WorkBuddyAccountWebSessionController?
-    private let openThreadOS: (() -> Void)?
     @AppStorage("display.showAPICostCard") private var showAPICost = false
 
     public init(
@@ -3045,11 +3015,9 @@ public struct AgentSpecificSettingsSheet: View {
         workBuddySettings: WorkBuddySettingsModel? = nil,
         workBuddyLogin: WorkBuddyLoginCoordinator? = nil,
         workBuddyAccountWebSync: WorkBuddyAccountWebSessionController? = nil,
-        openThreadOS: (() -> Void)? = nil,
         close: @escaping () -> Void
     ) {
         self.store = store
-        self.openThreadOS = openThreadOS
         self.providerID = providerID
         self.claudeSettings = claudeSettings
         self.antigravitySettings = antigravitySettings
@@ -3088,8 +3056,7 @@ public struct AgentSpecificSettingsSheet: View {
                         },
                         checkAgain: { Task { await store.checkLocalSessionAgain() } },
                         syncWorkBuddyAccount: { Task { await store.syncWorkBuddyAccountNow() } },
-                        disconnectWorkBuddyAccount: { Task { await store.disconnectWorkBuddyAccount() } },
-                        openThreadOS: openThreadOS
+                        disconnectWorkBuddyAccount: { Task { await store.disconnectWorkBuddyAccount() } }
                     )
                 }
             } else {

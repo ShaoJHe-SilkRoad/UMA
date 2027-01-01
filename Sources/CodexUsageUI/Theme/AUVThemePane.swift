@@ -557,7 +557,7 @@ struct AUVThemePane: View {
                 if !ask.isWhole { Toggle(say("Make it move", "角色会动"), isOn: pick(\.moves)) }
                 if ask.moves || ask.isWhole {
                     TextField(say("What it is doing", "在做什么"), text: Binding(get: { store.themes.prompt.actions[editor.agent ?? ""] ?? "" }, set: { text in
-                        store.changePrompt { $0.actions[editor.agent ?? ""] = text.isEmpty ? nil : text }
+                        editor.changePrompt { $0.actions[editor.agent ?? ""] = text.isEmpty ? nil : text }
                     }), prompt: Text(AUVThemePrompt.idea(for: editor.agent, say.zh)), axis: .vertical)
                 }
             }
@@ -606,7 +606,7 @@ struct AUVThemePane: View {
                 Spacer()
                 Text("\(ask.change)  \(AUVThemePrompt.changeName(ask.change, say.zh))").foregroundStyle(.secondary)
             }
-            Slider(value: Binding(get: { Double(ask.change) }, set: { value in store.changePrompt { $0.change = Int(value.rounded()) } }), in: 0...5, step: 1) {
+            Slider(value: Binding(get: { Double(ask.change) }, set: { value in editor.changePrompt { $0.change = Int(value.rounded()) } }), in: 0...5, step: 1) {
                 EmptyView()
             } minimumValueLabel: { Text(say("True to it", "忠实原图")).font(AUVType.caption)
             } maximumValueLabel: { Text(say("Fits AUV", "适配 AUV")).font(AUVType.caption) }
@@ -623,11 +623,11 @@ struct AUVThemePane: View {
                     Text(say("The whole prompt", "提示词全文"))
                     Spacer()
                     if ask.rewritten != nil {
-                        Button(say("Back to the Standard Text", "恢复标准模板")) { store.changePrompt { $0.rewritten = nil } }.controlSize(.small)
+                        Button(say("Back to the Standard Text", "恢复标准模板")) { editor.changePrompt { $0.rewritten = nil } }.controlSize(.small)
                     }
                 }
                 TextEditor(text: Binding(get: { ask.text(language, for: editor.agent) }, set: { text in
-                    store.changePrompt { $0.rewritten = text == $0.standard(language, for: editor.agent) ? nil : text }
+                    editor.changePrompt { $0.rewritten = text == $0.standard(language, for: editor.agent) ? nil : text }
                 }))
                 .font(.system(size: 12))
                 .frame(height: 200)
@@ -918,10 +918,10 @@ struct AUVThemePane: View {
     // MARK: Prompt
 
     private func words(_ path: WritableKeyPath<AUVThemePrompt, String>) -> Binding<String> {
-        Binding(get: { store.themes.prompt[keyPath: path] }, set: { value in store.changePrompt { $0[keyPath: path] = value } })
+        Binding(get: { store.themes.prompt[keyPath: path] }, set: { value in editor.changePrompt { $0[keyPath: path] = value } })
     }
     private func pick<Value: Equatable>(_ path: WritableKeyPath<AUVThemePrompt, Value>) -> Binding<Value> {
-        Binding(get: { store.themes.prompt[keyPath: path] }, set: { value in store.changePrompt { $0[keyPath: path] = value } })
+        Binding(get: { store.themes.prompt[keyPath: path] }, set: { value in editor.changePrompt { $0[keyPath: path] = value } })
     }
 
     // MARK: Pieces
@@ -930,6 +930,14 @@ struct AUVThemePane: View {
         if let note = editor.note, note != .sheet, note != .opened, (note == .copied || note == .copiedTemplate) == isAboutPrompt {
             let text = note.text(say.zh)
             if note.isProblem { problem(text) } else { Text(text + (editor.keptRest ? say(" The small versions and colours stayed as they were.", "这次没画的迷你版或色块，沿用原来的。") : "")).font(AUVType.caption).foregroundStyle(.secondary) }
+            if editor.shortfall != nil {
+                HStack {
+                    Text(say("The layout is not as asked.", "版式和要求不一样。")).font(AUVType.caption).foregroundStyle(.secondary)
+                    Button(say("Copy a Correction for the AI", "复制给 AI 的修改要求")) { editor.copyCorrection(language) }
+                        .controlSize(.small)
+                        .accessibilityIdentifier("uma.settings.themes.copy-correction")
+                }
+            }
         }
     }
 

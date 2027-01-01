@@ -8,12 +8,11 @@ struct UMA014M3RAgentWorkspaceTests {
         .deletingLastPathComponent()
         .deletingLastPathComponent()
 
-    @Test("Main retains its two-column Agent workspace plus local ThreadOS settings")
+    @Test("Main retains its two-column Agent workspace")
     func mainUsesBoundedTwoLevelNavigation() throws {
         let source = try read("Sources/CodexUsageMonitor/App/NativeShellViews.swift")
 
         #expect(source.contains("case agents = \"UMA\""))
-        #expect(source.contains("case threadOS = \"ThreadOS\""))
         #expect(!source.contains("case overview"))
         #expect(source.contains("HSplitView"))
         #expect(source.contains("AgentGlanceRow("))
@@ -23,9 +22,7 @@ struct UMA014M3RAgentWorkspaceTests {
         // the inventory directly, so the user's arrangement decides what it
         // shows. UMA014M2PublicationTests pins that boundary in full.
         #expect(source.contains("store.orderedWorkspaceProviders"))
-        #expect(source.contains("basicUsage: store.basicUsagePresentation"))
-        #expect(!source.contains("ThreadOSRuntime"))
-        #expect(!source.contains("ThreadOSClient"))
+        #expect(!source.contains("ThreadOS"))
     }
 
     @Test("Review packaging includes the official Claude status-line relay")

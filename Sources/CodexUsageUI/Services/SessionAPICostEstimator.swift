@@ -25,9 +25,6 @@ struct CodexLocalActivitySnapshot: Sendable {
     let excludedFileCount: Int
     let tasks: [Task]
     let apiEquivalentCost: CodexAPICostEstimate?
-    /// Connector-owned historical analytics are attached after this local
-    /// metadata read. The reader never opens a ThreadOS source itself.
-    let threadOSAnalytics: ThreadOSUsageAnalytics?
 
     init(
         availability: Availability,
@@ -38,8 +35,7 @@ struct CodexLocalActivitySnapshot: Sendable {
         readableFileCount: Int,
         excludedFileCount: Int,
         tasks: [Task],
-        apiEquivalentCost: CodexAPICostEstimate?,
-        threadOSAnalytics: ThreadOSUsageAnalytics? = nil
+        apiEquivalentCost: CodexAPICostEstimate?
     ) {
         self.availability = availability
         self.source = source
@@ -50,7 +46,6 @@ struct CodexLocalActivitySnapshot: Sendable {
         self.excludedFileCount = excludedFileCount
         self.tasks = tasks
         self.apiEquivalentCost = apiEquivalentCost
-        self.threadOSAnalytics = threadOSAnalytics
     }
 
     static func unavailable(now: Date) -> Self {
@@ -72,13 +67,6 @@ protocol CodexLocalActivityReading: Sendable {
     func read(now: Date) -> CodexLocalActivitySnapshot
 }
 
-/// Lets the connector acquire the bounded historical export before the sole
-/// ledger mutation, while keeping injected test readers and other consumers
-/// on the existing read-only protocol.
-protocol CodexLocalActivityHistoricalAttributionReading: CodexLocalActivityReading {
-    func read(now: Date, threadOSAnalytics: ThreadOSUsageAnalytics) -> CodexLocalActivitySnapshot
-}
-
 /// Optional capability for the built-in local metadata reader. Consumers that
 /// need near-real-time local estimates can subscribe without teaching the
 /// account connector anything about session files or their contents.
@@ -92,7 +80,7 @@ protocol CodexLocalActivityObservationProviding: CodexLocalActivityReading {
 /// never reads account files, credentials, prompts, tool input/output, or
 /// arbitrary JSON values.  Files outside the two declared roots, symlinks,
 /// non-regular files, and oversized frames are excluded before opening.
-struct CodexLocalActivityReader: CodexLocalActivityObservationProviding, CodexLocalActivityHistoricalAttributionReading, @unchecked Sendable {
+struct CodexLocalActivityReader: CodexLocalActivityObservationProviding, @unchecked Sendable {
     let sessionRoots: [URL]
     let ledgerURL: URL
     private let fileManager: FileManager
@@ -132,10 +120,6 @@ struct CodexLocalActivityReader: CodexLocalActivityObservationProviding, CodexLo
     }
 
     func read(now: Date = Date()) -> CodexLocalActivitySnapshot {
-        read(now: now, threadOSAnalytics: .sourceGap(now: now))
-    }
-
-    func read(now: Date, threadOSAnalytics: ThreadOSUsageAnalytics) -> CodexLocalActivitySnapshot {
         let scan = discoveryCache.scan(roots: sessionRoots, fileManager: fileManager)
         checkpointCache.prune(keeping: Set(scan.files.map(\.stableID)))
         guard !scan.files.isEmpty else {
@@ -148,8 +132,7 @@ struct CodexLocalActivityReader: CodexLocalActivityObservationProviding, CodexLo
                 readableFileCount: 0,
                 excludedFileCount: scan.excludedFileCount,
                 tasks: [],
-                apiEquivalentCost: nil,
-                threadOSAnalytics: threadOSAnalytics
+                apiEquivalentCost: nil
             )
         }
 
@@ -194,13 +177,7 @@ struct CodexLocalActivityReader: CodexLocalActivityObservationProviding, CodexLo
                 priceDate: parsed.summary.observedAt,
                 localTransitionEvidence: localTransitionEvidence(for: parsed.summary),
                 inheritedBaseline: inheritedBaseline,
-                requiresInheritedBaseline: requiresInheritedBaseline,
-                intervalPartitions: matchedIntervalPartitions(
-                    sessionID: ledgerSessionID,
-                    summary: parsed.summary,
-                    inheritedBaseline: inheritedBaseline,
-                    analytics: threadOSAnalytics
-                )
+                requiresInheritedBaseline: requiresInheritedBaseline
             ))
         }
 
@@ -208,10 +185,6 @@ struct CodexLocalActivityReader: CodexLocalActivityObservationProviding, CodexLo
             observations: observations,
             now: now,
             ledgerURL: ledgerURL
-        )
-        let displayedAnalytics = recording == nil ? threadOSAnalytics : ledgerBackedAnalytics(
-            threadOSAnalytics,
-            ledger: recording!.ledger
         )
         var tasks: [CodexLocalActivitySnapshot.Task] = []
         for parsed in parsedFiles {
@@ -234,8 +207,7 @@ struct CodexLocalActivityReader: CodexLocalActivityObservationProviding, CodexLo
             readableFileCount: observations.count,
             excludedFileCount: scan.excludedFileCount,
             tasks: Array(recentTasks),
-            apiEquivalentCost: recording?.estimate,
-            threadOSAnalytics: displayedAnalytics
+            apiEquivalentCost: recording?.estimate
         )
     }
 
@@ -319,7 +291,6 @@ enum SessionAPICostEstimator {
                     ),
                     inheritedBaseline: observation.inheritedBaseline,
                     requiresInheritedBaseline: observation.requiresInheritedBaseline,
-                    intervalPartitions: observation.intervalPartitions,
                     localTransitionEvidence: observation.localTransitionEvidence
                 ) {
                     currentTokenTotals[observation.taskStableID] = outcome.current.totalTokens
@@ -353,7 +324,6 @@ private struct SessionFileObservation {
     let localTransitionEvidence: APICostLedger.LocalTransitionEvidence
     let inheritedBaseline: TokenCounts?
     let requiresInheritedBaseline: Bool
-    let intervalPartitions: [APICostLedger.IntervalPartition]
 }
 
 /// Persists only a domain-separated native identity for newly observed
@@ -369,57 +339,6 @@ private func stableLedgerSessionID(
         domain: "uma.api-cost-ledger.v1:session",
         value: nativeSessionIdentifier
     )
-}
-
-/// Only COMPLETE exporter rows can become ledger partitions. A partition ID
-/// binds this local session file, exact producer thread/turn, and the ending
-/// counter so refreshes and archived/live duplicates cannot coalesce.
-private func matchedIntervalPartitions(
-    sessionID: String,
-    summary: SessionTokenSummary,
-    inheritedBaseline: TokenCounts?,
-    analytics: ThreadOSUsageAnalytics
-) -> [APICostLedger.IntervalPartition] {
-    guard analytics.sourceStatus == .available else { return [] }
-    return summary.localIntervals.compactMap { interval in
-        guard let intervalModel = interval.model,
-              let row = ThreadOSHistoricalAttributionMatcher.uniquelyMatchedRow(for: interval, in: analytics),
-              let preceding = interval.preceding,
-              let ending = interval.ending,
-              let adjustedPreceding = adjustedCounter(preceding, by: inheritedBaseline),
-              let adjustedEnding = adjustedCounter(ending, by: inheritedBaseline),
-              let delta = adjustedEnding.delta(since: adjustedPreceding),
-              let observedStart = interval.startedAt,
-              let observedEnd = interval.endedAt,
-              observedEnd >= observedStart,
-              delta.totalTokens > 0
-        else { return nil }
-        let counter = "\(ending.inputTokens):\(ending.cachedInputTokens):\(ending.outputTokens):\(ending.totalTokens)"
-        let identity = stableAttributionIntervalID(sessionID: sessionID, thread: row.threadDigest, turn: row.turnDigest, counter: counter)
-        let price = APIModelPrice.price(for: intervalModel, observedAt: observedEnd)
-        return .init(
-            attributionIntervalID: identity,
-            counts: delta,
-            preceding: adjustedPreceding,
-            ending: adjustedEnding,
-            projection: .init(
-                projectKey: row.projectKey,
-                projectRootDigest: row.projectRootDigest,
-                taskID: row.taskID,
-                localRole: row.localRole,
-                threadDigest: row.threadDigest,
-                turnDigest: row.turnDigest,
-                intervalID: identity,
-                model: intervalModel,
-                counts: delta,
-                observedStart: observedStart,
-                observedEnd: observedEnd
-            ),
-            model: intervalModel,
-            price: price,
-            hasValidatedPrice: true
-        )
-    }
 }
 
 /// Preserve local turn-transition evidence before producer matching. The
@@ -438,58 +357,6 @@ private func localTransitionEvidence(for summary: SessionTokenSummary) -> APICos
             $0.disposition == .ambiguous
                 || $0.model == nil
         }
-    )
-}
-
-/// Partition bounds and ledger checkpoints must use the same coordinate
-/// system. A child session's raw counters include inherited parent history;
-/// convert both interval ends before asking the ledger whether an interval is
-/// inside the newly observed child high-water window.
-private func adjustedCounter(
-    _ counter: TokenCounts,
-    by inheritedBaseline: TokenCounts?
-) -> TokenCounts? {
-    guard let inheritedBaseline else { return counter }
-    return counter.delta(since: inheritedBaseline)
-}
-
-private func stableAttributionIntervalID(sessionID: String, thread: String, turn: String, counter: String) -> String {
-    let material = "threados.apicost.interval.v1:\(sessionID):\(thread):\(turn):\(counter)"
-    return SHA256.hash(data: Data(material.utf8)).map { String(format: "%02x", $0) }.joined()
-}
-
-/// This projection is intentionally reconstructed only from accepted frozen
-/// exporter identities plus an exact local interval. It never labels a whole
-/// session lifetime with the latest task or role.
-private func ledgerBackedAnalytics(
-    _ analytics: ThreadOSUsageAnalytics,
-    ledger: APICostLedger
-) -> ThreadOSUsageAnalytics {
-    guard analytics.sourceStatus == .available else { return analytics }
-    let rows = ledger.records.compactMap { record -> ThreadOSUsageAnalytics.Row? in
-        guard let projection = record.projection
-        else { return nil }
-        guard let root = projection.projectRootDigest, let thread = projection.threadDigest, let turn = projection.turnDigest else { return nil }
-        let sources = analytics.rows.filter { $0.projectKey == projection.projectKey && $0.projectRootDigest == root && $0.taskID == projection.taskID && $0.localRole == projection.localRole && $0.threadDigest == thread && $0.turnDigest == turn }
-        guard sources.count == 1, let source = sources.first else { return nil }
-        return .init(projectKey: projection.projectKey, projectRootDigest: source.projectRootDigest, taskID: projection.taskID, localRole: projection.localRole, threadDigest: source.threadDigest, turnDigest: source.turnDigest, observation: source.observation, waveID: nil, model: projection.model, inputTokens: projection.counts.inputTokens, cachedInputTokens: projection.counts.cachedInputTokens, outputTokens: projection.counts.outputTokens, totalTokens: projection.counts.totalTokens, observedStart: projection.observedStart, observedEnd: projection.observedEnd, apiEquivalentUSD: record.price == nil ? nil : record.usd, isPriceKnown: record.price != nil, intervalID: projection.intervalID)
-    }
-    let knownLocalTokens = ledger.records.reduce(Int64(0)) { $0 + $1.counts.totalTokens }
-    let matchedLocalTokens = ledger.records.reduce(Int64(0)) { partial, record in
-        record.projection == nil ? partial : partial + record.counts.totalTokens
-    }
-    let coverage = knownLocalTokens > 0
-        ? ThreadOSUsageAnalytics.LocalLedgerCoverage(
-            knownLocalTokens: knownLocalTokens,
-            matchedLocalTokens: matchedLocalTokens
-        )
-        : nil
-    return .init(
-        sourceStatus: analytics.sourceStatus,
-        rows: rows,
-        unavailableCount: analytics.unavailableCount,
-        capturedAt: analytics.capturedAt,
-        localLedgerCoverage: coverage
     )
 }
 
@@ -587,7 +454,7 @@ struct SessionMetadataScan {
 /// still contains the exact previously consumed bytes.
 struct SessionMetadataRead {
     let summary: SessionTokenSummary
-    let continuation: ThreadOSLocalIntervalDecoder.Continuation?
+    let continuation: LocalIntervalDecoder.Continuation?
     /// Test-visible accounting for this one read path. It is never persisted
     /// and contains only byte counts, not session text.
     let bytesRead: Int
@@ -714,7 +581,7 @@ enum SessionMetadataScanner {
             // header/baseline. It may still support aggregate accounting, but
             // cannot manufacture an interval attribution context.
             let decoded = fileSize <= tailBytes
-                ? ThreadOSLocalIntervalDecoder.decodeContinuing(lines: orderedLines)
+                ? LocalIntervalDecoder.decodeContinuing(lines: orderedLines)
                 : nil
             let localIntervals = decoded?.candidates ?? []
             var tokenUsage: SessionTokenUsage?
@@ -859,7 +726,7 @@ enum SessionMetadataScanner {
             guard let aggregateRead = readSummary(from: url, fileSize: aggregateBoundary) else {
                 return nil
             }
-            let decoded = ThreadOSLocalIntervalDecoder.decodeContinuing(
+            let decoded = LocalIntervalDecoder.decodeContinuing(
                 lines: complete.split(separator: 0x0A).map { Data($0) },
                 continuation: continuation
             )
@@ -938,7 +805,7 @@ enum SessionMetadataScanner {
     private static func contextWitnesses(
         in data: Data,
         baseOffset: Int,
-        continuation: ThreadOSLocalIntervalDecoder.Continuation,
+        continuation: LocalIntervalDecoder.Continuation,
         retaining existing: [SessionContextWitness],
         contextChanged: Bool = true
     ) -> [SessionContextWitness] {
@@ -1305,8 +1172,8 @@ private struct SessionMetadataLine: Decodable {
 /// thread and turn are both present in the admitted session metadata.  The
 /// projection deliberately exposes only versioned digests, counters, and the
 /// model recorded by that turn.  It is not durable attribution and cannot
-/// establish ThreadOS execution or model admission on its own.
-struct ThreadOSLocalIntervalCandidate: Equatable, Sendable {
+/// establish which work used the tokens on its own.
+struct LocalIntervalCandidate: Equatable, Sendable {
     enum Disposition: Equatable, Sendable {
         case candidate
         case sourceGap
@@ -1343,7 +1210,7 @@ struct SessionContextWitness: Sendable {
 /// callers must never use it as a general session-record decoder.  A missing
 /// header, lifecycle boundary, or preceding checkpoint fails closed as a
 /// SOURCE_GAP. Conflicting local context never gets assigned to either turn.
-enum ThreadOSLocalIntervalDecoder {
+enum LocalIntervalDecoder {
     /// Process-local continuation deliberately retains only allowlisted
     /// identity digests, lifecycle/counter state, and an exact byte offset.
     /// It never holds JSON text, prompts, tool data, paths, or account data.
@@ -1359,12 +1226,12 @@ enum ThreadOSLocalIntervalDecoder {
         var contextWitnesses: [SessionContextWitness] = []
     }
 
-    static func decode(lines: [Data]) -> [ThreadOSLocalIntervalCandidate] {
+    static func decode(lines: [Data]) -> [LocalIntervalCandidate] {
         decodeContinuing(lines: lines).candidates
     }
 
-    static func decodeContinuing(lines: [Data], continuation: Continuation = .init()) -> (candidates: [ThreadOSLocalIntervalCandidate], continuation: Continuation) {
-        var results: [ThreadOSLocalIntervalCandidate] = []
+    static func decodeContinuing(lines: [Data], continuation: Continuation = .init()) -> (candidates: [LocalIntervalCandidate], continuation: Continuation) {
+        var results: [LocalIntervalCandidate] = []
         var state = continuation
 
         for rawLine in lines {

@@ -618,7 +618,6 @@ struct UMA015VisualContractTests {
             "Fullscreen differential requires regular application activation.")
         let defaultsBefore = productionDefaultsSnapshot()
         let storage = try StorageFixture(root: output.appendingPathComponent("storage", isDirectory: true))
-        let promptPreferences = ApplicationPreferences.inMemory()
         let agentPreferences = ApplicationPreferences.inMemory()
         let settings = AgentSettingsCoordinator(
             store: AgentPreferenceStore(preferences: agentPreferences),
@@ -640,7 +639,6 @@ struct UMA015VisualContractTests {
             connectCodex: { actions.record() }, disconnectCodex: { actions.record() },
             claudeControlState: { .consentRequired }, connectClaude: { actions.record() },
             accuracySyncClaude: { actions.record() }, hesectoriumStore: storage.store,
-            promptClipboard: AcceptanceClipboard(), promptPreferences: promptPreferences,
             appStorageDefaults: defaults)
         let production = try #require(controller.window)
         let control = NSWindow(contentRect: NSRect(origin: .zero,
@@ -836,7 +834,6 @@ struct UMA015VisualContractTests {
             "Reset-absence probe requires the native regular activation policy.")
         let productionDefaultsBefore = productionDefaultsSnapshot()
         let storage = try StorageFixture(root: output.appendingPathComponent("storage", isDirectory: true))
-        let promptPreferences = ApplicationPreferences.inMemory()
         let agentPreferences = ApplicationPreferences.inMemory()
         let settings = AgentSettingsCoordinator(
             store: AgentPreferenceStore(preferences: agentPreferences),
@@ -858,7 +855,6 @@ struct UMA015VisualContractTests {
             connectCodex: { actions.record() }, disconnectCodex: { actions.record() },
             claudeControlState: { .consentRequired }, connectClaude: { actions.record() },
             accuracySyncClaude: { actions.record() }, hesectoriumStore: storage.store,
-            promptClipboard: AcceptanceClipboard(), promptPreferences: promptPreferences,
             appStorageDefaults: defaults)
         controller.showDestination(.agents)
         let window = try #require(controller.window)
@@ -989,7 +985,6 @@ struct UMA015VisualContractTests {
         let productionDefaultsBefore = productionDefaultsSnapshot()
         let storage = try StorageFixture(root: output.appendingPathComponent("storage", isDirectory: true))
         defer { storage.store.deactivateWorkbench() }
-        let promptPreferences = ApplicationPreferences.inMemory()
         let agentPreferences = ApplicationPreferences.inMemory()
         let settings = AgentSettingsCoordinator(
             store: AgentPreferenceStore(preferences: agentPreferences),
@@ -1050,7 +1045,6 @@ struct UMA015VisualContractTests {
         defer { defaults.removePersistentDomain(forName: defaultsName) }
         let frameName = "UMA015.NativeFrame.\(UUID().uuidString)"
         defer { NSWindow.removeFrame(usingName: frameName) }
-        let clipboard = AcceptanceClipboard()
         let actions = AcceptanceActions()
         let controller = MainWindowController(autosaveName: frameName, restoresSavedFrame: true)
         try writeNativeEntryPreflight("constructed", to: output, window: controller.window,
@@ -1060,15 +1054,14 @@ struct UMA015VisualContractTests {
             refreshAll: { actions.record() }, connectCodex: { actions.record() },
             disconnectCodex: { actions.record() }, claudeControlState: { .consentRequired },
             connectClaude: { actions.record() }, accuracySyncClaude: { actions.record() },
-            hesectoriumStore: storage.store, promptClipboard: clipboard,
-            promptPreferences: promptPreferences, appStorageDefaults: defaults)
+            hesectoriumStore: storage.store, appStorageDefaults: defaults)
         defer { controller.tearDown() }
         try writeNativeEntryPreflight("attached", to: output, window: controller.window,
             originalActivationPolicy: originalActivationPolicy, policySetterResult: policySetterResult)
-        #expect(promptPreferences.isEphemeral && agentPreferences.isEphemeral)
+        #expect(agentPreferences.isEphemeral)
         #expect(store.agentSettings === settings)
         #expect(!store.backgroundRefreshScheduled)
-        controller.showDestination(.threadOS)
+        controller.showDestination(.sectorium)
         try writeNativeEntryHostPhase("after-app-host-presentation", to: output)
         try writeNativeEntryPreflight("shown", to: output, window: controller.window,
             originalActivationPolicy: originalActivationPolicy, policySetterResult: policySetterResult)
@@ -1173,94 +1166,9 @@ struct UMA015VisualContractTests {
             "A visible window alone is not foreground keyboard acceptance; inspect native-entry-after-key-wait.json.")
         let content = try #require(window.contentView)
         settle(content)
-        let copy = try #require(descendants(of: content).first {
-            $0.accessibilityIdentifier() == "uma.threados.prompt.generate-copy"
-        } as? NSButton)
         let navigationControl = try #require(descendants(of: content).first {
             $0.accessibilityIdentifier() == "uma.main.navigation"
         } as? NSSegmentedControl)
-        let globalSettings = try #require(descendants(of: content).first {
-            $0.accessibilityIdentifier() == "uma.main.settings"
-        } as? NSButton)
-        let leaderModel = try #require(descendants(of: content).first {
-            $0.accessibilityIdentifier() == "uma.threados.prompt.role.leader.model"
-        })
-        for role in ThreadOSPromptRole.allCases {
-            let selection = try #require(UMA015OriginalProducerGolden.selections[role])
-            let modelControl = try #require(descendants(of: content).first {
-                $0.accessibilityIdentifier() == "uma.threados.prompt.role.\(role.rawValue).model"
-            } as? NSPopUpButton)
-            let effortControl = try #require(descendants(of: content).first {
-                $0.accessibilityIdentifier() == "uma.threados.prompt.role.\(role.rawValue).effort"
-            } as? NSPopUpButton)
-            try selectPromptOption(selection.model, in: modelControl, window: window)
-            try selectPromptOption(selection.effort, in: effortControl, window: window)
-            settle(content)
-            let readback = ThreadOSPromptComposerForm(preferences: promptPreferences)
-            #expect(readback.selection(for: role) == selection,
-                    "Both real prompt controls must update and persist the selected role.")
-        }
-        if ProcessInfo.processInfo.environment["UMA015_NATIVE_POPUP_NEGATIVE"] == "1" {
-            let leaderPopup = try #require(leaderModel as? NSPopUpButton)
-            let original = try #require(leaderPopup.selectedItem?.representedObject as? String)
-            let alternate = try #require(leaderPopup.itemArray.compactMap {
-                $0.representedObject as? String
-            }.first(where: { $0 != original }))
-            var outcomes: [String: String] = [:]
-            for mode in [PopupQueueTestMode.injectQueueFailure, .exitMenuEarly] {
-                let started = Date()
-                do {
-                    try selectPromptOption(alternate, in: leaderPopup, window: window, testMode: mode)
-                    Issue.record("The injected native popup negative path must not report success: \(mode).")
-                } catch let error as PopupSelectionFailure {
-                    let expected: PopupSelectionFailure = mode == .injectQueueFailure
-                        ? .injectedQueueFailure : .notCommitted
-                    #expect(error == expected)
-                    outcomes[String(describing: mode)] = String(describing: error)
-                }
-                _ = try #require(leaderPopup.selectedItem?.representedObject as? String == original,
-                    "A refused or early-exit popup event must preserve the original selection.")
-                #expect(Date().timeIntervalSince(started) < 4,
-                    "Each popup error or early exit must finish within its bounded menu deadline.")
-                RunLoop.main.run(until: Date().addingTimeInterval(0.15))
-                #expect(leaderPopup.selectedItem?.representedObject as? String == original,
-                    "A late queued event must not change a different response chain after menu exit.")
-            }
-            let data = try JSONSerialization.data(withJSONObject: outcomes,
-                options: [.prettyPrinted, .sortedKeys])
-            try data.write(to: output.appendingPathComponent("native-popup-negative.json"), options: .atomic)
-        }
-        let goldenPrompt = try UMA015OriginalProducerGolden.load()
-        #expect(ThreadOSPromptComposerForm(preferences: promptPreferences).generatedInstruction == goldenPrompt,
-                "All eight edited values must match the executed original-producer bytes.")
-        _ = try #require(window.makeFirstResponder(copy) && window.firstResponder === copy,
-            "Copy must own keyboard focus before native event dispatch.")
-        try nativeClick(copy, in: window)
-        #expect(clipboard.writes == [goldenPrompt], "The injected clipboard must match the executed original producer.")
-        _ = try #require(window.firstResponder === copy)
-        try nativeKey(48, characters: "\t", in: window)
-        _ = try #require(window.firstResponder === navigationControl)
-        try nativeKey(48, characters: "\t", in: window)
-        _ = try #require(window.firstResponder === globalSettings)
-        try nativeKey(48, characters: "\t", in: window)
-        _ = try #require(window.firstResponder === leaderModel)
-        try nativeKey(48, characters: "\t", modifiers: [.shift], in: window)
-        _ = try #require(window.firstResponder === globalSettings)
-        try nativeKey(48, characters: "\t", modifiers: [.shift], in: window)
-        _ = try #require(window.firstResponder === navigationControl)
-        try nativeKey(48, characters: "\t", modifiers: [.shift], in: window)
-        _ = try #require(window.firstResponder === copy)
-        try nativeKey(36, characters: "\r", in: window)
-        #expect(clipboard.writes == [goldenPrompt, goldenPrompt])
-        try nativeKey(36, characters: "\r", modifiers: [.shift], in: window)
-        #expect(clipboard.writes == [goldenPrompt, goldenPrompt, goldenPrompt],
-                "Focused Shift+Return follows the ordinary enabled button action.")
-        for modifier in [NSEvent.ModifierFlags.command, .control, .option] {
-            try nativeKey(36, characters: "\r", modifiers: modifier, in: window)
-            #expect(clipboard.writes.count == 3,
-                    "Modified Return must not invoke the focused Copy action.")
-        }
-
         try nativeNavigate(.agents, using: navigationControl, in: window)
         settle(content)
         try recordNativeDashboardViewport("agents-initial", in: content, window: window,
@@ -1658,7 +1566,7 @@ struct UMA015VisualContractTests {
         #expect(controller.attachedStoreIdentityForTesting == ObjectIdentifier(store))
         #expect(store.coalescedScanRequests.value == 0 && !store.backgroundRefreshScheduled)
         #expect(NSPasteboard.general.changeCount == pasteboardChangeCount,
-                "The injected Copy route must not mutate the system clipboard.")
+                "Nothing here may touch the system clipboard.")
         #expect(actions.count == 0 && storage.backend.mutations == 0)
         let previousWindowID = controller.windowIdentityForTesting
         controller.tearDown()
@@ -1670,8 +1578,7 @@ struct UMA015VisualContractTests {
             refreshAll: { actions.record() }, connectCodex: { actions.record() },
             disconnectCodex: { actions.record() }, claudeControlState: { .consentRequired },
             connectClaude: { actions.record() }, accuracySyncClaude: { actions.record() },
-            hesectoriumStore: storage.store, promptClipboard: clipboard,
-            promptPreferences: promptPreferences, appStorageDefaults: defaults)
+            hesectoriumStore: storage.store, appStorageDefaults: defaults)
         #expect(reattached.attachedStoreIdentityForTesting == ObjectIdentifier(store))
         #expect(reattached.windowIdentityForTesting != previousWindowID)
         #expect(reattached.frameForTesting == initial)
@@ -1683,11 +1590,10 @@ struct UMA015VisualContractTests {
                 "The disposable native frame key must be removed after the fixture.")
         try requireNativeFixtureBeforeDeadline(runState)
         #expect(productionDefaultsSnapshot() == productionDefaultsBefore,
-                "The isolated window must leave production prompt, agent and frame keys unchanged.")
+                "The isolated window must leave production agent and frame keys unchanged.")
     }
 
     private struct ProductionDefaultsSnapshot: Equatable {
-        let prompt: Data?
         let agents: Data?
         let mainFrame: String?
     }
@@ -1695,7 +1601,6 @@ struct UMA015VisualContractTests {
     private func productionDefaultsSnapshot() -> ProductionDefaultsSnapshot {
         let defaults = UserDefaults.standard
         return ProductionDefaultsSnapshot(
-            prompt: defaults.data(forKey: ThreadOSPromptComposerPreferences.selections.name),
             agents: defaults.data(forKey: AgentPreferenceStore.key),
             mainFrame: defaults.string(forKey: "NSWindow Frame UMA014.MainWindow")
         )
@@ -2070,7 +1975,7 @@ struct UMA015VisualContractTests {
 
     private func nativeNavigate(_ destination: MainSurfaceDestination,
                                 using control: NSSegmentedControl, in window: NSWindow) throws {
-        let index = try #require(MainSurfaceDestination.toolbarDestinations.firstIndex(of: destination))
+        let index = try #require(MainSurfaceDestination.allCases.firstIndex(of: destination))
         let segmentWidth = control.bounds.width / CGFloat(control.segmentCount)
         try nativeClick(control, at: NSPoint(x: (CGFloat(index) + 0.5) * segmentWidth,
                                              y: control.bounds.midY), in: window)
@@ -2224,107 +2129,6 @@ struct UMA015VisualContractTests {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     }
 
-    private enum PopupQueueTestMode: Equatable, Sendable { case normal, injectQueueFailure, exitMenuEarly }
-    private enum PopupSelectionFailure: Error, Equatable {
-        case injectedQueueFailure, menuTimedOut, notCommitted
-    }
-
-    private func recordNativePopupTrace(_ stage: String, popup: NSPopUpButton,
-                                        window: NSWindow, target: String) {
-        guard let root = ProcessInfo.processInfo.environment["UMA015_FOREGROUND_ACCEPTANCE_DIR"] else { return }
-        let record: [String: Any] = [
-            "stage": stage, "uptime": ProcessInfo.processInfo.systemUptime,
-            "target": target, "selected": popup.selectedItem?.representedObject as? String ?? "nil",
-            "selectedIndex": popup.indexOfSelectedItem, "itemCount": popup.numberOfItems,
-            "active": NSApp.isActive, "key": window.isKeyWindow,
-            "keyWindowIsTarget": NSApp.keyWindow === window,
-            "popupWindowIsTarget": popup.window === window,
-            "firstResponder": window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil",
-            "popupIsFirstResponder": window.firstResponder === popup,
-            "highlightedMenuItem": popup.menu?.highlightedItem?.title ?? "nil",
-            "currentEventType": NSApp.currentEvent.map { String(describing: $0.type) } ?? "nil"
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: record,
-                    options: [.sortedKeys, .fragmentsAllowed]),
-              let newline = "\n".data(using: .utf8) else { return }
-        let url = URL(fileURLWithPath: root).appendingPathComponent("native-popup-events.jsonl")
-        if !FileManager.default.fileExists(atPath: url.path) {
-            FileManager.default.createFile(atPath: url.path, contents: nil)
-        }
-        guard let handle = try? FileHandle(forWritingTo: url) else { return }
-        defer { try? handle.close() }
-        handle.seekToEndOfFile()
-        handle.write(data)
-        handle.write(newline)
-    }
-
-    private func selectPromptOption(_ value: String, in popup: NSPopUpButton, window: NSWindow,
-                                    testMode: PopupQueueTestMode = .normal) throws {
-        _ = try #require(NSApp.isActive && window.isKeyWindow && NSApp.keyWindow === window,
-            "Prompt control edit requires the actual active/key target window.")
-        _ = try #require(popup.window === window && popup.isEnabled && window.makeFirstResponder(popup),
-            "Prompt control edit requires an attached, enabled first responder.")
-        let index = try #require(popup.itemArray.firstIndex { ($0.representedObject as? String) == value })
-        let current = try #require(popup.indexOfSelectedItem >= 0 ? popup.indexOfSelectedItem : nil)
-        let direction: (UInt16, String) = index >= current ? (125, "\u{F701}") : (126, "\u{F700}")
-        recordNativePopupTrace("before-space", popup: popup, window: window, target: value)
-        var queuedError: Error?
-        var menuTimedOut = false
-        let keyboardTimer = Timer(timeInterval: 0.05, repeats: false) { _ in
-            recordNativePopupTrace("timer-fired", popup: popup, window: window, target: value)
-            do {
-                if testMode == .injectQueueFailure { throw PopupSelectionFailure.injectedQueueFailure }
-                if testMode == .exitMenuEarly {
-                    try queuePopupKey(53, characters: "\u{1B}", in: window)
-                    return
-                }
-                for _ in 0..<abs(index - current) {
-                    try queuePopupKey(direction.0, characters: direction.1, in: window)
-                }
-                recordNativePopupTrace("before-return", popup: popup, window: window, target: value)
-                try queuePopupKey(36, characters: "\r", in: window)
-            } catch {
-                queuedError = error
-                try? queuePopupKey(53, characters: "\u{1B}", in: window)
-            }
-        }
-        let menuDeadlineTimer = Timer(timeInterval: 3, repeats: false) { _ in
-            menuTimedOut = true
-            popup.menu?.cancelTracking()
-        }
-        RunLoop.main.add(keyboardTimer, forMode: .common)
-        RunLoop.main.add(menuDeadlineTimer, forMode: .common)
-        defer {
-            keyboardTimer.invalidate()
-            menuDeadlineTimer.invalidate()
-        }
-        // Space opens the real popup; queue arrow and Return after its tracking
-        // loop starts so AppKit consumes them as keyboard input.
-        try nativeKey(49, characters: " ", in: window)
-        recordNativePopupTrace("after-space", popup: popup, window: window, target: value)
-        if menuTimedOut { throw PopupSelectionFailure.menuTimedOut }
-        if let queuedError { throw queuedError }
-        let deadline = Date().addingTimeInterval(2)
-        while (popup.selectedItem?.representedObject as? String) != value, Date() < deadline {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-        }
-        guard (popup.selectedItem?.representedObject as? String) == value else {
-            recordNativePopupTrace("not-committed", popup: popup, window: window, target: value)
-            throw PopupSelectionFailure.notCommitted
-        }
-        recordNativePopupTrace("committed", popup: popup, window: window, target: value)
-    }
-
-    private func queuePopupKey(_ keyCode: UInt16, characters: String, in window: NSWindow) throws {
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            let event = try #require(NSEvent.keyEvent(with: type, location: .zero,
-                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, characters: characters,
-                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode))
-            NSApp.postEvent(event, atStart: false)
-        }
-    }
-
     private func nativeShortcut(_ key: String, keyCode: UInt16, in window: NSWindow) throws {
         _ = try #require(NSApp.isActive && window.isKeyWindow && NSApp.keyWindow === window,
             "Shortcut delivery requires the actual key production window.")
@@ -2342,11 +2146,6 @@ struct UMA015VisualContractTests {
         var panel = 0
         var refresh = 0
         var wizard = 0
-    }
-
-    private final class AcceptanceClipboard: ThreadOSSettingsClipboard {
-        private(set) var writes: [String] = []
-        func write(_ string: String) -> Bool { writes.append(string); return true }
     }
 
     private final class AcceptanceActions {
@@ -2484,28 +2283,6 @@ struct UMA015VisualContractTests {
         #expect(store.productInventory.provider(.codex)?.quotas.isEmpty == false)
     }
 
-    @Test func promptDraftMigrationIsConfinedToExplicitInMemoryPreferences() throws {
-        let preferences = ApplicationPreferences.inMemory()
-        let independentPreferences = ApplicationPreferences.inMemory()
-        #expect(preferences.isEphemeral && preferences.persistenceIdentifier == nil)
-        var legacy = FactoriumV2SettingsDraft(project: "UMA015_MEMORY_ONLY",
-            catalogRevision: "sol-luna-20260922.1", id: "cfg-uma015-memory-only")
-        legacy.setSelection(.init(model: "gpt-6-sol", effort: "high", speed: "standard"), for: .leader)
-        legacy.setSelection(.init(model: "gpt-6-sol", effort: "high", speed: "standard"), for: .qa)
-        ThreadOSSettingsPreferences.saveFactoriumV2(legacy, to: preferences)
-        ThreadOSSettingsPreferences.saveFactoriumV2SelectedProject(legacy.project, to: preferences)
-
-        let form = FactoriumV2FormState(preferences: preferences)
-        #expect(form.draft.catalogRevision == ThreadOSSettingsCodec.latestCatalogRevision)
-        #expect(form.draft.roles[.leader]?.selection.model == "gpt-6.1-sol")
-        #expect(form.draft.roles[.qa]?.selection.model == "gpt-6.1-sol")
-        #expect(ThreadOSSettingsPreferences.loadFactoriumV2(project: legacy.project, from: preferences) == form.draft)
-        #expect(ThreadOSSettingsPreferences.loadFactoriumV2LegacySnapshot(project: legacy.project, from: preferences) == legacy)
-        #expect(ThreadOSSettingsPreferences.factoriumV2Projects(from: independentPreferences).isEmpty)
-        #expect(ThreadOSSettingsPreferences.loadFactoriumV2LegacySnapshots(project: legacy.project, from: independentPreferences).isEmpty)
-        #expect(preferences.isEphemeral && preferences.persistenceIdentifier == nil)
-    }
-
     private func capture(destination: MainSurfaceDestination, language: AppLanguage, dark: Bool,
                          sizeName: String, size: NSSize, output: URL,
                          variant: String? = nil, cards: [SharedUsageCardPresentation] = [],
@@ -2518,9 +2295,6 @@ struct UMA015VisualContractTests {
         let navigation = MainSurfaceNavigationState()
         navigation.destination = destination
         let actions = ActionLedger()
-        let promptPreferences = ApplicationPreferences.inMemory()
-        #expect(promptPreferences.isEphemeral && promptPreferences.persistenceIdentifier == nil,
-                "All prompt and legacy-draft keys must use an ephemeral backing, not a key snapshot of standard defaults.")
         let defaultsName = "uma015-visual-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: defaultsName))
         defer { defaults.removePersistentDomain(forName: defaultsName) }
@@ -2609,14 +2383,12 @@ struct UMA015VisualContractTests {
             openSettings: { actions.record() }, scanAll: { actions.record() }, refreshAll: { actions.record() },
             connectCodex: { actions.record() }, disconnectCodex: { actions.record() },
             claudeControlState: { .consentRequired }, connectClaude: { actions.record() },
-            accuracySyncClaude: { actions.record() }, hesectoriumStore: fixture.store, promptClipboard: actions,
-            promptPreferences: promptPreferences,
+            accuracySyncClaude: { actions.record() }, hesectoriumStore: fixture.store,
             referenceDate: fixedDate,
             agentRailDisplayNames: variant == "long" || variant == "rail-overflow"
                 ? [.codex: "Codex Developer Workspace With An Extended Provider Label"] : [:],
             initiallyExpandedResetProviderID: variant == "long" || variant == "rail-overflow" ? .codex : nil
         )
-        #expect(rootContent.promptPreferences === promptPreferences)
         let root = rootContent.defaultAppStorage(defaults)
         let host = NSHostingView(rootView: root)
         let usesNativeScreenConstraints = ProcessInfo.processInfo.environment["UMA015_NATIVE_HOLD_SECONDS"] != nil
@@ -2749,11 +2521,6 @@ struct UMA015VisualContractTests {
                         "Dashboard group clips horizontally: \(id), \(name)")
             }
         }
-        if destination == .threadOS {
-            required += ThreadOSPromptRole.allCases.flatMap {
-                ["uma.threados.prompt.role.\($0.rawValue).model", "uma.threados.prompt.role.\($0.rawValue).effort"]
-            } + ["uma.threados.prompt.generate-copy", "uma.threados.prompt.preview.text"]
-        }
         if destination == .sectorium { required += ["uma.sectorium.refresh", "uma.sectorium.settings"] }
         for id in required {
             let frame = try #require(geometry[id], "Missing actual rendered control: \(id), fixture \(name)")
@@ -2775,7 +2542,6 @@ struct UMA015VisualContractTests {
         try png.write(to: output.appendingPathComponent("\(name).png"), options: .atomic)
         #expect(actions.count == 0)
         #expect(fixture.backend.mutations == 0)
-        #expect(promptPreferences.isEphemeral && promptPreferences.persistenceIdentifier == nil)
         var groupScroll: [String: ScrollEvidence] = [:]
         if destination == .agents {
             let shouldExerciseScroll = (variant == nil || variant == "long" || variant == "supported-pair")
@@ -3188,10 +2954,9 @@ struct UMA015VisualContractTests {
         let storageCommandExecution: String
     }
 
-    private final class ActionLedger: ThreadOSSettingsClipboard {
+    private final class ActionLedger {
         private(set) var count = 0
         func record() { count += 1 }
-        func write(_ string: String) -> Bool { record(); return false }
     }
 
     @MainActor private struct StorageFixture {

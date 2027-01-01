@@ -85,7 +85,6 @@ struct UsageSnapshot: Codable, Sendable {
     /// from local-ledger day keys and are absent when the account route did not
     /// admit timestamped buckets.
     var accountDailyUsage: [AgentAccountUsageDay]? = nil
-    var threadOSAnalytics: ThreadOSUsageAnalytics? = nil
     /// `nil` means the provider did not supply reset-credit information. It
     /// must remain unavailable rather than being rendered as a fabricated 0.
     var availableResets: Int?
@@ -236,7 +235,6 @@ extension UsageSnapshot {
                 return APICostEstimateSnapshot(sevenDayUSD: sevenDay, lifetimeUSD: lifetime, coveragePercent: local.coveragePercent ?? 0, modelNames: [])
             },
             accountDailyUsage: account?.accountMetrics?.dailyUsage,
-            threadOSAnalytics: localMetrics?.threadOSAnalytics,
             availableResets: account?.accountMetrics?.availableResets,
             updatedAt: agentSnapshot.capturedAt,
             providerSource: account.map {

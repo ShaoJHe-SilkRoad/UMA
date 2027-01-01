@@ -10,7 +10,6 @@ private struct UsageEligibilityScanOutcome: Sendable {
 public final class UsageStore: ObservableObject {
     @Published private(set) var snapshot: UsageSnapshot
     /// Read-only presentation access; source acquisition remains connector-owned.
-    public var threadOSAnalytics: ThreadOSUsageAnalytics? { snapshot.threadOSAnalytics }
     @Published private(set) var providerSnapshots: [AgentUsageSnapshot] = []
     @Published public private(set) var presentationCards: [SharedUsageCardPresentation] = []
     @Published public private(set) var productInventory: ProviderProductInventory
@@ -19,10 +18,6 @@ public final class UsageStore: ObservableObject {
     @Published public private(set) var agentOrder: [String] = []
     /// The agent the user chose for the menu bar; empty is Automatic.
     @Published public private(set) var menuBarAgent: String = ""
-    /// Frozen read-only presentation projection. Reading it does not trigger collection or refresh.
-    public var basicUsagePresentation: BasicSharedUsagePresentation {
-        .make(snapshot: snapshot, provider: productInventory.provider(.codex))
-    }
     @Published private(set) var providerLoginOptions: [ProviderLoginOption] = []
     @Published private(set) var isRefreshing = false
     @Published public private(set) var lastError: String?

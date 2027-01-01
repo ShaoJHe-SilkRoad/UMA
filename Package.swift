@@ -144,8 +144,7 @@ let package = Package(
                 "CodexUsageMonitor",
                 "TestHostEventLoop",
             ],
-            path: "Tests/CodexUsageUITests",
-            resources: [.process("Fixtures/ThreadOS")]
+            path: "Tests/CodexUsageUITests"
         ),
         .testTarget(
             name: "ClaudeBrowserBridgeCoreTests",

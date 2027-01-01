@@ -49,8 +49,7 @@ import HESectoriumRuntime
         if CommandLine.arguments.contains("--preview-agent=claude") { navigation.selectedAgent = .claude }
         if CommandLine.arguments.contains("--preview-agent=grok") { navigation.selectedAgent = .grok }
         if CommandLine.arguments.contains("--preview-agent=jimeng") { navigation.selectedAgent = .jimeng }
-        // --preview-destination=threados|sectorium opens that workspace.
-        if CommandLine.arguments.contains("--preview-destination=threados") { navigation.destination = .threadOS }
+        // --preview-destination=sectorium opens that workspace.
         if CommandLine.arguments.contains("--preview-destination=sectorium") { navigation.destination = .sectorium }
         // --preview-agent-off=claude shows that agent with monitoring off.
         let turnedOff = CommandLine.arguments.filter { $0.hasPrefix("--preview-agent-off=") }
@@ -62,7 +61,7 @@ import HESectoriumRuntime
         let view = MainWindowRootView(store: store, navigation: navigation,
             openSettings: {}, scanAll: {}, refreshAll: {}, connectCodex: {}, disconnectCodex: {},
             claudeControlState: { .onlineVerificationUnavailable }, connectClaude: {}, accuracySyncClaude: {},
-            hesectoriumStore: storage, promptPreferences: preferences)
+            hesectoriumStore: storage)
         // --preview-tour=0…3 shows that hint of the main window's.
         if let stop = CommandLine.arguments.first(where: { $0.hasPrefix("--preview-tour=") }).flatMap({ Int($0.dropFirst(15)) }).flatMap(AUVMainTour.Stop.init) {
             AUVMainTour.shared.begin(at: stop)

@@ -107,17 +107,6 @@ final class MainWindow: NSWindow, AUVTitlebarDoubleClickHandling {
     var delegatedEventObserver: ((NSEvent) -> Void)?
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.keyCode == 48,
-           event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-           let responder = firstResponder as? NSView,
-           isPromptRouteControl(responder) {
-            if event.modifierFlags.contains(.shift) {
-                selectPreviousKeyView(nil)
-            } else {
-                selectNextKeyView(nil)
-            }
-            return
-        }
         guard event.type == .leftMouseUp,
               event.window === self,
               MainWindowTitlebarDoubleClickPolicy.shouldHandle(
@@ -136,18 +125,6 @@ final class MainWindow: NSWindow, AUVTitlebarDoubleClickHandling {
             return
         }
         titlebarBackgroundDoubleClick?()
-    }
-
-    private func isPromptRouteControl(_ view: NSView) -> Bool {
-        let identifier = view.accessibilityIdentifier()
-        guard identifier == "uma.main.navigation" || identifier == "uma.main.settings"
-                || identifier.hasPrefix("uma.threados.prompt.role.")
-                || identifier == "uma.threados.prompt.generate-copy" else { return false }
-        func containsCopy(_ candidate: NSView) -> Bool {
-            candidate.accessibilityIdentifier() == "uma.threados.prompt.generate-copy"
-                || candidate.subviews.contains(where: containsCopy)
-        }
-        return contentView.map(containsCopy) ?? false
     }
 
     private func isOnControl(_ point: NSPoint) -> Bool {
@@ -347,8 +324,6 @@ final class MainWindowController: NSWindowController {
         connectClaude: @escaping () -> Void,
         accuracySyncClaude: @escaping () -> Void,
         hesectoriumStore: HESectoriumStore? = nil,
-        promptClipboard: (any ThreadOSSettingsClipboard)? = nil,
-        promptPreferences: ApplicationPreferences = .production,
         appStorageDefaults: UserDefaults = .standard,
         claudeSettings: ClaudeBrowserSettingsModel? = nil,
         geminiSettings: GeminiSettingsModel? = nil,
@@ -368,8 +343,6 @@ final class MainWindowController: NSWindowController {
             connectClaude: connectClaude,
             accuracySyncClaude: accuracySyncClaude,
             hesectoriumStore: hesectoriumStore,
-            promptClipboard: promptClipboard,
-            promptPreferences: promptPreferences,
             claudeSettings: claudeSettings,
             geminiSettings: geminiSettings,
             antigravitySettings: antigravitySettings,

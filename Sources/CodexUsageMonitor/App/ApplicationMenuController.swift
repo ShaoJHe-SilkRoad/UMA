@@ -2,7 +2,6 @@ import AppKit
 
 struct ApplicationMenuDiagnosticState: Sendable {
     let requiredRoutesPresent: Bool
-    let threadOSRuntimeActivityCount: Int
 }
 
 @MainActor
@@ -46,7 +45,6 @@ final class ApplicationMenuController: NSObject, NSMenuItemValidation {
         mainMenu.addItem(editMenuItem())
         mainMenu.addItem(refreshMenuItem())
         mainMenu.addItem(viewMenuItem())
-        mainMenu.addItem(threadOSMenuItem())
         NSApp.mainMenu = mainMenu
         installedMenu = mainMenu
     }
@@ -62,10 +60,6 @@ final class ApplicationMenuController: NSObject, NSMenuItemValidation {
         let appMenu = installedMenu?.item(withTitle: "AUV")?.submenu
         let refreshMenu = installedMenu?.item(withTitle: "Refresh")?.submenu
         let viewMenu = installedMenu?.item(withTitle: "View")?.submenu
-        let threadOSRoot = installedMenu?.item(withTitle: "ThreadOS")
-        let threadOSItems = threadOSRoot?.submenu?.items ?? []
-        let threadOSIsInert = threadOSRoot?.isEnabled == false
-            && threadOSItems.allSatisfy { !$0.isEnabled && $0.action == nil && $0.target == nil }
         let requiredRoutesPresent = [
             route(in: appMenu, title: "Settings…", action: #selector(openSettings), key: ","),
             route(in: appMenu, title: "Quit AUV", action: #selector(quit), key: "q"),
@@ -79,8 +73,7 @@ final class ApplicationMenuController: NSObject, NSMenuItemValidation {
             ),
         ].allSatisfy { $0 }
         return ApplicationMenuDiagnosticState(
-            requiredRoutesPresent: requiredRoutesPresent && threadOSIsInert,
-            threadOSRuntimeActivityCount: threadOSIsInert ? 0 : 1
+            requiredRoutesPresent: requiredRoutesPresent
         )
     }
 
@@ -134,17 +127,6 @@ final class ApplicationMenuController: NSObject, NSMenuItemValidation {
         return root
     }
 
-    private func threadOSMenuItem() -> NSMenuItem {
-        let root = NSMenuItem(title: "ThreadOS", action: nil, keyEquivalent: "")
-        let menu = NSMenu(title: "ThreadOS")
-        let future = NSMenuItem(title: "Coming in a future milestone", action: nil, keyEquivalent: "")
-        future.isEnabled = false
-        menu.addItem(future)
-        root.submenu = menu
-        root.isEnabled = false
-        return root
-    }
-
     private func actionItem(
         title: String,
         action: Selector,
@@ -182,7 +164,7 @@ final class ApplicationMenuController: NSObject, NSMenuItemValidation {
     }
 
     @objc private func showAbout() {
-        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "AUV — Agent Usage Viewer", .credits: NSAttributedString(string: "Formerly UMA. ThreadOS · Sectorium.")])
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "AUV — Agent Usage Viewer", .credits: NSAttributedString(string: "Formerly UMA. With Sectorium.")])
     }
     @objc private func openSettings() { routes.openSettings() }
     @objc private func openMainWindow() { routes.openMainWindow() }

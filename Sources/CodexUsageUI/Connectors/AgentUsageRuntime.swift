@@ -20,13 +20,11 @@ enum AgentUsageRuntime {
         snapshotStore: AgentConnectorSnapshotStore? = AgentConnectorSnapshotStore(),
         client: any CodexUsageClient = CodexAppServerClient(),
         localActivityReader: any CodexLocalActivityReading = CodexLocalActivityReader(),
-        threadOSAttributionSource: any ThreadOSHistoricalAttributionReading = UnavailableThreadOSHistoricalAttributionSource(),
         additionalConnectors: [any AgentUsageConnector] = []
     ) -> AgentConnectorRegistry {
         let connector = CodexUsageConnector(
             client: client,
-            localActivityReader: localActivityReader,
-            threadOSAttributionSource: threadOSAttributionSource
+            localActivityReader: localActivityReader
         )
         // The composition is static and internally controlled, so duplicate
         // registration here is a programmer error rather than runtime input.
@@ -59,7 +57,6 @@ public struct UsageMonitorRuntime {
     /// Nil only for runtimes built without the Antigravity connector.
     public let antigravitySettings: AntigravitySettingsModel?
     private let startupTask: Task<Void, Never>?
-    private let threadOSAttributionPreferenceObservation: ApplicationPreferences.Observation?
     private let claudeAutomaticSyncObservation: ApplicationPreferences.Observation?
 
     init(
@@ -67,7 +64,6 @@ public struct UsageMonitorRuntime {
         store: UsageStore,
         claudeSettings: ClaudeBrowserSettingsModel,
         startupTask: Task<Void, Never>? = nil,
-        threadOSAttributionPreferenceObservation: ApplicationPreferences.Observation? = nil,
         claudeAutomaticSyncObservation: ApplicationPreferences.Observation? = nil,
         geminiSettings: GeminiSettingsModel? = nil,
         antigravitySettings: AntigravitySettingsModel? = nil,
@@ -80,7 +76,6 @@ public struct UsageMonitorRuntime {
         self.geminiSettings = geminiSettings
         self.antigravitySettings = antigravitySettings
         self.startupTask = startupTask
-        self.threadOSAttributionPreferenceObservation = threadOSAttributionPreferenceObservation
         self.claudeAutomaticSyncObservation = claudeAutomaticSyncObservation
     }
 
@@ -262,17 +257,9 @@ public struct UsageMonitorRuntime {
             client: AntigravityReadOnlyCLIClient(),
             autoRefreshEnabled: { @MainActor in antigravityRefresh.isEnabled }
         )
-        let threadOSAttributionSource = ReloadableThreadOSHistoricalAttributionSource(
-            ThreadOSHistoricalAttributionPreferences.source(from: preferences)
-        )
-        let threadOSAttributionPreferenceObservation = preferences.observe { change in
-            guard change.key == ThreadOSHistoricalAttributionPreferences.binding.name else { return }
-            threadOSAttributionSource.replace(with: ThreadOSHistoricalAttributionPreferences.source(from: preferences))
-        }
         let registry = AgentUsageRuntime.makeCodexRegistry(
             snapshotStore: snapshotStore,
             localActivityReader: CodexLocalActivityReader(ledgerURL: dataPaths.codexLedgerURL),
-            threadOSAttributionSource: threadOSAttributionSource,
             additionalConnectors: [
                 claudeConnector, antigravityConnector, geminiConnector, workBuddyConnector, libTVConnector,
                 grokConnector, jimengConnector,
@@ -481,7 +468,6 @@ public struct UsageMonitorRuntime {
             store: usageStore,
             claudeSettings: claudeSettings,
             startupTask: startupTask,
-            threadOSAttributionPreferenceObservation: threadOSAttributionPreferenceObservation,
             claudeAutomaticSyncObservation: claudeAutomaticSyncObservation,
             geminiSettings: geminiSettings,
             antigravitySettings: antigravitySettings,

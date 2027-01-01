@@ -61,12 +61,11 @@ The script quits a running AUV and leaves the built app in `dist/CodexUsageMonit
 
 [1.0.0 release notes](docs/releases/AUV_Mac_1.0.0.md)
 
-## Three workspaces
+## Two workspaces
 
 | Workspace | What you can do |
 | --- | --- |
 | **AUV** | See the account allowance your connected agents provide, along with clearly labelled local estimates. Check it from the main window, menu bar or desktop assistant. |
-| **ThreadOS** | Choose models and thinking levels for your coding team. Copy the generated instruction into your Leader conversation to apply it. |
 | **Sectorium** | On Mac, create or register a file-based APFS development volume, load it for work, unload it, or safely disconnect its external drive. |
 
 Supports English and Chinese, light and dark appearance, three looks (Standard, Wabi-sabi, Brutalist), and keyboard navigation. Available data depends on the connected provider and account. AUV shows unknown values honestly; a local cost estimate is not a subscription bill.
@@ -91,12 +90,6 @@ Already signed in but no usage appears? Follow [First connection and troubleshoo
 
 Claude quota bars turn red when little remains and green when plenty does. Claude does not report which plan you are on and AUV does not guess, so set **Claude plan** to Pro or Max in the Claude agent's settings; until then the bars stay neutral grey. Turn on **Token Cost Estimate** in the Claude agent's settings and, when this Mac has local Claude Code activity, the Claude page also shows an API-equivalent cost estimate for the last seven days and lifetime, calculated here from token totals and public list prices. It is an estimate, not a subscription bill, and no billing or payment information is read.
 
-### ThreadOS: choose, copy, apply
-
-On Mac, open ThreadOS from Codex's settings. Set each role's model and thinking level, review the instruction, then choose **Generate and Copy**. Paste it into the Leader responsible for your project. AUV does not dispatch work or change another app's settings by itself.
-
-[ThreadOS guide](https://shaotinghe.com/threados/)
-
 ### Sectorium: Load, Unload, Disconnect
 
 A development volume is an APFS disk image stored on your drive. Creating one does not repartition or format the physical drive. You can register an existing image instead.
@@ -113,9 +106,9 @@ The basic Load → Unload → Load and Disconnect cycle has been confirmed on th
 
 ## Windows 0.18.7
 
-Extract the entire ZIP and run **AUV.exe**; verify **0.18.7** in AUV.exe → Properties → Details → Product version. The .NET desktop runtime is included. WorkBuddy's optional connection needs WebView2 Runtime. **Refresh All** refreshes every agent, and automatic refresh runs every 5–60 minutes. Drag agents to arrange them. ThreadOS opens from Codex settings. The interface is in English and Chinese. Claude's exact plan limits come through the **AUV Browser Companion** for Chrome or Edge: choose **Connect Claude** on the Claude page, then follow the three-step checklist to load the extension from `BrowserCompanion\extension` in the AUV folder and sign in to claude.ai. Claude's bars use the same colours as Codex. **Ctrl+Shift+Q** quits completely. Preserve **%LOCALAPPDATA%\AUV.Windows.UI.Preview** during upgrades; 0.18.6, 0.18.5, 0.18.4 and 0.16.x settings carry over. See the [Windows guide](docs/INSTALLATION.md#windows-installation-guide) for unsigned-build verification and provider limits.
+Extract the entire ZIP and run **AUV.exe**; verify **0.18.7** in AUV.exe → Properties → Details → Product version. The .NET desktop runtime is included. WorkBuddy's optional connection needs WebView2 Runtime. **Refresh All** refreshes every agent, and automatic refresh runs every 5–60 minutes. Drag agents to arrange them. Windows 0.18.7 still shows ThreadOS in Codex's settings; it is no longer developed. The interface is in English and Chinese. Claude's exact plan limits come through the **AUV Browser Companion** for Chrome or Edge: choose **Connect Claude** on the Claude page, then follow the three-step checklist to load the extension from `BrowserCompanion\extension` in the AUV folder and sign in to claude.ai. Claude's bars use the same colours as Codex. **Ctrl+Shift+Q** quits completely. Preserve **%LOCALAPPDATA%\AUV.Windows.UI.Preview** during upgrades; 0.18.6, 0.18.5, 0.18.4 and 0.16.x settings carry over. See the [Windows guide](docs/INSTALLATION.md#windows-installation-guide) for unsigned-build verification and provider limits.
 
-Windows build **20261116.1** is released separately from the Mac app (tag `v0.18.7-win`). Codex read-only usage is available; WorkBuddy Credit sync is experimental and needs WebView2 Runtime. Claude's 5-hour and weekly limits are read from claude.ai's Usage page (English or Chinese) by the browser companion, which is off until you connect it; the sign-in stays in the browser. Claude Code's local estimate and Antigravity have no reading on Windows. ThreadOS generates and copies instructions; receiving-client application and live Ultra execution remain untested. **Sectorium is UI only on Windows; storage operations are disabled.**
+Windows build **20261116.1** is released separately from the Mac app (tag `v0.18.7-win`). Codex read-only usage is available; WorkBuddy Credit sync is experimental and needs WebView2 Runtime. Claude's 5-hour and weekly limits are read from claude.ai's Usage page (English or Chinese) by the browser companion, which is off until you connect it; the sign-in stays in the browser. Claude Code's local estimate and Antigravity have no reading on Windows. **Sectorium is UI only on Windows; storage operations are disabled.**
 
 [Windows release notes](docs/releases/AUV_Win_0.18.7.md) · [Claude browser companion](windows/docs/claude-browser-companion.md) · [Windows source and build instructions](windows/README.md) · [Report a problem](https://github.com/ShaoJHe-SilkRoad/UMA/issues)
 
@@ -193,12 +186,11 @@ The four agent characters AUV's custom themes are made and tried out with are ba
 
 [1.0.0 更新说明](docs/releases/AUV_Mac_1.0.0.md#中文)
 
-### 三个功能区
+### 两个功能区
 
 | 功能区 | 能做什么 |
 | --- | --- |
 | **AUV** | 查看已连接智能体提供的账户额度，以及明确标注的本地估算。支持主窗口、菜单栏和桌面助手。 |
-| **ThreadOS · 线程工** | 为开发团队选择模型与思考档位，生成一条指令，复制给项目的 Leader 执行。 |
 | **Sectorium · 分区工** | 在 Mac 上创建或登记文件型 APFS 开发卷，装载、卸载开发卷，或安全断开整个外接硬盘。 |
 
 支持中英文、明暗主题、三种外观（标准、侘寂、粗野主义）和键盘操作。可显示的数据取决于智能体及账户；取不到的数值保持未知，本地费用估算不等于订阅账单。
@@ -223,12 +215,6 @@ AUV 显示本机 Codex 返回的账户额度，不统计 ChatGPT 网页消息数
 
 Claude 额度条在余量偏低时变红、充足时变绿。Claude 不报告订阅方案，AUV 也不猜测，请在 Claude 智能体设置中将 **Claude 方案**设为 Pro 或 Max；未设置前保持中性灰色。在 Claude 智能体设置中打开 **Token 费用估算**，且本机存在本地 Claude Code 活动时，Claude 页面还会显示近 7 天与累计的 API 等效费用估算，依据令牌总量和公开价目表在本机计算。该数值属于估算而非订阅账单，也不会读取任何账单或支付信息。
 
-### 线程工：选择、复制、执行
-
-在 Mac 上，从 Codex 的设置中打开线程工。分别设置各角色的模型与思考档位，查看指令后点击**“生成并复制”**，粘贴给负责项目的 Leader。AUV 不会自行派发任务或修改其他应用的设置。
-
-[线程工指南](https://shaotinghe.com/threados/)
-
 ### 分区工：装载、卸载、断开
 
 开发卷是存放在硬盘上的 APFS 镜像文件，创建时不会重新分区或格式化物理硬盘。已有镜像可以直接登记使用。
@@ -245,9 +231,9 @@ Claude 额度条在余量偏低时变红、充足时变绿。Claude 不报告订
 
 ### Windows 0.18.7
 
-构建号 **20261116.1**。全部解压 ZIP 后运行 **AUV.exe**，在 AUV.exe 文件属性 → 详细信息确认 0.18.7。已包含 .NET 桌面运行时；可选 WorkBuddy 连接需 WebView2 Runtime。**全部刷新**会刷新所有智能体，也可每 5–60 分钟自动刷新；拖动智能体即可排序；线程工从 Codex 设置进入；界面支持中英文。Claude 的精确额度通过 Chrome 或 Edge 中的 **AUV 浏览器伴侣**读取：在 Claude 页面选择“连接 Claude”，按三步清单从 AUV 文件夹中的 `BrowserCompanion\extension` 加载扩展并登录 claude.ai 即可。Claude 额度条与 Codex 颜色相同。**Ctrl+Shift+Q** 完全退出。升级请保留 **%LOCALAPPDATA%\AUV.Windows.UI.Preview**，0.18.6、0.18.5、0.18.4 和 0.16.x 的设置会原样沿用。
+构建号 **20261116.1**。全部解压 ZIP 后运行 **AUV.exe**，在 AUV.exe 文件属性 → 详细信息确认 0.18.7。已包含 .NET 桌面运行时；可选 WorkBuddy 连接需 WebView2 Runtime。**全部刷新**会刷新所有智能体，也可每 5–60 分钟自动刷新；拖动智能体即可排序；界面支持中英文。Windows 0.18.7 的 Codex 设置里仍有线程工，该功能已不再开发。Claude 的精确额度通过 Chrome 或 Edge 中的 **AUV 浏览器伴侣**读取：在 Claude 页面选择“连接 Claude”，按三步清单从 AUV 文件夹中的 `BrowserCompanion\extension` 加载扩展并登录 claude.ai 即可。Claude 额度条与 Codex 颜色相同。**Ctrl+Shift+Q** 完全退出。升级请保留 **%LOCALAPPDATA%\AUV.Windows.UI.Preview**，0.18.6、0.18.5、0.18.4 和 0.16.x 的设置会原样沿用。
 
-Codex 只读用量已接入；WorkBuddy 同步为试验功能；Claude 的 5 小时与每周额度由浏览器伴侣从 claude.ai 用量页读取（支持英文或中文界面），默认关闭，登录状态留在浏览器中；Claude Code 本地估算和 Antigravity 在 Windows 上没有读数。线程工可生成和复制，接收端与真实 Ultra 执行未验证。分区工**仅为界面，存储后台未实现，磁盘操作禁用**。详见[Windows 安装指南](docs/INSTALLATION.md#windows-中文安装指南)。
+Codex 只读用量已接入；WorkBuddy 同步为试验功能；Claude 的 5 小时与每周额度由浏览器伴侣从 claude.ai 用量页读取（支持英文或中文界面），默认关闭，登录状态留在浏览器中；Claude Code 本地估算和 Antigravity 在 Windows 上没有读数。分区工**仅为界面，存储后台未实现，磁盘操作禁用**。详见[Windows 安装指南](docs/INSTALLATION.md#windows-中文安装指南)。
 
 [Windows 更新说明](docs/releases/AUV_Win_0.18.7.md#中文) · [浏览器伴侣使用说明](windows/docs/claude-browser-companion.md#中文) · [反馈问题](https://github.com/ShaoJHe-SilkRoad/UMA/issues)
 

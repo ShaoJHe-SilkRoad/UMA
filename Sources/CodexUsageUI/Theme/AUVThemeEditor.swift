@@ -7,20 +7,22 @@ import UniformTypeIdentifiers
 final class AUVThemeEditor: ObservableObject {
     enum Tab: CaseIterable { case library, make, colour, layout, figure }
     enum Note: Equatable {
-        case sheet, movingSheet, unsureSheet, single, moving, stillFilm, cutOut, firstOfSeveral, noFigure, notAPicture, onlyALink, notATheme, notSaved, fileNotSaved, opened, copied, copiedTemplate
+        case sheet, movingSheet, unsureSheet, single, moving, stillFilm, cutOut, firstOfSeveral, noFigure, notAPicture, onlyALink, notATheme, notSaved, fileNotSaved, opened, copied, copiedTemplate, copiedCorrection
         /// Several pictures, a state each; or one state changed.
         case states(Int), state(Int), notStates
         /// Of a whole theme; and a theme that had pictures nobody could place.
         case pieces(Counts), openedPartly(Int)
         var isProblem: Bool { [.unsureSheet, .notStates, .stillFilm, .noFigure, .notAPicture, .onlyALink, .notATheme, .notSaved, .fileNotSaved].contains(self) }
         /// Something was put on.
-        var isAnswer: Bool { ![.notAPicture, .stillFilm, .onlyALink, .notStates, .notATheme, .notSaved, .fileNotSaved, .copied, .copiedTemplate].contains(self) }
+        var isAnswer: Bool { ![.notAPicture, .stillFilm, .onlyALink, .notStates, .notATheme, .notSaved, .fileNotSaved, .copied, .copiedTemplate, .copiedCorrection].contains(self) }
     }
 
     /// Nil is all agents.
     @Published var agent: String? { didSet { if agent != oldValue { note = nil; state = nil; piece = nil } } }
     @Published var tab = Tab.make
-    @Published var note: Note? { didSet { keptRest = false } }
+    @Published var note: Note? { didSet { keptRest = false; shortfall = nil } }
+    /// Goes with the note: what the AI should put right.
+    @Published private(set) var shortfall: AUVThemeShortfall?
     /// The new pictures had no small ones or colours: the old ones stayed.
     @Published private(set) var keptRest = false
     /// The one of the four states being changed; nil changes all.
@@ -258,9 +260,15 @@ final class AUVThemeEditor: ObservableObject {
             if isWhole, !read.pieces.isEmpty, // A film that nobody named is the character itself.
                aim.sheet != nil || read.named > 0 || read.films == 0 {
                 tab = .make
-                return put(read.pieces, missed: read.missed, for: aim.agent)
+                put(read.pieces, missed: read.missed, for: aim.agent)
+                if note != .notSaved { shortfall = read.shortfall }
+                return
             }
-            if aim.sheet != nil { return refuse(.notStates) }
+            if aim.sheet != nil {
+                refuse(.notStates)
+                shortfall = read.shortfall
+                return
+            }
         }
         if pieces.count == 1, aim.state == nil {
             switch pieces[0] {
@@ -670,6 +678,20 @@ final class AUVThemeEditor: ObservableObject {
         note = .copied
     }
 
+    func changePrompt(_ body: (inout AUVThemePrompt) -> Void) {
+        let before = store.themes.prompt
+        store.changePrompt(body)
+        guard store.themes.prompt != before else { return }
+        // What was copied is no longer what the choices say.
+        if note == .copied || note == .copiedTemplate { note = nil }
+    }
+
+    func copyCorrection(_ language: AppLanguage) {
+        guard let shortfall else { return }
+        copy(shortfall.text(store.themes.prompt, language))
+        note = .copiedCorrection
+    }
+
     func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -775,6 +797,7 @@ extension AUVThemeEditor.Note {
         case .fileNotSaved: zh ? "主题存好了，但没能写到那个位置。用“另存为…”换个位置试试。" : "The theme is saved, but its file could not be written there. Choose another place with Save As…."
         case .opened: zh ? "已加入主题库，并且换上了。" : "Added to your themes, and on."
         case .copied: zh ? "提示词已复制。" : "Prompt copied."
+        case .copiedCorrection: zh ? "修改要求已复制，贴到刚才和 AI 的对话里。" : "Correction copied. Paste it into the same chat with the AI."
         case .copiedTemplate: zh ? "模板图已复制，贴在第二张。" : "Template copied. Paste it as the second picture."
         }
     }

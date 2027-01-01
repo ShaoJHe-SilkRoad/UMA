@@ -127,6 +127,64 @@ struct AUVThemeWholeTests {
         }
     }
 
+    @Test("A large picture that is not as asked comes with the words that put it right")
+    func shortfall() async throws {
+        typealias Sheet = AUVThemeReader.Sheet
+        func lack(_ picture: CGImage, _ sheet: Sheet) -> AUVThemeShortfall? { .of(picture, as: sheet, read: AUVThemeReader.pieces(picture, as: sheet)) }
+        // As asked, with one version or two, and the templates themselves.
+        for (picture, sheet) in [(try idleSheet(), Sheet.idle), (try idleSheet(1), .idle), (try bodySheet(), .body), (try bodySheet(1), .body), (try extrasSheet(), .extras), (try phoneSheet(), .phone)] {
+            #expect(lack(picture, sheet) == nil, "\(sheet)")
+        }
+        for versions in [1, 2] {
+            var ask = AUVThemePrompt()
+            ask.versions = versions
+            for sheet in Sheet.allCases { #expect(lack(try #require(ask.template(sheet)), sheet) == nil, "\(sheet) \(versions)") }
+        }
+        // One is missing below, and there are no squares.
+        let seven = try canvas(1024, 1024, ground: ground) { c in
+            for i in 0..<4 { figure(c, 128 + Double(i) * 256, 440, 150, 330) }
+            for i in 0..<3 { figure(c, 170 + Double(i) * 340, 940, 150, 330) }
+        }
+        let idle = try #require(lack(seven, .idle))
+        #expect(idle.rows == [4, 3])
+        let zh = idle.text(AUVThemePrompt(), .simplifiedChinese), en = idle.text(AUVThemePrompt(), .english)
+        #expect(zh.contains("2 行，从上到下每行 4、3 个") && zh.contains("共 8 个角色") && zh.contains("#FF00FF"))
+        #expect(en.contains("2 rows, from top to bottom 4, 3") && en.contains("8 figures in all"))
+        let bare = try canvas(1024, 1024, ground: ground) { c in
+            for i in 0..<2 { figure(c, 256 + Double(i) * 512, 440, 200, 400) }
+            for i in 0..<4 { figure(c, 128 + Double(i) * 256, 800, 160, 200) }
+        }
+        let extras = try #require(lack(bare, .extras))
+        #expect(extras.rows == [2, 4] && extras.squares == 0 && extras.text(AUVThemePrompt(), .simplifiedChinese).contains("色块 0 个"))
+        // A room behind the figures.
+        let room = try canvas(800, 800, ground: CGColor(srgbRed: 0.8, green: 0.75, blue: 0.7, alpha: 1)) { c in figure(c, 400, 780, 200, 700) }
+        #expect(try #require(lack(room, .body)).rows == nil)
+
+        // In the editor: what was made out is put in, the words are offered, and go with the next picture.
+        let editor = AUVThemeEditor(store: fresh())
+        await editor.take([.data(try AUVThemeShelf.png(seven))], for: .init(agent: "codex", sheet: .idle))
+        #expect(editor.shortfall == idle && editor.store.files(editor.slot(for: "codex").theme.art).hasPose)
+        await editor.take([.data(try AUVThemeShelf.png(try idleSheet()))], for: .init(agent: "codex", sheet: .idle))
+        #expect(editor.shortfall == nil && editor.note != nil)
+        await editor.take([.data(try AUVThemeShelf.png(room))], for: .init(agent: "codex", sheet: .idle))
+        #expect(editor.note == .notStates && editor.shortfall?.rows == nil && editor.shortfall != nil)
+    }
+
+    @Test("Every large picture's words end with what can be counted, and a changed choice takes back Copied")
+    func checkAndCopied() throws {
+        for sheet in AUVThemeReader.Sheet.allCases {
+            let ask = AUVThemePrompt()
+            #expect(ask.text(sheet, .simplifiedChinese).components(separatedBy: "\n\n").last == ask.check(sheet, true))
+            #expect(ask.text(sheet, .english).components(separatedBy: "\n\n").last == ask.check(sheet, false))
+        }
+        let editor = AUVThemeEditor(store: fresh())
+        editor.note = .copied
+        editor.changePrompt { $0.versions = 2 }
+        #expect(editor.note == .copied)
+        editor.changePrompt { $0.mood = .cool }
+        #expect(editor.note == nil)
+    }
+
     @Test("Two figures in a picture called whole are both taken")
     func namedSheets() async throws {
         let read = await AUVThemeIntake.read([.init(name: "全身立绘.png", data: try AUVThemeShelf.png(try bodySheet()))])

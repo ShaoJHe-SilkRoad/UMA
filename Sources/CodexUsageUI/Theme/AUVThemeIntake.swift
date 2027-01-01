@@ -19,6 +19,8 @@ struct AUVThemeIntake: Sendable {
         var named = 0, missed = 0
         /// Moved by itself.
         var films = 0
+        /// What the one large picture that was asked for lacks.
+        var shortfall: AUVThemeShortfall?
     }
 
     /// One after the other: each takes as much memory as a large picture.
@@ -60,7 +62,9 @@ struct AUVThemeIntake: Sendable {
                 case let .part(part)?:
                     if let new = AUVThemeReader.piece(picture, for: part) { out.pieces.add(new) } else { out.missed += 1 }
                 case nil:
-                    if let new = AUVThemeReader.pieces(picture, as: sheet) { add(new) } else { out.missed += 1 }
+                    let new = AUVThemeReader.pieces(picture, as: sheet)
+                    if let new { add(new) } else { out.missed += 1 }
+                    if let sheet, items.count == 1 { out.shortfall = AUVThemeShortfall.of(picture, as: sheet, read: new) }
                 }
             }
             if states.contains(where: { $0 != nil }) {

@@ -64,6 +64,7 @@ extension AUVThemePrompt {
         parts.append(zh ? "【设定和要求】\(wishes.isEmpty ? "无" : wishes)" : "[CHARACTER AND WISHES] \(wishes.isEmpty ? "none" : wishes)")
         parts.append(zh ? "【必须做到】\n- 只有角色\(sheet == .extras ? "和色块" : "")，不要背景、场景、地面、桌椅、文字、数字、水印、边框、光晕和投影。道具上不要有品牌标志。\n- 角色身上不要出现和底色接近的颜色，边缘清楚。\n- 我的要求和前面冲突时，以我的要求为准；底色和版式不能改。\n- 之后我说哪里要改，就保持这个版式，只改那一处，重新给出整张图。"
             : "[ALWAYS]\n- Only the character\(sheet == .extras ? " and the squares" : ""): no background, scene, floor, furniture, words, numbers, watermarks, frames, glows or drop shadows. No brand marks on objects.\n- Nothing on the character close to the ground colour; clean edges.\n- Where my wishes differ from the above, my wishes win; the ground colour and layout must not change.\n- When I ask for a change later, keep this layout, change only that, and give me the whole picture again.")
+        parts.append(check(sheet, zh))
         return parts.joined(separator: "\n\n")
     }
 

@@ -81,7 +81,6 @@ struct UMA014M3RReviewArtifactTests {
             "wizard-regular",
             "wizard-minimalist",
             "wizard-context-menu",
-            "threados",
         ] {
             #expect(renderer.contains(scenario))
         }
@@ -113,7 +112,7 @@ struct UMA014M3RReviewArtifactTests {
         #expect(script.contains("RUNTIME_ENABLED_NO_SYNTHETIC_PROVIDER_DATA"))
         #expect(script.contains("SYNTHETIC_PREVIEW_ONLY"))
         #expect(script.contains("providerReadsDuringArtifactGeneration"))
-        #expect(script.components(separatedBy: "render \"").count - 1 == 25)
+        #expect(script.components(separatedBy: "render \"").count - 1 == 24)
 
         for filename in [
             "01-quick-panel-light.png",
@@ -129,7 +128,6 @@ struct UMA014M3RReviewArtifactTests {
             "11-global-settings.png",
             "12-desktop-wizard-regular.png",
             "13-desktop-wizard-minimalist.png",
-            "14-threados-placeholder.png",
             "15-quick-panel-edge-bright-2x.png",
             "16-quick-panel-edge-dark-2x.png",
             "17-quick-panel-one-agent.png",

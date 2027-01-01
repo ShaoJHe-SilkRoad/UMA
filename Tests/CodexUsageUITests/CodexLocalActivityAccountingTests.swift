@@ -3,51 +3,7 @@ import Testing
 @testable import CodexUsageUI
 
 @Suite(.timeLimit(.minutes(1)))
-struct ThreadOSAttributionIntegrationTests {
-    @Test
-    func identicalThreadAndTurnLabelsAcrossRootsDoNotRebind() throws {
-        let directory = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let data = sessionData(thread: "shared-thread", turns: [("shared-turn", 10, 30)])
-        let intervals = try #require(candidateIntervals(in: data).first)
-        let rows = [
-            row(root: "a", task: "TU3", role: "Coder", interval: intervals),
-            row(root: "b", task: "TU9", role: "Reviewer", interval: intervals)
-        ]
-
-        let snapshot = try read(data: data, in: directory, analytics: analytics(rows))
-        #expect(snapshot.apiEquivalentCost?.observedTokens == 30)
-        #expect(snapshot.threadOSAnalytics?.rows.isEmpty == true)
-    }
-
-    @Test
-    func attributesTwoTurnsOfOnePersistentRoleSeparately() throws {
-        let directory = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let data = sessionData(thread: "persistent-role-thread", turns: [("turn-one", 10, 30), ("turn-two", 35, 65)])
-        let intervals = candidateIntervals(in: data)
-        #expect(intervals.count == 2)
-
-        let snapshot = try read(data: data, in: directory, analytics: .init(
-            sourceStatus: .available,
-            rows: [
-                row(root: "main", task: "TU3", role: "Coder", interval: intervals[0]),
-                row(root: "main", task: "TU3", role: "Coder", interval: intervals[1])
-            ],
-            unavailableCount: 2,
-            capturedAt: now
-        ))
-        let attributed = try #require(snapshot.threadOSAnalytics?.rows)
-        let coverage = try #require(snapshot.threadOSAnalytics?.localLedgerCoverage)
-        #expect(attributed.count == 2)
-        #expect(Set(attributed.compactMap(\.intervalID)).count == 2)
-        #expect(Set(attributed.compactMap(\.totalTokens)) == [20, 30])
-        #expect(attributed.allSatisfy { $0.localRole == "Coder" && $0.taskID == "TU3" })
-        #expect(coverage.knownLocalTokens == 65)
-        #expect(coverage.matchedLocalTokens == 50)
-        #expect(coverage.localUnassignedTokens == 15)
-        #expect(snapshot.threadOSAnalytics?.unavailableCount == 2)
-    }
+struct CodexLocalActivityAccountingTests {
 
     @Test
     func deduplicatesALogicalSessionPresentInLiveAndArchiveRoots() throws {
@@ -64,7 +20,7 @@ struct ThreadOSAttributionIntegrationTests {
         let snapshot = CodexLocalActivityReader(
             sessionRoots: [live, archive],
             ledgerURL: directory.appendingPathComponent("ledger.json")
-        ).read(now: now, threadOSAnalytics: .sourceGap(now: now))
+        ).read(now: now)
         #expect(snapshot.discoveredFileCount == 2)
         #expect(snapshot.readableFileCount == 1)
         #expect(snapshot.tasks.count == 1)
@@ -84,18 +40,18 @@ struct ThreadOSAttributionIntegrationTests {
         try sessionData(thread: "persistent-native-session", turns: [("turn-one", 10, 30)]).write(to: liveFile)
 
         let initial = CodexLocalActivityReader(sessionRoots: [live, archive], ledgerURL: ledger)
-            .read(now: now, threadOSAnalytics: .sourceGap(now: now))
+            .read(now: now)
         #expect(initial.apiEquivalentCost?.observedTokens == 30)
 
         let archivedFile = archive.appendingPathComponent("renamed-after-archive.jsonl")
         try FileManager.default.moveItem(at: liveFile, to: archivedFile)
         let moved = CodexLocalActivityReader(sessionRoots: [live, archive], ledgerURL: ledger)
-            .read(now: now.addingTimeInterval(60), threadOSAnalytics: .sourceGap(now: now))
+            .read(now: now.addingTimeInterval(60))
         #expect(moved.apiEquivalentCost?.observedTokens == 30)
 
         try sessionData(thread: "persistent-native-session", turns: [("turn-one", 10, 50)]).write(to: archivedFile)
         let restarted = CodexLocalActivityReader(sessionRoots: [live, archive], ledgerURL: ledger)
-            .read(now: now.addingTimeInterval(120), threadOSAnalytics: .sourceGap(now: now))
+            .read(now: now.addingTimeInterval(120))
         #expect(restarted.apiEquivalentCost?.observedTokens == 50)
     }
 
@@ -123,7 +79,7 @@ struct ThreadOSAttributionIntegrationTests {
         try Data(oldFormatLedger.utf8).write(to: ledgerURL)
 
         let unchanged = CodexLocalActivityReader(sessionRoots: [live, archive], ledgerURL: ledgerURL)
-            .read(now: now, threadOSAnalytics: .sourceGap(now: now))
+            .read(now: now)
         #expect(unchanged.apiEquivalentCost?.observedTokens == 30)
         let afterAdoption = try APICostLedgerStore(url: ledgerURL).load()
         #expect(afterAdoption.records.count == 1)
@@ -133,7 +89,7 @@ struct ThreadOSAttributionIntegrationTests {
 
         try sessionData(thread: "tu2-native-session", turns: [("turn-one", 10, 50)]).write(to: liveFile)
         let higher = CodexLocalActivityReader(sessionRoots: [live, archive], ledgerURL: ledgerURL)
-            .read(now: now.addingTimeInterval(60), threadOSAnalytics: .sourceGap(now: now))
+            .read(now: now.addingTimeInterval(60))
         #expect(higher.apiEquivalentCost?.observedTokens == 50)
         let afterHigher = try APICostLedgerStore(url: ledgerURL).load()
         #expect(afterHigher.records.count == 2)
@@ -144,90 +100,11 @@ struct ThreadOSAttributionIntegrationTests {
         let archivedFile = archive.appendingPathComponent("renamed-after-tu2-upgrade.jsonl")
         try FileManager.default.moveItem(at: liveFile, to: archivedFile)
         let restarted = CodexLocalActivityReader(sessionRoots: [live, archive], ledgerURL: ledgerURL)
-            .read(now: now.addingTimeInterval(120), threadOSAnalytics: .sourceGap(now: now))
+            .read(now: now.addingTimeInterval(120))
         #expect(restarted.apiEquivalentCost?.observedTokens == 50)
         let afterRestart = try APICostLedgerStore(url: ledgerURL).load()
         #expect(afterRestart.records.count == 2)
         #expect(afterRestart.records.map { $0.counts.totalTokens }.sorted() == [20, 30])
-    }
-
-    @Test
-    func retainsLegacyIntervalsWithUnknownPriceAndWithholdsUnavailableSource() throws {
-        let directory = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let legacyData = sessionData(thread: "legacy-thread", turns: [("legacy-turn", 10, 30)], timestamp: 100)
-        let interval = try #require(candidateIntervals(in: legacyData).first)
-        let legacy = try read(data: legacyData, in: directory, analytics: analytics([
-            row(root: "main", task: "TU3", role: "Coder", interval: interval)
-        ]))
-        let legacyRow = try #require(legacy.threadOSAnalytics?.rows.first)
-        #expect(legacyRow.totalTokens == 20)
-        #expect(legacyRow.isPriceKnown == false)
-        #expect(legacyRow.apiEquivalentUSD == nil)
-        #expect(legacy.apiEquivalentCost?.pricedTokens == 0)
-
-        let unavailableDirectory = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: unavailableDirectory) }
-        let unavailable = try read(data: sessionData(thread: "unavailable-thread", turns: [("unavailable-turn", 10, 30)]), in: unavailableDirectory, analytics: .init(sourceStatus: .unavailable, rows: [], unavailableCount: 1, capturedAt: now))
-        #expect(unavailable.threadOSAnalytics?.sourceStatus == .unavailable)
-        #expect(unavailable.threadOSAnalytics?.rows.isEmpty == true)
-    }
-
-    @Test
-    func lateAttributionOnlyConsumesTheNewHighWaterWindowAcrossSourceStatesAndRestart() throws {
-        let directory = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let sessions = directory.appendingPathComponent("sessions", isDirectory: true)
-        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
-        let session = sessions.appendingPathComponent("late-attribution.jsonl")
-        let ledgerURL = directory.appendingPathComponent("ledger.json")
-        let reader = CodexLocalActivityReader(sessionRoots: [sessions], ledgerURL: ledgerURL)
-
-        // The first 20-token interval is admitted only as aggregate usage.
-        // A later COMPLETE export must never retroactively spend a new delta
-        // to label those already-accounted tokens.
-        try sessionData(thread: "late-thread", turn: "late-turn", checkpointTotals: [10, 30]).write(to: session)
-        #expect(reader.read(now: now, threadOSAnalytics: .sourceGap(now: now)).apiEquivalentCost?.observedTokens == 30)
-
-        try sessionData(thread: "late-thread", turn: "late-turn", checkpointTotals: [10, 30, 40]).write(to: session)
-        let truncated = ThreadOSUsageAnalytics(sourceStatus: .truncated, rows: [], unavailableCount: 0, capturedAt: now)
-        #expect(reader.read(now: now.addingTimeInterval(60), threadOSAnalytics: truncated).apiEquivalentCost?.observedTokens == 40)
-
-        let completedData = sessionData(thread: "late-thread", turn: "late-turn", checkpointTotals: [10, 30, 40, 50])
-        try completedData.write(to: session)
-        let candidates = candidateIntervals(in: completedData).filter { $0.disposition == .candidate }
-        let finalCandidate = try #require(candidates.last)
-        let complete = analytics([row(root: "late", task: "TU3", role: "Coder", interval: finalCandidate)])
-        let completed = reader.read(now: now.addingTimeInterval(120), threadOSAnalytics: complete)
-        #expect(completed.apiEquivalentCost?.observedTokens == 50)
-        #expect(completed.threadOSAnalytics?.rows.map(\.totalTokens) == [10])
-        #expect(completed.threadOSAnalytics?.localLedgerCoverage?.knownLocalTokens == 50)
-        #expect(completed.threadOSAnalytics?.localLedgerCoverage?.matchedLocalTokens == 10)
-        #expect(completed.threadOSAnalytics?.localLedgerCoverage?.localUnassignedTokens == 40)
-
-        let afterComplete = try APICostLedgerStore(url: ledgerURL).load()
-        // Aggregate records are canonically coalesced by the immutable ledger
-        // key (session, day, model, and price); their source-state segments
-        // do not create new accounting identities. The 40 aggregate tokens
-        // therefore remain one record, while only the exact 40->50 window is
-        // attributed.
-        #expect(afterComplete.records.map { $0.counts.totalTokens }.sorted() == [10, 40])
-        let attributed = afterComplete.records.filter { $0.projection != nil }
-        let aggregate = afterComplete.records.filter { $0.projection == nil }
-        #expect(attributed.map { $0.counts.totalTokens } == [10])
-        #expect(aggregate.map { $0.counts.totalTokens } == [40])
-        let frozenPrices = afterComplete.records.map(\.price)
-
-        // Repeated reads and a fresh reader retain the frozen aggregate lanes
-        // and do not add another partition for the historical 10->30 or
-        // 30->40 intervals.
-        _ = reader.read(now: now.addingTimeInterval(180), threadOSAnalytics: complete)
-        let restarted = CodexLocalActivityReader(sessionRoots: [sessions], ledgerURL: ledgerURL)
-            .read(now: now.addingTimeInterval(240), threadOSAnalytics: complete)
-        #expect(restarted.apiEquivalentCost?.observedTokens == 50)
-        let afterRestart = try APICostLedgerStore(url: ledgerURL).load()
-        #expect(afterRestart.records.map { $0.counts.totalTokens }.sorted() == [10, 40])
-        #expect(afterRestart.records.map(\.price) == frozenPrices)
     }
 
     @Test
@@ -248,19 +125,12 @@ struct ThreadOSAttributionIntegrationTests {
             modeledTurns: [("turn-terra", "gpt-5.6-terra", 10, 30)]
         )
         try initialData.write(to: session)
-        let firstInterval = try #require(candidateIntervals(in: initialData).first)
-        let first = reader.read(
-            now: now,
-            threadOSAnalytics: analytics([
-                row(root: "main", task: "TASK-A", role: "DEVELOPMENT", interval: firstInterval)
-            ])
-        )
+        let first = reader.read(now: now)
         #expect(first.apiEquivalentCost?.observedTokens == 30)
 
         // The second valid interval intentionally uses a model without a
-        // catalog price. Its 30-token projection remains observable but
-        // unpriced, while the five-token counter gap crossing models is an
-        // explicit UNKNOWN aggregate lane rather than a last-model estimate.
+        // catalog price. What is read after the change of model becomes an
+        // explicit UNKNOWN lane rather than a last-model estimate.
         let stagedData = sessionData(
             thread: "two-model-thread",
             modeledTurns: [
@@ -269,63 +139,18 @@ struct ThreadOSAttributionIntegrationTests {
             ]
         )
         try stagedData.write(to: session)
-        let intervals = candidateIntervals(in: stagedData)
-        #expect(intervals.count == 2)
-        let stagedAnalytics = analytics([
-            row(root: "main", task: "TASK-A", role: "DEVELOPMENT", interval: intervals[0]),
-            row(root: "main", task: "TASK-B", role: "QA", interval: intervals[1])
-        ])
-        let unavailableLedgerURL = directory.appendingPathComponent("unavailable-ledger.json")
-        let unavailableReader = CodexLocalActivityReader(sessionRoots: [sessions], ledgerURL: unavailableLedgerURL)
-        try initialData.write(to: session)
-        _ = unavailableReader.read(now: now.addingTimeInterval(58), threadOSAnalytics: .sourceGap(now: now))
-        try stagedData.write(to: session)
-        _ = unavailableReader.read(now: now.addingTimeInterval(59), threadOSAnalytics: .sourceGap(now: now))
-        let unavailableLedger = try APICostLedgerStore(url: unavailableLedgerURL).load()
-        #expect(unavailableLedger.records.filter { $0.model == "gpt-5.6-terra" }.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 30)
-        #expect(unavailableLedger.records.filter { $0.model == "model-without-catalog-price" }.isEmpty)
-        #expect(unavailableLedger.records.filter { $0.model == "UNKNOWN" }.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 35)
-        #expect(unavailableLedger.records.first { $0.model == "UNKNOWN" }?.price == nil)
-        try stagedData.write(to: session)
-        let coldLedgerURL = directory.appendingPathComponent("cold-ledger.json")
-        let cold = CodexLocalActivityReader(sessionRoots: [sessions], ledgerURL: coldLedgerURL)
-            .read(now: now.addingTimeInterval(59), threadOSAnalytics: stagedAnalytics)
-        let coldRows = try #require(cold.threadOSAnalytics?.rows)
-        #expect(Set(coldRows.map(\.taskID)) == ["TASK-A", "TASK-B"])
-        #expect(cold.apiEquivalentCost?.observedTokens == 65)
-        #expect(coldRows.first { $0.taskID == "TASK-A" }?.model == "gpt-5.6-terra")
-        #expect(coldRows.first { $0.taskID == "TASK-A" }?.isPriceKnown == true)
-        #expect(coldRows.first { $0.taskID == "TASK-B" }?.model == "model-without-catalog-price")
-        #expect(coldRows.first { $0.taskID == "TASK-B" }?.isPriceKnown == false)
-        let coldLedger = try APICostLedgerStore(url: coldLedgerURL).load()
-        #expect(coldLedger.records.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 65)
-        #expect(coldLedger.records.filter { $0.model == "gpt-5.6-terra" }.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 20)
-        #expect(coldLedger.records.filter { $0.model == "model-without-catalog-price" }.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 30)
-        #expect(coldLedger.records.filter { $0.model == "UNKNOWN" }.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 15)
-        #expect(coldLedger.records.first { $0.model == "UNKNOWN" }?.price == nil)
-        let staged = reader.read(now: now.addingTimeInterval(60), threadOSAnalytics: stagedAnalytics)
-        #expect(staged.apiEquivalentCost?.observedTokens == 65)
-        let stagedRows = try #require(staged.threadOSAnalytics?.rows)
-        #expect(stagedRows.count == 2)
-        #expect(Set(stagedRows.map(\.taskID)) == ["TASK-A", "TASK-B"])
-        #expect(Set(stagedRows.map(\.localRole)) == ["DEVELOPMENT", "QA"])
-        #expect(stagedRows.first { $0.taskID == "TASK-A" }?.model == "gpt-5.6-terra")
-        #expect(stagedRows.first { $0.taskID == "TASK-A" }?.isPriceKnown == true)
-        #expect(stagedRows.first { $0.taskID == "TASK-B" }?.model == "model-without-catalog-price")
-        #expect(stagedRows.first { $0.taskID == "TASK-B" }?.isPriceKnown == false)
-
+        #expect(reader.read(now: now.addingTimeInterval(60)).apiEquivalentCost?.observedTokens == 65)
         let ledger = try APICostLedgerStore(url: ledgerURL).load()
-        #expect(ledger.records.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 65)
         #expect(ledger.records.filter { $0.model == "gpt-5.6-terra" }.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 30)
-        #expect(ledger.records.filter { $0.model == "model-without-catalog-price" }.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 30)
-        #expect(ledger.records.filter { $0.model == "UNKNOWN" }.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 5)
+        #expect(ledger.records.filter { $0.model == "model-without-catalog-price" }.isEmpty)
+        #expect(ledger.records.filter { $0.model == "UNKNOWN" }.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 35)
         #expect(ledger.records.first { $0.model == "UNKNOWN" }?.price == nil)
         let frozenRecords = ledger.records.map {
             "\($0.model):\($0.counts.totalTokens):\($0.price?.version ?? "UNKNOWN"):\($0.usd)"
         }.sorted()
 
         let restarted = CodexLocalActivityReader(sessionRoots: [sessions], ledgerURL: ledgerURL)
-            .read(now: now.addingTimeInterval(120), threadOSAnalytics: stagedAnalytics)
+            .read(now: now.addingTimeInterval(120))
         #expect(restarted.apiEquivalentCost?.observedTokens == 65)
         let afterRestart = try APICostLedgerStore(url: ledgerURL).load()
         #expect(afterRestart.records.map {
@@ -356,39 +181,17 @@ struct ThreadOSAttributionIntegrationTests {
             #"{"type":"task_complete","timestamp":1784332909,"payload":{"turn_id":"turn-a-return"}}"#
         ].joined(separator: "\n") + "\n").utf8)
 
-        let availableLedgerURL = directory.appendingPathComponent("available-ledger.json")
-        let availableReader = CodexLocalActivityReader(sessionRoots: [sessions], ledgerURL: availableLedgerURL)
-        try initial.write(to: session)
-        let initialAvailable = availableReader.read(now: now, threadOSAnalytics: .sourceGap(now: now))
-        #expect(initialAvailable.apiEquivalentCost?.observedTokens == 30)
-        if let handle = try? FileHandle(forWritingTo: session) {
-            defer { try? handle.close() }
-            try handle.seekToEnd()
-            try handle.write(contentsOf: append)
-        }
-        let returnedInterval = try #require(candidateIntervals(in: try Data(contentsOf: session)).last)
-        let available = availableReader.read(
-            now: now.addingTimeInterval(60),
-            threadOSAnalytics: analytics([row(root: "main", task: "TASK-A-RETURN", role: "QA", interval: returnedInterval)])
-        )
-        #expect(available.apiEquivalentCost?.observedTokens == 70)
-        let availableLedger = try APICostLedgerStore(url: availableLedgerURL).load()
-        #expect(availableLedger.records.first { $0.attributionIntervalID == nil && $0.model == "gpt-5.6-terra" }?.counts.totalTokens == 30)
-        #expect(availableLedger.records.first { $0.attributionIntervalID != nil && $0.model == "gpt-5.6-terra" }?.counts.totalTokens == 30)
-        #expect(availableLedger.records.first { $0.model == "UNKNOWN" }?.counts.totalTokens == 10)
-        #expect(availableLedger.records.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 70)
-
         let unavailableLedgerURL = directory.appendingPathComponent("unavailable-ledger.json")
         let unavailableReader = CodexLocalActivityReader(sessionRoots: [sessions], ledgerURL: unavailableLedgerURL)
         try initial.write(to: session)
-        let initialUnavailable = unavailableReader.read(now: now.addingTimeInterval(120), threadOSAnalytics: .sourceGap(now: now))
+        let initialUnavailable = unavailableReader.read(now: now.addingTimeInterval(120))
         #expect(initialUnavailable.apiEquivalentCost?.observedTokens == 30)
         if let handle = try? FileHandle(forWritingTo: session) {
             defer { try? handle.close() }
             try handle.seekToEnd()
             try handle.write(contentsOf: append)
         }
-        let unavailable = unavailableReader.read(now: now.addingTimeInterval(180), threadOSAnalytics: .sourceGap(now: now))
+        let unavailable = unavailableReader.read(now: now.addingTimeInterval(180))
         #expect(unavailable.apiEquivalentCost?.observedTokens == 70)
         let unavailableLedger = try APICostLedgerStore(url: unavailableLedgerURL).load()
         #expect(unavailableLedger.records.first { $0.attributionIntervalID == nil && $0.model == "gpt-5.6-terra" }?.counts.totalTokens == 30)
@@ -414,63 +217,33 @@ struct ThreadOSAttributionIntegrationTests {
         ].joined(separator: "\n").utf8)
         try initialData.write(to: session)
 
-        let initial = reader.read(now: now, threadOSAnalytics: .sourceGap(now: now))
+        let initial = reader.read(now: now)
         #expect(initial.apiEquivalentCost?.observedTokens == 30)
-        let firstCommittedData = Data((String(decoding: initialData, as: UTF8.self)
-            + "\n" + tokenLine(1_784_332_900, total: 40) + "\n").utf8)
-        let firstInterval = try #require(candidateIntervals(in: firstCommittedData).last)
         let mixedAppend = Data(("\n" + tokenLine(1_784_332_900, total: 40) + "\n" + tokenLine(1_784_332_901, total: 50)).utf8)
         if let handle = try? FileHandle(forWritingTo: session) {
             defer { try? handle.close() }
             try handle.seekToEnd()
             try handle.write(contentsOf: mixedAppend)
         }
-        let firstAnalytics = analytics([
-            row(root: "main", task: "TASK-UNTERMINATED", role: "QA", interval: firstInterval)
-        ])
-        let atBoundary = reader.read(now: now.addingTimeInterval(60), threadOSAnalytics: firstAnalytics)
+        let atBoundary = reader.read(now: now.addingTimeInterval(60))
         #expect(atBoundary.apiEquivalentCost?.observedTokens == 40)
-        let afterFirstBoundary = try APICostLedgerStore(url: ledgerURL).load()
-        let firstAttributed = try #require(afterFirstBoundary.records.first { $0.attributionIntervalID != nil })
-        #expect(firstAttributed.counts.totalTokens == 10)
-        #expect(firstAttributed.model == "gpt-5.6-terra")
-        #expect(firstAttributed.price != nil)
+        #expect(try APICostLedgerStore(url: ledgerURL).load().records.allSatisfy { $0.model == "gpt-5.6-terra" && $0.price != nil })
 
         if let handle = try? FileHandle(forWritingTo: session) {
             defer { try? handle.close() }
             try handle.seekToEnd()
             try handle.write(contentsOf: Data("\n".utf8))
         }
-        let finalData = try Data(contentsOf: session)
-        let secondInterval = try #require(candidateIntervals(in: finalData).last)
-        #expect(secondInterval.turnDigest == firstInterval.turnDigest)
-        let matchingAnalytics = analytics([
-            // Both deltas belong to the same active local turn. The producer
-            // contract permits exactly one canonical row for its thread/turn;
-            // duplicate task rows deliberately fail closed rather than
-            // splitting one turn into fabricated producer identities.
-            row(root: "main", task: "TASK-UNTERMINATED", role: "QA", interval: firstInterval)
-        ])
-        let completed = reader.read(now: now.addingTimeInterval(120), threadOSAnalytics: matchingAnalytics)
-        #expect(completed.apiEquivalentCost?.observedTokens == 50)
-        let afterSecondBoundary = try APICostLedgerStore(url: ledgerURL).load()
-        let attributedAfterSecondBoundary = afterSecondBoundary.records.filter { $0.attributionIntervalID != nil }
-        #expect(attributedAfterSecondBoundary.count == 2)
-        #expect(attributedAfterSecondBoundary.map { $0.counts.totalTokens }.sorted() == [10, 10])
-        #expect(attributedAfterSecondBoundary.allSatisfy { $0.model == "gpt-5.6-terra" && $0.price != nil })
-        let frozenAttributionPrices = attributedAfterSecondBoundary.map {
-            "\($0.attributionIntervalID ?? "aggregate"):\($0.price?.version ?? "UNKNOWN"):\($0.usd)"
-        }.sorted()
-        let repeated = reader.read(now: now.addingTimeInterval(180), threadOSAnalytics: matchingAnalytics)
-        #expect(repeated.apiEquivalentCost?.observedTokens == 50)
+        #expect(reader.read(now: now.addingTimeInterval(120)).apiEquivalentCost?.observedTokens == 50)
+        let completed = try canonicalLedgerRecords(APICostLedgerStore(url: ledgerURL).load().records)
+        #expect(reader.read(now: now.addingTimeInterval(180)).apiEquivalentCost?.observedTokens == 50)
         let restarted = CodexLocalActivityReader(sessionRoots: [sessions], ledgerURL: ledgerURL)
-            .read(now: now.addingTimeInterval(240), threadOSAnalytics: matchingAnalytics)
+            .read(now: now.addingTimeInterval(240))
         #expect(restarted.apiEquivalentCost?.observedTokens == 50)
         let ledger = try APICostLedgerStore(url: ledgerURL).load()
         #expect(ledger.records.reduce(Int64(0)) { $0 + $1.counts.totalTokens } == 50)
-        #expect(ledger.records.filter { $0.attributionIntervalID != nil }.map {
-            "\($0.attributionIntervalID ?? "aggregate"):\($0.price?.version ?? "UNKNOWN"):\($0.usd)"
-        }.sorted() == frozenAttributionPrices)
+        #expect(ledger.records.allSatisfy { $0.model == "gpt-5.6-terra" && $0.price != nil })
+        #expect(try canonicalLedgerRecords(ledger.records) == completed)
     }
 
     @Test
@@ -484,12 +257,12 @@ struct ThreadOSAttributionIntegrationTests {
         try input.write(to: session)
         let reader = CodexLocalActivityReader(sessionRoots: [sessions], ledgerURL: directory.appendingPathComponent("ledger.json"))
         let started = Date()
-        let first = reader.read(now: now, threadOSAnalytics: .sourceGap(now: now))
+        let first = reader.read(now: now)
         let initialMetadata = try session.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         let initialSignature = "\(try #require(initialMetadata.fileSize)):\(try #require(initialMetadata.contentModificationDate))"
         // `now` is deliberately unchanged: cache reuse is filesystem-signature
         // driven, never a clock/TTL behavior.
-        let second = reader.read(now: now, threadOSAnalytics: .sourceGap(now: now))
+        let second = reader.read(now: now)
         try sessionData(thread: "cache-probe", turns: [("cache-turn", 10, 50)]).write(to: session)
         let initialMTime = try #require(initialMetadata.contentModificationDate)
         let distinctMTime = initialMTime.addingTimeInterval(60)
@@ -498,7 +271,7 @@ struct ThreadOSAttributionIntegrationTests {
         try? session.removeCachedResourceValue(forKey: .contentModificationDateKey)
         let changedMetadata = try session.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         let changedSignature = "\(try #require(changedMetadata.fileSize)):\(try #require(changedMetadata.contentModificationDate))"
-        let changed = reader.read(now: now, threadOSAnalytics: .sourceGap(now: now))
+        let changed = reader.read(now: now)
 
         // The existing observer route supplies the same narrow changed-path
         // invalidation without a root scan or a time advance.
@@ -506,7 +279,7 @@ struct ThreadOSAttributionIntegrationTests {
         try FileManager.default.setAttributes([.modificationDate: distinctMTime.addingTimeInterval(60)], ofItemAtPath: session.path)
         let observer = reader.makeLocalActivityObserver(onChange: {})
         observer.notifyForTesting(.file(session))
-        let observerChanged = reader.read(now: now, threadOSAnalytics: .sourceGap(now: now))
+        let observerChanged = reader.read(now: now)
         let elapsedMilliseconds = Int(Date().timeIntervalSince(started) * 1_000)
         print("TOSUMA_CACHE_REUSE_PROBE input_bytes=\(input.count) read_count=4 initial_signature=\(initialSignature) changed_signature=\(changedSignature) elapsed_ms=\(elapsedMilliseconds)")
         #expect(first.apiEquivalentCost?.observedTokens == 30)
@@ -530,10 +303,10 @@ struct ThreadOSAttributionIntegrationTests {
         #expect(initial.count < 1_048_576)
         try initial.write(to: session)
         let reader = CodexLocalActivityReader(sessionRoots: [sessions], ledgerURL: ledgerURL)
-        #expect(reader.read(now: now, threadOSAnalytics: .sourceGap(now: now)).apiEquivalentCost?.observedTokens == 1_024)
+        #expect(reader.read(now: now).apiEquivalentCost?.observedTokens == 1_024)
 
         // An interrupted frame must not advance either the continuation offset
-        // or attribution. Completing exactly that frame is a contiguous append
+        // or the count. Completing exactly that frame is a contiguous append
         // and moves the file through the old one-megabyte tail boundary.
         let appended = paddedTokenLine(now: 1_784_335_000, total: 1_025, padding: 120_000)
         let partial = Data(("\n" + appended).utf8)
@@ -542,26 +315,21 @@ struct ThreadOSAttributionIntegrationTests {
             try handle.seekToEnd()
             try handle.write(contentsOf: partial)
         }
-        #expect(reader.read(now: now.addingTimeInterval(1), threadOSAnalytics: .sourceGap(now: now)).apiEquivalentCost?.observedTokens == 1_024)
+        #expect(reader.read(now: now.addingTimeInterval(1)).apiEquivalentCost?.observedTokens == 1_024)
         if let handle = try? FileHandle(forWritingTo: session) {
             defer { try? handle.close() }
             try handle.seekToEnd()
             try handle.write(contentsOf: Data("\n".utf8))
         }
         #expect((try session.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) > 1_048_576)
-        let finalInterval = try #require(candidateIntervals(in: try Data(contentsOf: session)).last)
-        let completed = reader.read(
-            now: now.addingTimeInterval(2),
-            threadOSAnalytics: analytics([row(root: "continued", task: "TU3", role: "Coder", interval: finalInterval)])
-        )
+        let completed = reader.read(now: now.addingTimeInterval(2))
         #expect(completed.apiEquivalentCost?.observedTokens == 1_025)
-        #expect(completed.threadOSAnalytics?.rows.map(\.totalTokens) == [1])
 
         // A replacement with a new prefix cannot prove continuity. It is read
-        // cold and therefore cannot reuse the previously admitted interval.
+        // cold and therefore cannot reuse the previously admitted reading.
         let beforeReplacement = try APICostLedgerStore(url: ledgerURL).load().records
         try Data(repeating: 0x20, count: 1_048_600).write(to: session)
-        _ = reader.read(now: now.addingTimeInterval(3), threadOSAnalytics: .sourceGap(now: now))
+        _ = reader.read(now: now.addingTimeInterval(3))
         let afterReplacement = try APICostLedgerStore(url: ledgerURL).load().records
         #expect(try canonicalLedgerRecords(afterReplacement) == canonicalLedgerRecords(beforeReplacement))
     }
@@ -632,46 +400,24 @@ struct ThreadOSAttributionIntegrationTests {
             .replacingOccurrences(of: #""model":"gpt-5.6-terra""#, with: #""model":"gpt-5.6-terra","tool_input":"LOCAL_PRIVATE_TOOL""#)
             .replacingOccurrences(of: #""type":"token_count""#, with: #""type":"token_count","body":"LOCAL_PRIVATE_BODY""#)
             .utf8)
-        let interval = try #require(candidateIntervals(in: data).first)
-        let thread = try #require(interval.nativeThreadDigest)
-        let turn = try #require(interval.turnDigest)
-        let wire = """
-        {"schema":"threados.usage-attribution-export.v1","historical_only":true,"status":"COMPLETE","row_count":1,"unavailable_count":0,"rows":[{"schema":"threados.usage-attribution-wire.v1","status":"ELIGIBLE_HISTORICAL","observation":"validated historical journal observation","project_key":"TOSUMA","project_root_digest":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","task_id":"TU3","local_role":"DEVELOPMENT","thread_digest":"\(thread)","turn_digest":"\(turn)","correlation_digest":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","attempt_digest":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","destination_readback_digest":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","acknowledgement_digest":"1111111111111111111111111111111111111111111111111111111111111111","message_digest":"2222222222222222222222222222222222222222222222222222222222222222","prompt":"PRIVATE_PROMPT","tool_input":"PRIVATE_TOOL","account":"PRIVATE_ACCOUNT","path":"/PRIVATE_PATH"}]}
-        """
-        let analytics = ThreadOSHistoricalAttributionDecoder.decode(Data(wire.utf8), now: now)
         let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let local = try read(data: data, in: directory, analytics: analytics)
+        let local = try read(data: data, in: directory)
 
         let ledgerText = String(decoding: try Data(contentsOf: directory.appendingPathComponent("ledger.json")), as: UTF8.self)
-        var usage = UsageSnapshot.empty(language: .english, now: now)
-        usage.threadOSAnalytics = local.threadOSAnalytics
-        let snapshotText = String(decoding: try JSONEncoder().encode(usage), as: UTF8.self)
-        for secret in ["PRIVATE_PROMPT", "PRIVATE_TOOL", "PRIVATE_ACCOUNT", "PRIVATE_PATH", "LOCAL_PRIVATE_PROMPT", "LOCAL_PRIVATE_TOOL", "LOCAL_PRIVATE_ACCOUNT", "LOCAL_PRIVATE_BODY"] {
+        let snapshotText = String(describing: local)
+        for secret in ["LOCAL_PRIVATE_PROMPT", "LOCAL_PRIVATE_TOOL", "LOCAL_PRIVATE_ACCOUNT", "LOCAL_PRIVATE_BODY"] {
             #expect(!ledgerText.contains(secret))
             #expect(!snapshotText.contains(secret))
         }
-        #expect(local.threadOSAnalytics?.rows.count == 1)
         #expect((local.apiEquivalentCost?.observedTokens ?? 0) > 0)
     }
 
-    private func read(data: Data, in directory: URL, analytics: ThreadOSUsageAnalytics) throws -> CodexLocalActivitySnapshot {
+    private func read(data: Data, in directory: URL) throws -> CodexLocalActivitySnapshot {
         let sessions = directory.appendingPathComponent("sessions", isDirectory: true)
         try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
         try data.write(to: sessions.appendingPathComponent("session.jsonl"))
-        return CodexLocalActivityReader(sessionRoots: [sessions], ledgerURL: directory.appendingPathComponent("ledger.json")).read(now: now, threadOSAnalytics: analytics)
-    }
-
-    private func analytics(_ rows: [ThreadOSUsageAnalytics.Row]) -> ThreadOSUsageAnalytics {
-        .init(sourceStatus: .available, rows: rows, unavailableCount: 0, capturedAt: now)
-    }
-
-    private func row(root: String, task: String, role: String, interval: ThreadOSLocalIntervalCandidate) -> ThreadOSUsageAnalytics.Row {
-        .init(projectKey: "TOSUMA", projectRootDigest: String(repeating: root, count: 64).prefix(64).description, taskID: task, localRole: role, threadDigest: interval.nativeThreadDigest!, turnDigest: interval.turnDigest!, observation: "validated historical journal observation", waveID: nil)
-    }
-
-    private func candidateIntervals(in data: Data) -> [ThreadOSLocalIntervalCandidate] {
-        ThreadOSLocalIntervalDecoder.decode(lines: data.split(separator: 0x0A).map(Data.init)).filter { $0.disposition == .candidate }
+        return CodexLocalActivityReader(sessionRoots: [sessions], ledgerURL: directory.appendingPathComponent("ledger.json")).read(now: now)
     }
 
     private func canonicalLedgerRecords(_ records: [APICostLedger.Record]) throws -> String {
@@ -741,7 +487,7 @@ struct ThreadOSAttributionIntegrationTests {
     }
 
     private func makeDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("threados-attribution-\(UUID().uuidString)", isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("auv-accounting-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
     }

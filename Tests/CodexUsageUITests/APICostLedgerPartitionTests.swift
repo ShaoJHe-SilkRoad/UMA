@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import CodexUsageUI
 
-struct ThreadOSAttributionLedgerTests {
+struct APICostLedgerPartitionTests {
     @Test
     func keepsUnprovenIntervalTransitionsInTheAggregateLane() throws {
         let price = APIModelPrice(

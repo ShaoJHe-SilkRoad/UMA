@@ -721,9 +721,6 @@ struct PreviewRendererTool {
                     }
                 )
             }
-        case .threadOS:
-            size = CGSize(width: 860, height: 590)
-            reviewContent = AnyView(M3RThreadOSReviewSurface(language: language))
         }
 
         return M3RReviewRender(
@@ -1573,7 +1570,6 @@ private enum M3RReviewScenario: String {
     case wizardContextMenu = "wizard-context-menu"
     case wizardLogosRegular = "wizard-logos-regular"
     case wizardLogosMinimalist = "wizard-logos-minimalist"
-    case threadOS = "threados"
 
     var supportsCompactFillFixture: Bool {
         switch self {
@@ -1794,7 +1790,7 @@ private struct M3RMainReviewSurface: View {
                 selection: .constant(0)
             ) {
                 Text(localized("Agents & Settings", "智能体与设置")).tag(0)
-                Text("ThreadOS").tag(1)
+                Text("Sectorium").tag(1)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -2004,44 +2000,6 @@ private struct M3RUnifiedWindowMockup: View {
             .padding(.horizontal, 6)
             Spacer(minLength: 0)
         }
-    }
-}
-
-private struct M3RThreadOSReviewSurface: View {
-    let language: AppLanguage
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Picker("Destination", selection: .constant(1)) {
-                    Text(localized("Agents & Settings", "智能体与设置")).tag(0)
-                    Text("ThreadOS").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 250)
-                Spacer()
-                Button(action: {}) { Image(systemName: "gearshape") }
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 48)
-            Divider()
-            ContentUnavailableView(
-                "ThreadOS",
-                systemImage: "point.3.connected.trianglepath.dotted",
-                description: Text(localized(
-                    "Reserved for a future release.",
-                    "为未来版本预留。"
-                ))
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityIdentifier("uma.threados.inert")
-        }
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    private func localized(_ english: String, _ chinese: String) -> String {
-        language == .simplifiedChinese ? chinese : english
     }
 }
 

@@ -106,9 +106,8 @@ AUV does not draw, and gives your pictures to nobody else. Use only characters y
 
 Off at first. **Settings → General → Break Reminders** can remind you every 30 minutes to 2 hours of continuous use. About 20 minutes without use counts as a break. The message on the screen leaves by itself after 15 seconds, or when you click it. It needs automatic refresh, because AUV sees use only when it refreshes.
 
-### 8. ThreadOS and Sectorium
+### 8. Sectorium
 
-- **ThreadOS** opens from Codex's settings. Choose a model and thinking level for each role, choose **Generate and Copy**, and paste the instruction to your Leader. [Guide](https://shaotinghe.com/threados/)
 - **Sectorium** manages a development volume kept as a disk image. **Load** mounts it, **Unload** closes it, **Disconnect** ejects the whole external drive. After an unclean removal AUV checks the volume before it loads it, encrypted ones too. Wait for Disconnect to finish before you unplug. [Guide](https://shaotinghe.com/sectorium/)
 
 ### 9. Privacy
@@ -232,9 +231,8 @@ AUV 自己不画图，也不会把你的图片交给别人。请只用你有权�
 
 默认关闭。**设置 → 通用 → 休息提醒** 可在连续使用 30 分钟到 2 小时后提醒你；停用约 20 分钟算休息过。屏幕上的提醒 15 秒后自动消失，点一下也会消失。它需要打开自动刷新，因为 AUV 只有在刷新时才看得出你在用。
 
-### 8. 线程工和分区工
+### 8. 分区工
 
-- **线程工（ThreadOS）** 从 Codex 的设置打开。给每个角色选模型和思考档位，点**“生成并复制”**，粘贴给项目的 Leader。[指南](https://shaotinghe.com/threados/)
 - **分区工（Sectorium）** 管理存成磁盘镜像的开发卷。**装载**是挂载，**卸载**是关闭，**断开**是弹出整个外接硬盘。硬盘没有正常断开过时，AUV 会先检查再装载，加密的也一样。断开完成后再拔线。[指南](https://shaotinghe.com/sectorium/)
 
 ### 9. 隐私

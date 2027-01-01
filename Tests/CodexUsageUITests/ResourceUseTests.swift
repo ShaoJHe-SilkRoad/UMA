@@ -45,7 +45,7 @@ struct ResourceUseTests {
     func draftsStay() async throws {
         let controller = main(stays: .milliseconds(20))
         defer { controller.tearDown() }
-        controller.showDestination(.threadOS)
+        controller.showDestination(.sectorium)
         controller.closeCanonicalWindow()
         try await Task.sleep(for: .milliseconds(200))
         #expect(controller.hasReadyContentForTesting)

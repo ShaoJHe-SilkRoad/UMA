@@ -82,7 +82,6 @@ struct NativeShellLifecycleDiagnosticResult: Codable, Sendable {
     let assistantSurvivedWindowClose: Bool
     let sharedRuntimeStore: Bool
     let nativeCommandRoutesPresent: Bool
-    let threadOSRuntimeActivityCount: Int
     let requestedMainWindowCycles: Int
     let completedMainWindowCycles: Int
     let requestedSettingsWindowCycles: Int
@@ -515,7 +514,6 @@ final class AppShellCoordinator {
             && completedAgentSwitches == max(0, agentSwitchCount)
             && (runtime == nil || sharedRuntimeStore)
             && menu.requiredRoutesPresent
-            && menu.threadOSRuntimeActivityCount == 0
 
         return NativeShellLifecycleDiagnosticResult(
             activationPolicyRegular: NSApp.activationPolicy() == .regular,
@@ -530,7 +528,6 @@ final class AppShellCoordinator {
             assistantSurvivedWindowClose: assistantSurvivedWindowClose,
             sharedRuntimeStore: sharedRuntimeStore,
             nativeCommandRoutesPresent: menu.requiredRoutesPresent,
-            threadOSRuntimeActivityCount: menu.threadOSRuntimeActivityCount,
             requestedMainWindowCycles: max(0, mainWindowCycleCount),
             completedMainWindowCycles: completedMainWindowCycles,
             requestedSettingsWindowCycles: max(0, settingsWindowCycleCount),

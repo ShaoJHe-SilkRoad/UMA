@@ -100,7 +100,7 @@ struct SessionTokenSummary: Sendable {
     let tokenCheckpoints: [TokenCountCheckpoint]
     /// Full-file local intervals are transient only. They remain outside the
     /// durable ledger until a COMPLETE producer export uniquely matches one.
-    let localIntervals: [ThreadOSLocalIntervalCandidate]
+    let localIntervals: [LocalIntervalCandidate]
     /// A locally validated, domain-separated identity for the token interval.
     /// It is intentionally opaque: the ledger uses it only to avoid
     /// coalescing independently attributable history. It does not by itself
@@ -118,7 +118,7 @@ struct SessionTokenSummary: Sendable {
         forkedAt: Date? = nil,
         observedAt: Date? = nil,
         tokenCheckpoints: [TokenCountCheckpoint] = [],
-        localIntervals: [ThreadOSLocalIntervalCandidate] = [],
+        localIntervals: [LocalIntervalCandidate] = [],
         attributionIntervalID: String? = nil
     ) {
         self.model = model
